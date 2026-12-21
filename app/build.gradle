@@ -1,0 +1,137 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+android {
+    namespace 'au.com.whiterabbit.secretsquirrels'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId "au.com.whiterabbit.secretsquirrels"
+        minSdk 29
+        targetSdk 36
+        versionCode 4
+        versionName "0.2.2"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    def ksPath = System.getenv("SS_KEYSTORE")
+    def ksPass = System.getenv("SS_KS_PASS")
+    def ksAlias = System.getenv("SS_KS_ALIAS") ?: "key0"
+
+    signingConfigs {
+        release {
+            if (ksPath) {
+                storeFile file(ksPath)
+                storePassword ksPass
+                keyAlias ksAlias
+                keyPassword ksPass
+                enableV1Signing false
+                enableV2Signing true
+                enableV3Signing true
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (ksPath) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+}
+
+// Release provenance embedded in the APK/AAB so an assessment can bind the
+// signed artifact to the exact clean source commit that produced it.
+def provenanceGitCommit = System.getenv("BUILD_GIT_COMMIT") ?: {
+    try {
+        def proc = new ProcessBuilder("git", "rev-parse", "HEAD").directory(rootDir).redirectErrorStream(true).start()
+        def out = proc.inputStream.getText().trim()
+        proc.waitFor()
+        return proc.exitValue() == 0 && out ==~ /[0-9a-f]{40}/ ? out : "unknown"
+    } catch (Throwable ignored) {
+        return "unknown"
+    }
+}()
+def provenanceGitDirty = {
+    try {
+        def proc = new ProcessBuilder("git", "status", "--porcelain").directory(rootDir).redirectErrorStream(true).start()
+        def out = proc.inputStream.getText()
+        proc.waitFor()
+        if (proc.exitValue() != 0) return -1
+        return out.readLines().count { it.trim() }
+    } catch (Throwable ignored) {
+        return -1
+    }
+}()
+def provenanceGitCommitTime = {
+    try {
+        def proc = new ProcessBuilder("git", "show", "-s", "--format=%cI", "HEAD").directory(rootDir).redirectErrorStream(true).start()
+        def out = proc.inputStream.getText().trim()
+        proc.waitFor()
+        return proc.exitValue() == 0 ? out : ""
+    } catch (Throwable ignored) {
+        return ""
+    }
+}()
+def provenanceDir = layout.buildDirectory.dir("generated/build-provenance/assets")
+def appNamespace = android.namespace
+def appVersionCode = android.defaultConfig.versionCode
+def appVersionName = android.defaultConfig.versionName
+def generateBuildProvenance = tasks.register("generateBuildProvenance") {
+    // Declare these as inputs so a stale provenance file is never reused after a commit
+    // or version change on an incremental build.
+    inputs.property("gitCommit", provenanceGitCommit)
+    inputs.property("gitDirty", provenanceGitDirty)
+    inputs.property("gitCommitTime", provenanceGitCommitTime)
+    inputs.property("versionCode", appVersionCode)
+    inputs.property("versionName", appVersionName)
+    outputs.dir(provenanceDir)
+    doLast {
+        def dir = provenanceDir.get().asFile
+        dir.mkdirs()
+        new File(dir, "build-provenance.txt").text = [
+            "schema=echo-chamber-build-provenance-v1",
+            "package=${appNamespace}",
+            "version_code=${appVersionCode}",
+            "version_name=${appVersionName}",
+            "git_commit=${provenanceGitCommit}",
+            "git_dirty=${provenanceGitDirty}",
+            "git_commit_time=${provenanceGitCommitTime}",
+        ].join("\n") + "\n"
+    }
+}
+android.sourceSets.main.assets.srcDir(provenanceDir.get().asFile)
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(generateBuildProvenance) }
+
+dependencies {
+    constraints {
+        implementation('com.google.guava:guava:33.7.2-android') {
+            because 'CVE-2026-102554 is fixed in 33.7.2-android'
+        }
+    }
+    implementation 'androidx.core:core-ktx:1.13.1'
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'com.google.android.material:material:1.12.0'
+    implementation 'androidx.constraintlayout:constraintlayout:2.1.4'
+    implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.8.7'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test:rules:1.6.1'
+    androidTestImplementation 'androidx.test:core-ktx:1.6.1'
+}

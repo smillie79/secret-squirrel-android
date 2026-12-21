@@ -1,0 +1,12 @@
+<resources>
+<color name="ss_honey">#FFDA95</color>
+<color name="ss_action">#FFBA66</color>
+<color name="ss_background">#FAF9F5</color>
+<color name="ss_text">#122E32</color>
+<color name="ss_secondary">#506468</color>
+<color name="ss_incoming">#E8EEEB</color>
+<color name="ss_outgoing">#006859</color>
+<color name="ss_on_outgoing">#FFFFFF</color>
+<dimen name="ss_message">18sp</dimen>
+<dimen name="ss_time">13sp</dimen>
+</resources>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.SecretSquirrel" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">@color/ss_background</item>
+        <item name="android:statusBarColor">@color/ss_background</item>
+        <item name="android:navigationBarColor">@color/ss_background</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="colorPrimary">@color/ss_outgoing</item>
+        <item name="colorSecondary">@color/ss_action</item>
+        <item name="colorSurface">@color/ss_incoming</item>
+        <item name="colorOnSurface">@color/ss_text</item>
+        <item name="colorOnPrimary">@color/ss_on_outgoing</item>
+    </style>
+</resources>

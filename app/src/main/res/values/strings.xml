@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Secret Squirrel</string>
+    <string name="skeleton_subtitle">Private chats, calls and voice notes</string>
+    <string name="mascot_content_description">Shadow the Secret Squirrel</string>
+</resources>

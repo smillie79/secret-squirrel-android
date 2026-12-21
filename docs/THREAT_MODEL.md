@@ -1,0 +1,87 @@
+# Secret Squirrel — threat model
+
+**Status:** draft for the 0.2.2 local-first preview (relay, directory and transport are not implemented yet).
+
+## 1. Assets
+
+- Message content, photos, attachments and call media
+- Identity keys and device private keys
+- Local message history and contact names
+- Handles, display names and the mapping between them (identity-directory metadata)
+- Optional profile phone/email, optional local contact list and optional abuse-report details
+- Communication metadata: who contacted whom, when, message sizes, IP addresses
+- Abuse-report snapshot (the reporter's local conversation with the reported account) and the reported account's recorded IP address
+- Verification material
+
+## 2. Adversaries
+
+| Adversary | Capability | Required outcome |
+|---|---|---|
+| Network observer | Sees traffic between device and relay or TURN; can drop, delay or correlate | Cannot read content; learns only unavoidable traffic metadata |
+| Relay operator | Stores and forwards encrypted envelopes; sees routing and timing metadata; on a report records the reported account's IP and enforces the block | Cannot read content or retain chat history normally; no IP logging except for a report; cannot record calls; only the reporter's explicitly submitted conversation snapshot leaves E2EE |
+| Malicious correspondent | Controls their device and messages | Cannot impersonate another identity without a key-change warning; safety-number verification available |
+| Directory scraper / enumerator | Tries to enumerate handles, names, phones or emails | Name/phone/email search is opt-in and default off; exact lookups are rate-limited; no bulk listing and no search logs; only keyed hashes stored for optional phone/email |
+| Impersonator | Copies another person's display name | Display names are not identity; handle plus safety-number verification, verified state and first-contact warning; reserved names blocked |
+| Duplicate-account / spam operator | Mass-creates identities or reinstall accounts | One identity per installation; server rate limits and optional Play Integrity throttling/invite codes; determined duplicates cannot be fully prevented without a mandatory identifier |
+| Report moderator | Receives abuse reports, the reporter's local conversation with the reported account, report details and the reported IP | Sees only the conversation snapshot the reporting app collected plus submitted details/IP; no automatic content scanning; reports retained only for safety/legal handling |
+| Reported abuser evading a block | Tries to contact the reporter again, reinstall or create a new identity, or change IP via VPN | Server-side block on the reported account (handle + key) plus reporter-side local block; reported IP recorded and restricted from contacting the reporter and from new identities; rate limits and optional attestation; VPN/shared-NAT limitations documented |
+| Device thief | Has the unlocked or locked phone | Local database encrypted; app lock; no plaintext backups or cloud copies; no recovery |
+| Compromised endpoint | Malware or hostile OS on the device | Explicitly outside the guarantee; document clearly |
+| Passive observer of push service | Sees push delivery metadata | Push wake carries no message content; self-hosted push preferred |
+
+## 3. Security properties targeted
+
+- End-to-end confidentiality and integrity for messages, attachments and 1:1 call media.
+- Forward secrecy and post-compromise recovery according to the chosen vetted protocol.
+- No server-side message archive, call recording or routine content logging. The sole content exception is an abuse report: the reporting app collects the local conversation it has with the reported account and submits it for review.
+- Calls are app-to-app (peer-to-peer WebRTC) wherever possible; the relay/TURN server only helps with signalling/NAT traversal and never joins or records a call.
+- Blocking is local in the app and immediate; only an abuse report triggers a server-side block on the reported account plus recording/restricting the reported IP.
+- No account recovery, cloud backup, restore or key escrow: local-only by design.
+- Minimal metadata: no mandatory phone/email/contact upload; optional phone/email only with explicit opt-in and keyed-hash lookup; no address book upload and no persistent call log on the server. No routine IP logging; reported-account IP is recorded only on a report.
+- Minimal directory: handle and public key only; display name and optional phone/email exposed only when the user opts in; no public list, no bulk enumeration and no search logging.
+- Authenticated key exchange with visible key-change warnings and out-of-band verification; display names are labels, not identity.
+- Local data protected at rest by Android Keystore-backed keys and an app lock.
+- No plaintext in cloud backup or device transfer.
+- User-initiated exports and abuse reports are explicit; exported files leave protection; a report snapshot is one-sided (only the reporter's copy on that phone) and only happens on report.
+
+## 4. Assumptions
+
+- The Android operating system and Keystore are not compromised.
+- Users who face high-risk adversaries verify safety numbers out of band.
+- The relay server is operated honestly for availability and deletion, but is not trusted for confidentiality.
+- The device clock is approximately correct; expiry enforcement is best-effort against a modified client.
+- Users accept that losing the phone, clearing Secret Squirrel's storage in Android settings, or uninstalling/reinstalling the app destroys the identity and all cached history; there is no recovery.
+- Report moderators are trusted to review submitted conversation snapshots and reported IP addresses only for safety/legal handling.
+- A report can contain only what still exists on the reporting phone; deleted, disappeared or never-received messages cannot be recovered from the server.
+
+## 5. Known limitations and non-goals
+
+- End-to-end encryption does not hide traffic analysis, IP addresses from the relay or TURN server, or device-level compromise.
+- A relay can observe that a connection exists and approximate message sizes and timing, even when content is encrypted.
+- Push services may see device tokens and wake times; this is why self-hosted UnifiedPush is preferred.
+- No claim of plausible deniability or anonymity against a global passive adversary in the first release.
+- No Tor or VPN integration in the first release.
+- Messages are cached only in the app's encrypted local storage. There is no cloud or server copy to restore.
+- No recovery: losing the device, clearing the app's storage or uninstalling/reinstalling permanently loses the identity, handle and local history; only user-exported files survive.
+- Duplicate accounts cannot be eliminated without a mandatory phone/email or identity proof; one-identity-per-install, rate limits and optional attestation are friction only.
+- Display names are not unique and can be copied; safety-number verification is the trust anchor.
+- Exact-handle lookup can confirm whether a known handle exists; optional phone/email discoverability similarly confirms a match to someone who already knows the value.
+- Optional phone/email fields and local contacts increase the sensitive data on the device; they are encrypted at rest and never uploaded in bulk.
+- Abuse reports collect the conversation the reporter has on the phone with the reported account (one side only) and send it to moderators; E2EE does not protect reported content from those moderators, and deleted/disappeared messages are not recoverable.
+- A report snapshot can expose the reporter's own messages and any personal details in the conversation, not just the reported person's.
+- Reported-IP restriction is best-effort: shared NAT/CGNAT or a household IP can affect innocent users, and a determined abuser can evade it with a VPN or new IP; IP restrictions are not identity.
+- Server-side blocking applies only after a report; ordinary local blocking can be bypassed only by the blocked party creating a new identity (limited by rate limits/attestation).
+- No protection if the user saves, exports, screenshots or shares content outside the app; saved copies are outside Secret Squirrel's protection.
+- The server does not record calls; the app provides no recording feature.
+
+## 6. Open questions
+
+1. Which vetted protocol and library satisfy both the security and licence requirements?
+2. How are group keys managed if group messaging is added later?
+3. What is the relay retention window for undelivered envelopes, and how is deletion verified?
+4. What abuse-report retention period and moderation workflow keep reports useful without becoming a content archive?
+5. What duplicate-account throttling (Play Integrity, rate limits, invite codes) works without a mandatory identifier and without harming sideloaded users?
+6. What word-list size, suffix length and search rate limits make handle enumeration impractical without making handles ugly?
+7. What keyed-hash scheme and rate limits should protect optional phone/email lookup values?
+8. How long and how broadly should a reported IP be restricted (reporter-only contact vs new identities/service-wide), and how should the relay capture a recent IP for the reported account without routine IP logging?
+9. Should the reporting app always attach the full local conversation with the reported account, or let the reporter preview/redact their own personal messages before sending?

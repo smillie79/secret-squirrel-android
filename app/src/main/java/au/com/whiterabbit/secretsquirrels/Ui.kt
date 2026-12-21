@@ -1,0 +1,310 @@
+package au.com.whiterabbit.secretsquirrels
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.text.InputFilter
+import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.EditText
+import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.materialswitch.MaterialSwitch
+
+object Ui {
+    fun dp(context: Context, value: Int): Int =
+        (value * context.resources.displayMetrics.density).toInt()
+
+    fun color(context: Context, resId: Int): Int = ContextCompat.getColor(context, resId)
+
+    fun round(context: Context, fill: Int, radiusDp: Int, strokeColor: Int? = null): GradientDrawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            setColor(fill)
+            cornerRadius = dp(context, radiusDp).toFloat()
+            if (strokeColor != null) setStroke(dp(context, 1).coerceAtLeast(1), strokeColor)
+        }
+
+    fun text(context: Context, value: String, sizeSp: Float, color: Int, bold: Boolean = false): TextView =
+        TextView(context).apply {
+            text = value
+            textSize = sizeSp
+            setTextColor(color)
+            typeface = Typeface.create("sans-serif", if (bold) Typeface.BOLD else Typeface.NORMAL)
+            setLineSpacing(0f, 1.2f)
+            includeFontPadding = true
+        }
+
+    fun title(context: Context, value: String, sizeSp: Float = 28f): TextView =
+        text(context, value, sizeSp, color(context, R.color.ss_text), bold = true)
+
+    fun heading(context: Context, value: String, sizeSp: Float = 19f): TextView =
+        text(context, value, sizeSp, color(context, R.color.ss_text), bold = true)
+
+    fun body(context: Context, value: String, sizeSp: Float = 15f): TextView =
+        text(context, value, sizeSp, color(context, R.color.ss_text))
+
+    fun muted(context: Context, value: String, sizeSp: Float = 13f): TextView =
+        text(context, value, sizeSp, color(context, R.color.ss_secondary))
+
+    fun sectionLabel(context: Context, value: String): TextView =
+        text(context, value.uppercase(), 11f, color(context, R.color.ss_secondary), bold = true).apply {
+            letterSpacing = 0.12f
+            setPadding(0, dp(context, 18), 0, dp(context, 6))
+        }
+
+    fun card(context: Context, paddingDp: Int = 16): LinearLayout =
+        LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = round(context, color(context, R.color.ss_incoming), 18)
+            setPadding(dp(context, paddingDp), dp(context, paddingDp), dp(context, paddingDp), dp(context, paddingDp))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(context, 10) }
+        }
+
+    fun row(context: Context): LinearLayout =
+        LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+    fun column(context: Context): LinearLayout =
+        LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+
+    fun spacer(context: Context, heightDp: Int): View =
+        View(context).apply {
+            layoutParams = LinearLayout.LayoutParams(1, dp(context, heightDp))
+        }
+
+    fun divider(context: Context): View =
+        View(context).apply {
+            setBackgroundColor(color(context, R.color.ss_secondary))
+            alpha = 0.25f
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 1)
+            ).apply { topMargin = dp(context, 10); bottomMargin = dp(context, 10) }
+        }
+
+    fun primaryButton(context: Context, label: String, onClick: () -> Unit): MaterialButton =
+        MaterialButton(context).apply {
+            text = label
+            isAllCaps = false
+            textSize = 16f
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            setTextColor(color(context, R.color.ss_on_outgoing))
+            backgroundTintList = ColorStateList.valueOf(color(context, R.color.ss_outgoing))
+            cornerRadius = dp(context, 24)
+            minHeight = 0
+            minimumHeight = dp(context, 48)
+            insetTop = 0
+            insetBottom = 0
+            setPadding(dp(context, 18), dp(context, 12), dp(context, 18), dp(context, 12))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(context, 10) }
+            setOnClickListener { onClick() }
+        }
+
+    fun secondaryButton(context: Context, label: String, onClick: () -> Unit): MaterialButton =
+        MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = label
+            isAllCaps = false
+            textSize = 16f
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            setTextColor(color(context, R.color.ss_text))
+            backgroundTintList = ColorStateList.valueOf(0x00000000)
+            strokeWidth = dp(context, 1).coerceAtLeast(1)
+            strokeColor = ColorStateList.valueOf(color(context, R.color.ss_secondary))
+            cornerRadius = dp(context, 24)
+            minHeight = 0
+            minimumHeight = dp(context, 48)
+            insetTop = 0
+            insetBottom = 0
+            setPadding(dp(context, 18), dp(context, 12), dp(context, 18), dp(context, 12))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(context, 8) }
+            setOnClickListener { onClick() }
+        }
+
+    fun compactButton(context: Context, label: String, onClick: () -> Unit): MaterialButton =
+        MaterialButton(context).apply {
+            text = label
+            isAllCaps = false
+            textSize = 14f
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            setTextColor(color(context, R.color.ss_on_outgoing))
+            backgroundTintList = ColorStateList.valueOf(color(context, R.color.ss_outgoing))
+            cornerRadius = dp(context, 18)
+            minHeight = 0
+            minimumHeight = dp(context, 44)
+            insetTop = 0
+            insetBottom = 0
+            setPadding(dp(context, 14), dp(context, 8), dp(context, 14), dp(context, 8))
+            setOnClickListener { onClick() }
+        }
+
+    fun textButton(context: Context, label: String, onClick: () -> Unit): MaterialButton =
+        MaterialButton(context, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+            text = label
+            isAllCaps = false
+            textSize = 15f
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            setTextColor(color(context, R.color.ss_outgoing))
+            minHeight = 0
+            minimumHeight = dp(context, 48)
+            insetTop = 0
+            insetBottom = 0
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            setOnClickListener { onClick() }
+        }
+
+    fun iconButton(
+        context: Context,
+        resId: Int,
+        description: String,
+        tint: Int = color(context, R.color.ss_text),
+        onClick: () -> Unit
+    ): ImageButton = ImageButton(context).apply {
+        setImageResource(resId)
+        imageTintList = ColorStateList.valueOf(tint)
+        contentDescription = description
+        background = null
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        setPadding(dp(context, 12), dp(context, 12), dp(context, 12), dp(context, 12))
+        layoutParams = LinearLayout.LayoutParams(dp(context, 48), dp(context, 48))
+        setOnClickListener { onClick() }
+    }
+
+    fun icon(
+        context: Context,
+        resId: Int,
+        description: String,
+        sizeDp: Int,
+        tint: Int = color(context, R.color.ss_text)
+    ): ImageView = ImageView(context).apply {
+        setImageResource(resId)
+        imageTintList = ColorStateList.valueOf(tint)
+        contentDescription = description
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        layoutParams = LinearLayout.LayoutParams(dp(context, sizeDp), dp(context, sizeDp))
+    }
+
+    fun avatar(context: Context, key: String, sizeDp: Int, description: String = "Avatar"): ImageView =
+        ImageView(context).apply {
+            setImageResource(avatarRes(key))
+            contentDescription = description
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            layoutParams = LinearLayout.LayoutParams(dp(context, sizeDp), dp(context, sizeDp))
+        }
+
+    fun avatarRes(key: String): Int = when (key) {
+        "ss_shadow" -> R.drawable.ss_shadow
+        "ss_pip" -> R.drawable.ss_pip
+        "ss_chatter" -> R.drawable.ss_chatter
+        "ss_dash" -> R.drawable.ss_dash
+        "ss_professor" -> R.drawable.ss_professor
+        "ss_vix" -> R.drawable.ss_vix
+        else -> R.drawable.ss_pip
+    }
+
+    fun avatarLabel(key: String): String = when (key) {
+        "ss_shadow" -> "Shadow"
+        "ss_pip" -> "Pip"
+        "ss_chatter" -> "Chatter"
+        "ss_dash" -> "Dash"
+        "ss_professor" -> "Professor"
+        "ss_vix" -> "Vix"
+        else -> "Pip"
+    }
+
+    val AVATAR_KEYS = listOf("ss_shadow", "ss_pip", "ss_chatter", "ss_dash", "ss_professor", "ss_vix")
+
+    fun editText(
+        context: Context,
+        hint: String,
+        inputType: Int = InputType.TYPE_CLASS_TEXT,
+        maxLength: Int? = null,
+        value: String = ""
+    ): EditText = EditText(context).apply {
+        this.hint = hint
+        this.inputType = inputType
+        setText(value)
+        setHintTextColor(color(context, R.color.ss_secondary))
+        setTextColor(color(context, R.color.ss_text))
+        textSize = 16f
+        setSingleLine(true)
+        setPadding(dp(context, 14), dp(context, 12), dp(context, 14), dp(context, 12))
+        background = round(context, color(context, R.color.ss_background), 14, color(context, R.color.ss_secondary))
+        if (maxLength != null) filters = arrayOf(InputFilter.LengthFilter(maxLength))
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(context, 6); bottomMargin = dp(context, 8) }
+    }
+
+    fun switch(context: Context, checked: Boolean, onChange: (Boolean) -> Unit): MaterialSwitch =
+        MaterialSwitch(context).apply {
+            isChecked = checked
+            contentDescription = "Toggle"
+            setOnCheckedChangeListener { _, value -> onChange(value) }
+        }
+
+    fun toast(context: Context, message: String) {
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    }
+
+    fun secureDialog(activity: Activity, dialog: AlertDialog) {
+        dialog.setOnShowListener {
+            dialog.window?.setFlags(
+                WindowManager.LayoutParams.FLAG_SECURE,
+                WindowManager.LayoutParams.FLAG_SECURE
+            )
+        }
+        dialog.show()
+    }
+
+    fun alert(activity: AppCompatActivity, title: String, message: String, onClose: (() -> Unit)? = null) {
+        val dialog = AlertDialog.Builder(activity)
+            .setTitle(title)
+            .setMessage(message)
+            .setPositiveButton("OK") { _, _ -> onClose?.invoke() }
+            .create()
+        secureDialog(activity, dialog)
+    }
+
+    fun confirm(
+        activity: AppCompatActivity,
+        title: String,
+        message: String,
+        positiveLabel: String,
+        onCancel: (() -> Unit)? = null,
+        onPositive: () -> Unit
+    ) {
+        val dialog = AlertDialog.Builder(activity)
+            .setTitle(title)
+            .setMessage(message)
+            .setPositiveButton(positiveLabel) { _, _ -> onPositive() }
+            .setNegativeButton("Cancel") { _, _ -> onCancel?.invoke() }
+            .create()
+        secureDialog(activity, dialog)
+    }
+}

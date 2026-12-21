@@ -1,0 +1,30 @@
+# Build outputs and local configuration
+.gradle/
+.kotlin/
+build/
+**/build/
+local.properties
+*.apk
+*.aab
+*.apks
+
+# Signing material, credentials and environment files (never commit)
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+*.pw
+google-services.json
+.env
+.env.*
+*.token
+
+# IDE and backups
+.idea/
+*.iml
+*.bak
+*.bak-*
+backups-*/
+dist/

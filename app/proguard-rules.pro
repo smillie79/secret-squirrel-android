@@ -1,0 +1,7 @@
+# Secret Squirrel release shrinking rules.
+# The app uses no reflection-based serialization; org.json is handled explicitly.
+
+# Keep the local tamper/integrity verifiers named so release diagnostics and
+# binary integrity checks remain identifiable after shrinking.
+-keep class au.com.whiterabbit.secretsquirrels.AppIntegrityVerifier { *; }
+-keep class au.com.whiterabbit.secretsquirrels.SecurityGuard { *; }
