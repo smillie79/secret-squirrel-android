@@ -1629,8 +1629,8 @@ class MainActivity : AppCompatActivity() {
                 ComsendDisclosure.MIXED_CHAT_URL
             )
         })
-        about.addView(settingRow("App version", "0.2.5 (7) · local preview", null) {
-            Ui.alert(this, "Secret Squirrel", "Version 0.2.5 (7)\nPackage au.com.whiterabbit.secretsquirrels\n\nLocal-first preview. The peer-to-peer relay, directory, Comsend bridge and calls are not connected yet.")
+        about.addView(settingRow("App version", "0.2.6 (8) · local preview", null) {
+            Ui.alert(this, "Secret Squirrel", "Version 0.2.6 (8)\nPackage au.com.whiterabbit.secretsquirrels\n\nLocal-first preview. The peer-to-peer relay, directory, Comsend bridge and calls are not connected yet.")
         })
         col.addView(about)
 
@@ -3575,7 +3575,8 @@ class MainActivity : AppCompatActivity() {
                 "Reporting abuse" to "We do not record chats. If you report someone, your app collects the conversation you have with them on this phone — messages, media and call events still stored — and sends it for review. Sending the report blocks them from messaging or calling you again and records and restricts their IP address. Blocking without a report stays on your phone. We do not scan chats.",
                 "Calls and voice notes" to "Voice notes are encrypted like messages. Calls are made app-to-app where your network allows, end-to-end encrypted, and never recorded by Secret Squirrel; the relay only helps connect them.",
                 "What encryption does not hide" to "Like any messenger, encrypted content does not hide basic connection metadata such as when you are online or the IP address used to connect. We keep that data to the minimum needed to deliver messages. A reported account's IP is recorded only with a report and used for the block restriction.",
-                "Verify who you are talking to" to "Compare the safety number or QR code out of band before sharing anything private. A display name alone is not proof of who someone is."
+                "Verify who you are talking to" to "Compare the safety number or QR code out of band before sharing anything private. A display name alone is not proof of who someone is.",
+                "Certificate pinning" to "When the relay and directory are connected, the app will only trust TLS certificates that match the built-in SPKI pins for ${CertificatePinner.RELAY_PIN_SET.domains.joinToString(" and ")} (${CertificatePinner.RELAY_PIN_SET.pins.size} pins: ${CertificatePinner.RELAY_PIN_SET.pins.joinToString("; ") { it.label }}). The pin set is reviewed before 31 December 2027. This preview has no internet permission and makes no network connections."
             )
             for ((title, body) in sections) {
                 val card = Ui.card(this, 14)

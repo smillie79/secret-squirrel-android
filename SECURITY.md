@@ -21,6 +21,13 @@ Secret Squirrel is pre-release: no production service is live, and the relay, di
 - There is no account recovery and no backup restore. Once the relay is connected, reports are the only time conversation content leaves the phone for review.
 - An encrypted photo chosen during onboarding is removed if onboarding is abandoned: leaving onboarding deletes it immediately and startup cleanup removes any unreferenced encrypted media.
 
+## Certificate pinning and rotation plan
+
+- This preview requests no `INTERNET` permission and makes no network connections. The pinning policy below is in place for the future relay and directory client.
+- `app/src/main/res/xml/network_security_config.xml` (referenced from `AndroidManifest.xml`) sets `cleartextTrafficPermitted="false"` and a SHA-256 SPKI `<pin-set>` with expiry **2027-12-31** for `white-rabbit.com.au` and `comsend.com.au` (including subdomains). `CertificatePinner.kt` mirrors the same pin set in code and is shown in Settings → "How Secret Squirrel protects you".
+- The two pins are the Let's Encrypt root SPKI hashes: **ISRG Root X2** (primary) `diGVwiVYbubAI3RW4hB9xU8e/CH2GnkuvVFZE8zmgzI=` and **ISRG Root X1** (backup) `C5+lpZ7tcVwmwQIMcRtPbsQtWLABXhQzejna0wHFr8M=`. This is CA-set root pinning until the relay endpoint exists.
+- **Rotation plan:** review the pin set before the 2027-12-31 expiry. When the relay is deployed, add the relay leaf or intermediate SPKI as an additional primary pin alongside at least one backup pin, and remove a root pin only after the new pins are verified against the live relay chain. Never ship a single-pin set. Update `network_security_config.xml`, `CertificatePinner.kt`, its unit tests and this document together; test the pinned chain for both domains before release.
+
 ## Friends only and invites
 
 - **Friends only** is on by default. Only contacts marked as friends or admitted through an invite link can start a chat or call; discovery switches do not override this.
@@ -38,6 +45,6 @@ Secret Squirrel is pre-release: no production service is live, and the relay, di
 
 ## Status
 
-- Current version: **0.2.5** (local-first preview, unreleased)
+- Current version: **0.2.6** (local-first preview, unreleased)
 - Package: `au.com.whiterabbit.secretsquirrels`
 - All Secret Squirrel policies: <https://comsend.com.au/secret-squirrel/>

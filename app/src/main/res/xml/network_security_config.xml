@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Certificate pinning policy for Secret Squirrel.
+
+  This preview has no INTERNET permission and makes no network connections. These pins
+  are the Android platform enforcement for the future relay/directory client and mirror
+  au.com.whiterabbit.secretsquirrels.CertificatePinner and SECURITY.md.
+
+  Pins are SHA-256 hashes of the SubjectPublicKeyInfo (SPKI) of the Let's Encrypt roots
+  used for white-rabbit.com.au and comsend.com.au:
+    ISRG Root X2 (primary, ECDSA hierarchy, valid to 2040-09-17)
+    ISRG Root X1 (backup, RSA/cross-signed hierarchy, valid to 2035-06-04)
+
+  Rotation plan: review before the pin-set expires on 2027-12-31. When the relay is
+  deployed, add the relay leaf or intermediate SPKI as an additional primary pin and keep
+  at least one backup pin. Update both this file and CertificatePinner together.
+-->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">white-rabbit.com.au</domain>
+        <domain includeSubdomains="true">comsend.com.au</domain>
+        <pin-set expiration="2027-12-31">
+            <pin digest="SHA-256">diGVwiVYbubAI3RW4hB9xU8e/CH2GnkuvVFZE8zmgzI=</pin>
+            <pin digest="SHA-256">C5+lpZ7tcVwmwQIMcRtPbsQtWLABXhQzejna0wHFr8M=</pin>
+        </pin-set>
+    </domain-config>
+</network-security-config>

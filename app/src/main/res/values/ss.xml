@@ -1,5 +1,6 @@
 <resources>
 <color name="ss_honey">#FFDA95</color>
+<color name="ss_icon_bg">#FAF8F2</color>
 <color name="ss_action">#FFBA66</color>
 <color name="ss_background">#FAF9F5</color>
 <color name="ss_text">#122E32</color>

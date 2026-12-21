@@ -1,6 +1,6 @@
 # Secret Squirrel — product specification
 
-**Status:** draft, version 0.2.5 local-first preview (relay, directory and calls not connected yet)
+**Status:** draft, version 0.2.6 local-first preview (relay, directory and calls not connected yet)
 **App name:** Secret Squirrel
 **Package:** `au.com.whiterabbit.secretsquirrels`
 
