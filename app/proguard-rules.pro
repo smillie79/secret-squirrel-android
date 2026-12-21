@@ -5,3 +5,7 @@
 # binary integrity checks remain identifiable after shrinking.
 -keep class au.com.whiterabbit.secretsquirrels.AppIntegrityVerifier { *; }
 -keep class au.com.whiterabbit.secretsquirrels.SecurityGuard { *; }
+
+# Keep the certificate pinning policy named and intact so the pin set and rotation
+# deadline remain auditable in the release APK.
+-keep class au.com.whiterabbit.secretsquirrels.CertificatePinner { *; }
