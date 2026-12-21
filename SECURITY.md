@@ -20,5 +20,5 @@ Secret Squirrel is pre-release: no production service is live, and the relay, di
 
 ## Status
 
-- Current version: **0.2.2** (local-first preview, unreleased)
+- Current version: **0.2.3** (local-first preview, unreleased)
 - Package: `au.com.whiterabbit.secretsquirrels`

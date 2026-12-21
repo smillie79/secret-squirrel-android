@@ -10,6 +10,8 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.media.MediaDataSource
 import android.media.MediaPlayer
 import android.media.MediaRecorder
@@ -97,7 +99,10 @@ class MainActivity : AppCompatActivity() {
     private var draftHandle = ""
     private var draftName = ""
     private var draftAvatar = "ss_shadow"
+    private var draftAvatarMediaId = ""
     private var pendingInvite: String? = null
+    private var pendingAvatarTarget: String? = null
+    private val avatarBitmapCache = HashMap<String, Bitmap>()
 
     private var pinStage = 0
     private var pinFirst = ""
@@ -155,6 +160,32 @@ class MainActivity : AppCompatActivity() {
     private val pickFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         suppressLockOnce = false
         if (uri != null) handlePickedUri(uri, preferPhoto = false)
+    }
+
+    private val pickAvatar = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        suppressLockOnce = false
+        val target = pendingAvatarTarget
+        pendingAvatarTarget = null
+        if (uri == null || target == null) return@registerForActivityResult
+        io.execute {
+            val processed = prepareAvatarPhoto(uri)
+            val mediaId = processed?.let {
+                try {
+                    store.saveMedia(it)
+                } catch (e: Exception) {
+                    null
+                }
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (mediaId != null) {
+                    setAvatarPhoto(target, mediaId)
+                    Ui.toast(this, "Photo updated.")
+                } else {
+                    Ui.toast(this, "Could not use that photo. Try a smaller image.")
+                }
+            }
+        }
     }
 
     private val takePicture = registerForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
@@ -526,6 +557,7 @@ class MainActivity : AppCompatActivity() {
                 draftHandle = Handles.generate()
                 draftName = ""
                 draftAvatar = "ss_shadow"
+                draftAvatarMediaId = ""
                 navigate(Dest.CreateIdentity)
             })
             col.addView(Ui.secondaryButton(this, "I have an invite") {
@@ -572,6 +604,7 @@ class MainActivity : AppCompatActivity() {
                     draftHandle = Handles.generate()
                     draftName = ""
                     draftAvatar = "ss_shadow"
+                    draftAvatarMediaId = ""
                     navigate(Dest.CreateIdentity)
                 }
             }
@@ -585,14 +618,11 @@ class MainActivity : AppCompatActivity() {
         return centeredScroll { col ->
             col.addView(Ui.muted(this, "Step 1 of 2", 12f))
             col.addView(Ui.heading(this, "Choose your Secret Squirrel identity", 24f).apply { setPadding(0, dp(4), 0, dp(12)) })
-            val avatar = Ui.avatar(this, draftAvatar, 104, "Selected avatar: ${Ui.avatarLabel(draftAvatar)}")
+            val avatar = avatarView(draftAvatar, draftAvatarMediaId, 104, if (draftAvatarMediaId.isNotBlank()) "Selected avatar: your photo" else "Selected avatar: ${Ui.avatarLabel(draftAvatar)}")
             avatar.layoutParams = LinearLayout.LayoutParams(dp(104), dp(104)).apply { gravity = Gravity.CENTER_HORIZONTAL }
             col.addView(avatar)
-            col.addView(Ui.textButton(this, "Choose avatar") {
-                showAvatarPicker(draftAvatar) { key ->
-                    draftAvatar = key
-                    render()
-                }
+            col.addView(Ui.textButton(this, "Choose avatar or photo") {
+                showAvatarPicker(draftAvatar, draftAvatarMediaId, "draft")
             })
             col.addView(Ui.muted(this, "Display name (optional)", 12f))
             val nameField = Ui.editText(this, "Name or nickname", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS, 40, draftName)
@@ -641,8 +671,10 @@ class MainActivity : AppCompatActivity() {
             fingerprint = fingerprint,
             phone = "",
             email = "",
-            createdAt = System.currentTimeMillis()
+            createdAt = System.currentTimeMillis(),
+            avatarMediaId = draftAvatarMediaId
         )
+        draftAvatarMediaId = ""
         hasIdentity = true
         save()
         pinStage = 0
@@ -915,7 +947,10 @@ class MainActivity : AppCompatActivity() {
         draftHandle = ""
         draftName = ""
         draftAvatar = "ss_shadow"
+        draftAvatarMediaId = ""
         pendingInvite = null
+        pendingAvatarTarget = null
+        avatarBitmapCache.clear()
         pinStage = 0
         pinFirst = ""
         pinError = ""
@@ -1013,7 +1048,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        line.addView(Ui.avatar(this, contact.avatar, 48, "${contact.label()} avatar"))
+        line.addView(avatarView(contact.avatar, contact.avatarMediaId, 48, "${contact.label()} avatar"))
         val middle = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), 0, dp(8), 0)
@@ -1068,7 +1103,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showComposeMenu() {
-        val options = arrayOf("Share my code", "Find someone", "Scan a code", "Contacts", "New local contact")
+        val options = arrayOf("Share my code", "Find someone", "Scan a code", "Contacts", "New local contact", "New Comsend contact")
         val dialog = AlertDialog.Builder(this)
             .setTitle("New chat")
             .setItems(options) { _, which ->
@@ -1078,8 +1113,55 @@ class MainActivity : AppCompatActivity() {
                     2 -> Ui.toast(this, "QR scanning will arrive with the camera integration.")
                     3 -> navigate(Dest.Contacts)
                     4 -> navigate(Dest.ContactEdit(null))
+                    5 -> showComsendContactDialog()
                 }
             }
+            .create()
+        Ui.secureDialog(this, dialog)
+    }
+
+    private fun showComsendContactDialog() {
+        val input = Ui.editText(this, "Comsend email or phone")
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(input)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Add Comsend contact")
+            .setMessage("Enter the email address or phone number a Comsend user has shared with you. Delivery will connect when the Comsend bridge is available; nothing is sent in this local build.")
+            .setView(wrap)
+            .setPositiveButton("Add") { _, _ ->
+                val raw = input.text.toString().trim()
+                if (raw.isEmpty()) {
+                    Ui.toast(this, "Enter an email address or phone number.")
+                    return@setPositiveButton
+                }
+                val email = if (raw.contains("@")) raw else ""
+                val phone = if (email.isBlank()) raw else ""
+                if (email.isNotBlank() && !Handles.isValidEmail(email)) {
+                    Ui.toast(this, "That email address does not look right.")
+                    return@setPositiveButton
+                }
+                if (phone.isNotBlank() && !Handles.isValidPhone(phone)) {
+                    Ui.toast(this, "That phone number does not look right.")
+                    return@setPositiveButton
+                }
+                val contact = Contact(
+                    displayName = raw,
+                    handle = "",
+                    phone = phone,
+                    email = email,
+                    avatar = "ss_pip",
+                    discoveredVia = "comsend",
+                    localOnly = true,
+                    platform = "comsend"
+                )
+                data.contacts.add(contact)
+                save()
+                navigate(Dest.FirstContact(contact.id))
+            }
+            .setNegativeButton("Cancel", null)
             .create()
         Ui.secureDialog(this, dialog)
     }
@@ -1160,7 +1242,7 @@ class MainActivity : AppCompatActivity() {
                 val contact = data.contactById(call.contactId)
                 val card = Ui.card(this, 12)
                 val row = Ui.row(this)
-                row.addView(Ui.avatar(this, contact?.avatar ?: "ss_dash", 42, "Call avatar"))
+                row.addView(avatarView(contact?.avatar ?: "ss_dash", contact?.avatarMediaId ?: "", 42, "Call avatar"))
                 val info = Ui.column(this).apply {
                     setPadding(dp(12), 0, 0, 0)
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -1224,7 +1306,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { navigate(Dest.EditProfile) }
         }
         val profileRow = Ui.row(this)
-        profileRow.addView(Ui.avatar(this, data.identity.avatar, 56, "Your avatar"))
+        profileRow.addView(avatarView(data.identity.avatar, data.identity.avatarMediaId, 56, "Your avatar"))
         val profInfo = Ui.column(this).apply {
             setPadding(dp(12), 0, dp(8), 0)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -1315,6 +1397,14 @@ class MainActivity : AppCompatActivity() {
                 save()
             })
         }
+        privacy.addView(settingSwitchRow(
+            "Discoverable to Comsend users",
+            "Off by default. Lets opt-in Comsend users find your anonymous #handle for mixed chats when the Comsend bridge is connected.",
+            data.settings.discoverComsend
+        ) { checked ->
+            data.settings.discoverComsend = checked
+            save()
+        })
         privacy.addView(settingRow("Default disappearing messages", Formatting.disappearingLabel(data.settings.defaultDisappearing), null) {
             chooseDisappearing(data.settings.defaultDisappearing) { seconds ->
                 data.settings.defaultDisappearing = seconds
@@ -1378,11 +1468,11 @@ class MainActivity : AppCompatActivity() {
                 "Secret Squirrel keeps your identity, messages, media and contacts encrypted on this phone. No phone number, email or contact upload is required. Optional profile phone/email and local contacts stay on the phone unless you turn on discovery when the directory is connected.\n\nThere is no account recovery, cloud backup or restore, and reports are the only time conversation content is sent to the service for review. Searches are not logged."
             )
         })
-        about.addView(settingRow("Terms", "", null) {
+        about.addView(settingRow("Terms & conditions", "", null) {
             Ui.alert(
                 this,
-                "Terms",
-                "Secret Squirrel is for private conversations. Do not use it for unlawful threats, harassment or illegal content. You are responsible for files you save or share outside the app. This build is a local preview without a connected relay."
+                "Terms & conditions",
+                "Secret Squirrel is for private conversations. Do not use it for unlawful threats, harassment or illegal content. You are responsible for files you save or share outside the app. This build is a local preview without a connected relay.\n\nEnd-to-end encryption applies between Secret Squirrel users. End-to-end encryption does not extend to Comsend: if you opt in to a mixed chat and talk to someone on Comsend, that conversation and any files you send will be logged by Comsend. Your Secret Squirrel identity stays anonymous — Comsend will not know who you are — but the conversation and files are recorded. By opting in to mixed Comsend chats you accept this."
             )
         })
         about.addView(settingRow("Open-source licences / security policy", "", null) {
@@ -1392,8 +1482,8 @@ class MainActivity : AppCompatActivity() {
                 "Built with AndroidX Core, AppCompat, Material Components and ConstraintLayout under the Apache License 2.0.\n\nReport security issues privately to ian@white-rabbit.com.au. Do not include live secrets or production data."
             )
         })
-        about.addView(settingRow("App version", "0.2.2 (4) · local preview", null) {
-            Ui.alert(this, "Secret Squirrel", "Version 0.2.2 (4)\nPackage au.com.whiterabbit.secretsquirrels\n\nLocal-first preview. The peer-to-peer relay, directory and calls are not connected yet.")
+        about.addView(settingRow("App version", "0.2.3 (5) · local preview", null) {
+            Ui.alert(this, "Secret Squirrel", "Version 0.2.3 (5)\nPackage au.com.whiterabbit.secretsquirrels\n\nLocal-first preview. The peer-to-peer relay, directory, Comsend bridge and calls are not connected yet.")
         })
         col.addView(about)
 
@@ -1485,7 +1575,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(2), dp(6), dp(4), dp(6))
         }
         bar.addView(Ui.iconButton(this, R.drawable.ss_back, "Back") { goBack() })
-        bar.addView(Ui.avatar(this, contact.avatar, 36, "${contact.label()} avatar"))
+        bar.addView(avatarView(contact.avatar, contact.avatarMediaId, 36, "${contact.label()} avatar"))
         val info = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(8), 0, dp(4), 0)
@@ -1505,7 +1595,7 @@ class MainActivity : AppCompatActivity() {
             })
         }
         info.addView(nameRow)
-        info.addView(Ui.muted(this, "End-to-end encrypted", 11f))
+        info.addView(Ui.muted(this, if (contact.isComsend()) "Comsend · mixed chat" else "End-to-end encrypted", 11f))
         bar.addView(info)
         bar.addView(Ui.iconButton(this, R.drawable.ss_call, "Voice call") {
             startCall(contact, video = false)
@@ -2083,7 +2173,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showChatMenu(chat: Chat, contact: Contact) {
         val options = arrayOf(
-            "Verify safety number",
+            if (contact.isComsend()) "Comsend details" else "Verify safety number",
             "Disappearing messages",
             if (chat.muted) "Unmute notifications" else "Mute notifications",
             "Report abuse",
@@ -2193,7 +2283,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(24), dp(36), dp(24), dp(24))
         }
         if (contact != null) {
-            val avatar = Ui.avatar(this, contact.avatar, 120, "${contact.label()} avatar")
+            val avatar = avatarView(contact.avatar, contact.avatarMediaId, 120, "${contact.label()} avatar")
             avatar.layoutParams = LinearLayout.LayoutParams(dp(120), dp(120)).apply { gravity = Gravity.CENTER_HORIZONTAL }
             col.addView(avatar)
             col.addView(Ui.heading(this, contact.label(), 23f).apply { gravity = Gravity.CENTER_HORIZONTAL })
@@ -2302,7 +2392,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { openContactDestination(c) }
         }
         val row = Ui.row(this)
-        row.addView(Ui.avatar(this, c.avatar, 42, "${c.label()} avatar"))
+        row.addView(avatarView(c.avatar, c.avatarMediaId, 42, "${c.label()} avatar"))
         val info = Ui.column(this).apply {
             setPadding(dp(12), 0, dp(8), 0)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -2434,7 +2524,7 @@ class MainActivity : AppCompatActivity() {
         val contact = data.contactById(contactId)
             ?: return screenScaffold("New contact") { col -> col.addView(Ui.body(this, "This contact is no longer available.")) }
         return screenScaffold("New contact") { col ->
-            val avatar = Ui.avatar(this, contact.avatar, 120, "${contact.label()} avatar")
+            val avatar = avatarView(contact.avatar, contact.avatarMediaId, 120, "${contact.label()} avatar")
             avatar.layoutParams = LinearLayout.LayoutParams(dp(120), dp(120)).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
                 topMargin = dp(8)
@@ -2465,22 +2555,31 @@ class MainActivity : AppCompatActivity() {
             if (firstContactSafety != null) {
                 idCard.addView(Ui.body(this, SafetyNumbers.grouped(firstContactSafety), 16f))
                 idCard.addView(Ui.muted(this, "Safety number — compare it with ${contact.label()} in person or on a call you already trust.", 12f))
+            } else if (contact.isComsend()) {
+                idCard.addView(Ui.body(this, "Comsend user", 15f))
+                idCard.addView(Ui.muted(this, "Comsend uses its own account identity. Mixed Comsend chats are covered by the Terms & conditions.", 12f))
             } else {
                 idCard.addView(Ui.body(this, "No key fingerprint yet", 15f))
                 idCard.addView(Ui.muted(this, "Local mode has no directory or key exchange. Verify the safety number once the relay is connected.", 12f))
             }
             col.addView(idCard)
             val warn = Ui.card(this, 14)
-            warn.addView(Ui.body(this, "Anyone can use any name. Check the #handle and verify the safety number before sharing anything private.", 14f))
+            if (contact.isComsend()) {
+                warn.addView(Ui.body(this, "This contact uses Comsend. Mixed Comsend chats are covered by the Terms & conditions.", 14f))
+            } else {
+                warn.addView(Ui.body(this, "Anyone can use any name. Check the #handle and verify the safety number before sharing anything private.", 14f))
+            }
             col.addView(warn)
             col.addView(Ui.primaryButton(this, "Start chat") {
                 contact.firstContactDone = true
                 save()
                 openChatForContact(contact)
             })
-            col.addView(Ui.secondaryButton(this, "Verify safety number") { navigate(Dest.Verify(contact.id)) })
-            if (contact.fingerprint.isBlank()) {
-                col.addView(Ui.secondaryButton(this, "Scan their code") { Ui.toast(this, "QR scanning will arrive with the camera integration.") })
+            if (!contact.isComsend()) {
+                col.addView(Ui.secondaryButton(this, "Verify safety number") { navigate(Dest.Verify(contact.id)) })
+                if (contact.fingerprint.isBlank()) {
+                    col.addView(Ui.secondaryButton(this, "Scan their code") { Ui.toast(this, "QR scanning will arrive with the camera integration.") })
+                }
             }
             col.addView(Ui.textButton(this, "Cancel") { goBack() })
         }
@@ -2508,7 +2607,7 @@ class MainActivity : AppCompatActivity() {
         val chat = data.chatForContact(contactId)
         return screenScaffold("Contact") { col ->
             val header = Ui.card(this, 16)
-            header.addView(Ui.avatar(this, contact.avatar, 72, "${contact.label()} avatar").apply {
+            header.addView(avatarView(contact.avatar, contact.avatarMediaId, 72, "${contact.label()} avatar").apply {
                 layoutParams = LinearLayout.LayoutParams(dp(72), dp(72)).apply { gravity = Gravity.CENTER_HORIZONTAL }
             })
             header.addView(Ui.heading(this, contact.label(), 21f).apply {
@@ -2533,7 +2632,7 @@ class MainActivity : AppCompatActivity() {
             actions.addView(Ui.compactButton(this, "Video call") { startCall(contact, true) }.apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4); marginEnd = dp(4) }
             })
-            actions.addView(Ui.compactButton(this, "Verify") { navigate(Dest.Verify(contact.id)) }.apply {
+            actions.addView(Ui.compactButton(this, if (contact.isComsend()) "Comsend" else "Verify") { navigate(Dest.Verify(contact.id)) }.apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) }
             })
             col.addView(actions)
@@ -2594,7 +2693,7 @@ class MainActivity : AppCompatActivity() {
             ?: return screenScaffold("Verify contact") { col -> col.addView(Ui.body(this, "This contact is no longer available.")) }
         return screenScaffold("Verify contact") { col ->
             val header = Ui.card(this, 16)
-            header.addView(Ui.avatar(this, contact.avatar, 64, "${contact.label()} avatar").apply {
+            header.addView(avatarView(contact.avatar, contact.avatarMediaId, 64, "${contact.label()} avatar").apply {
                 layoutParams = LinearLayout.LayoutParams(dp(64), dp(64)).apply { gravity = Gravity.CENTER_HORIZONTAL }
             })
             header.addView(Ui.heading(this, contact.label(), 20f).apply {
@@ -2608,8 +2707,13 @@ class MainActivity : AppCompatActivity() {
             val safety = safetyNumberFor(contact)
             if (safety == null) {
                 val card = Ui.card(this, 16)
-                card.addView(Ui.heading(this, "No safety number yet", 17f))
-                card.addView(Ui.body(this, "Key exchange is not connected in this local build, so there is no fingerprint to compare. Verify the safety number once the relay is connected.", 14f))
+                if (contact.isComsend()) {
+                    card.addView(Ui.heading(this, "Comsend contact", 17f))
+                    card.addView(Ui.body(this, "Comsend users use Comsend's own account identity. Mixed Comsend chats are covered by the Terms & conditions.", 14f))
+                } else {
+                    card.addView(Ui.heading(this, "No safety number yet", 17f))
+                    card.addView(Ui.body(this, "Key exchange is not connected in this local build, so there is no fingerprint to compare. Verify the safety number once the relay is connected.", 14f))
+                }
                 col.addView(card)
             } else {
                 val card = Ui.card(this, 16)
@@ -2643,15 +2747,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderEditProfile(): LinearLayout {
         return screenScaffold("Edit profile") { col ->
-            val avatar = Ui.avatar(this, data.identity.avatar, 96, "Your avatar")
+            val avatar = avatarView(data.identity.avatar, data.identity.avatarMediaId, 96, "Your avatar")
             avatar.layoutParams = LinearLayout.LayoutParams(dp(96), dp(96)).apply { gravity = Gravity.CENTER_HORIZONTAL }
             col.addView(avatar)
             col.addView(Ui.textButton(this, "Change avatar") {
-                showAvatarPicker(data.identity.avatar) { key ->
-                    data.identity.avatar = key
-                    save()
-                    render()
-                }
+                showAvatarPicker(data.identity.avatar, data.identity.avatarMediaId, "identity")
             })
             col.addView(Ui.muted(this, "Display name (optional)", 12f))
             val nameField = Ui.editText(this, "Name or nickname", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS, 40, data.identity.displayName)
@@ -2706,15 +2806,21 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showAvatarPicker(currentKey: String, onPick: (String) -> Unit) {
+    private fun showAvatarPicker(currentKey: String, currentMediaId: String, target: String) {
         val keys = Ui.AVATAR_KEYS
-        val labels = keys.map { Ui.avatarLabel(it) }.toTypedArray()
-        val checked = keys.indexOf(currentKey).coerceAtLeast(0)
+        val labels = (keys.map { Ui.avatarLabel(it) } +
+            listOf("Upload a photo") +
+            if (currentMediaId.isNotBlank()) listOf("Remove photo") else emptyList()).toTypedArray()
+        val checked = if (currentMediaId.isNotBlank()) keys.size else keys.indexOf(currentKey).coerceAtLeast(0)
         val dialog = AlertDialog.Builder(this)
             .setTitle("Choose avatar")
             .setSingleChoiceItems(labels, checked) { d, which ->
                 d.dismiss()
-                onPick(keys[which])
+                when {
+                    which < keys.size -> setMascotAvatar(target, keys[which])
+                    which == keys.size -> launchAvatarPhotoPicker(target)
+                    else -> removeAvatarPhoto(target)
+                }
             }
             .setNegativeButton("Cancel", null)
             .create()
@@ -2759,6 +2865,7 @@ class MainActivity : AppCompatActivity() {
                             for (m in chat.messages) if (m.mediaId.isNotBlank()) store.deleteMedia(m.mediaId)
                             data.chats.remove(chat)
                         }
+                        if (contact.avatarMediaId.isNotBlank()) store.deleteMedia(contact.avatarMediaId)
                         data.contacts.remove(contact)
                         save()
                         render()
@@ -2773,6 +2880,14 @@ class MainActivity : AppCompatActivity() {
     private fun renderContactEdit(contactId: String?): LinearLayout {
         val existing = contactId?.let { data.contactById(it) }
         return screenScaffold(if (existing == null) "New contact" else "Edit contact") { col ->
+            if (existing != null) {
+                val avatar = avatarView(existing.avatar, existing.avatarMediaId, 88, "${existing.label()} avatar")
+                avatar.layoutParams = LinearLayout.LayoutParams(dp(88), dp(88)).apply { gravity = Gravity.CENTER_HORIZONTAL }
+                col.addView(avatar)
+                col.addView(Ui.textButton(this, "Change contact photo") {
+                    showAvatarPicker(existing.avatar, existing.avatarMediaId, "contact:${existing.id}")
+                })
+            }
             col.addView(Ui.muted(this, "Name or nickname (optional)", 12f))
             val nameField = Ui.editText(this, "Name", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS, 40, existing?.displayName ?: "")
             col.addView(nameField)
@@ -2851,7 +2966,7 @@ class MainActivity : AppCompatActivity() {
                 for (c in blocked) {
                     val card = Ui.card(this, 12)
                     val row = Ui.row(this)
-                    row.addView(Ui.avatar(this, c.avatar, 42, "${c.label()} avatar"))
+                    row.addView(avatarView(c.avatar, c.avatarMediaId, 42, "${c.label()} avatar"))
                     val info = Ui.column(this).apply {
                         setPadding(dp(12), 0, dp(8), 0)
                         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -2881,7 +2996,7 @@ class MainActivity : AppCompatActivity() {
         return screenScaffold("Report abuse") { col ->
             val summary = Ui.card(this, 14)
             val row = Ui.row(this)
-            row.addView(Ui.avatar(this, contact.avatar, 48, "${contact.label()} avatar"))
+            row.addView(avatarView(contact.avatar, contact.avatarMediaId, 48, "${contact.label()} avatar"))
             val info = Ui.column(this).apply {
                 setPadding(dp(12), 0, 0, 0)
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -3229,6 +3344,163 @@ class MainActivity : AppCompatActivity() {
     /** Both people's fingerprints combined; null until both full fingerprints are known. */
     private fun safetyNumberFor(contact: Contact): String? =
         SafetyNumbers.digits(data.identity.fingerprint, data.identity.handle, contact.fingerprint, contact.handle)
+
+    // -------------------------------------------------------------- avatars
+
+    /** Draws the encrypted uploaded photo if present, otherwise the selected mascot. */
+    private fun avatarView(avatarKey: String, avatarMediaId: String, sizeDp: Int, description: String): ImageView {
+        if (avatarMediaId.isNotBlank()) {
+            val bmp = if (avatarBitmapCache.containsKey(avatarMediaId)) {
+                avatarBitmapCache[avatarMediaId]
+            } else {
+                val decoded = try {
+                    store.readMedia(avatarMediaId)?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                } catch (e: Exception) {
+                    null
+                }
+                if (decoded != null) avatarBitmapCache[avatarMediaId] = decoded
+                decoded
+            }
+            if (bmp != null) return Ui.avatarPhoto(this, bmp, sizeDp, description)
+        }
+        return Ui.avatar(this, avatarKey, sizeDp, description)
+    }
+
+    /** Decodes, orients, centre-crops to a square 512 px and re-encodes as JPEG, stripping metadata. */
+    private fun prepareAvatarPhoto(uri: Uri): ByteArray? {
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            if (bounds.outWidth.toLong() * bounds.outHeight.toLong() > 100_000_000L) return null
+            var sample = 1
+            while (bounds.outWidth / sample > 1024 || bounds.outHeight / sample > 1024) sample *= 2
+            val decoded = contentResolver.openInputStream(uri)?.use { input ->
+                BitmapFactory.decodeStream(input, null, BitmapFactory.Options().apply { inSampleSize = sample })
+            } ?: return null
+            val orientation = try {
+                contentResolver.openInputStream(uri)?.use { input ->
+                    ExifInterface(input).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+                } ?: ExifInterface.ORIENTATION_NORMAL
+            } catch (e: Exception) {
+                ExifInterface.ORIENTATION_NORMAL
+            }
+            val matrix = Matrix()
+            when (orientation) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+                ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+                ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+                ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+                ExifInterface.ORIENTATION_TRANSPOSE -> {
+                    matrix.postRotate(90f)
+                    matrix.postScale(-1f, 1f)
+                }
+                ExifInterface.ORIENTATION_TRANSVERSE -> {
+                    matrix.postRotate(270f)
+                    matrix.postScale(-1f, 1f)
+                }
+            }
+            val oriented = if (orientation == ExifInterface.ORIENTATION_NORMAL) decoded
+            else Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+            val side = minOf(oriented.width, oriented.height)
+            if (side <= 0) return null
+            val cropped = Bitmap.createBitmap(oriented, (oriented.width - side) / 2, (oriented.height - side) / 2, side, side)
+            val scaled = Bitmap.createScaledBitmap(cropped, 512, 512, true)
+            val out = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, 85, out)
+            out.toByteArray()
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun launchAvatarPhotoPicker(target: String) {
+        pendingAvatarTarget = target
+        suppressLockOnce = true
+        pickAvatar.launch(arrayOf("image/*"))
+    }
+
+    private fun setAvatarPhoto(target: String, mediaId: String) {
+        when {
+            target == "draft" -> {
+                val old = draftAvatarMediaId
+                draftAvatarMediaId = mediaId
+                if (old.isNotBlank() && old != mediaId) store.deleteMedia(old)
+                render()
+            }
+            target == "identity" -> {
+                val old = data.identity.avatarMediaId
+                data.identity.avatarMediaId = mediaId
+                save()
+                if (old.isNotBlank() && old != mediaId) store.deleteMedia(old)
+                render()
+            }
+            target.startsWith("contact:") -> {
+                val contact = data.contactById(target.removePrefix("contact:")) ?: return
+                val old = contact.avatarMediaId
+                contact.avatarMediaId = mediaId
+                save()
+                if (old.isNotBlank() && old != mediaId) store.deleteMedia(old)
+                render()
+            }
+        }
+    }
+
+    private fun setMascotAvatar(target: String, key: String) {
+        when {
+            target == "draft" -> {
+                val old = draftAvatarMediaId
+                draftAvatar = key
+                draftAvatarMediaId = ""
+                if (old.isNotBlank()) store.deleteMedia(old)
+                render()
+            }
+            target == "identity" -> {
+                val old = data.identity.avatarMediaId
+                data.identity.avatar = key
+                data.identity.avatarMediaId = ""
+                save()
+                if (old.isNotBlank()) store.deleteMedia(old)
+                render()
+            }
+            target.startsWith("contact:") -> {
+                val contact = data.contactById(target.removePrefix("contact:")) ?: return
+                val old = contact.avatarMediaId
+                contact.avatar = key
+                contact.avatarMediaId = ""
+                save()
+                if (old.isNotBlank()) store.deleteMedia(old)
+                render()
+            }
+        }
+    }
+
+    private fun removeAvatarPhoto(target: String) {
+        when {
+            target == "draft" -> {
+                val old = draftAvatarMediaId
+                draftAvatarMediaId = ""
+                if (old.isNotBlank()) store.deleteMedia(old)
+                render()
+            }
+            target == "identity" -> {
+                val old = data.identity.avatarMediaId
+                data.identity.avatarMediaId = ""
+                save()
+                if (old.isNotBlank()) store.deleteMedia(old)
+                render()
+            }
+            target.startsWith("contact:") -> {
+                val contact = data.contactById(target.removePrefix("contact:")) ?: return
+                val old = contact.avatarMediaId
+                contact.avatarMediaId = ""
+                save()
+                if (old.isNotBlank()) store.deleteMedia(old)
+                render()
+            }
+        }
+    }
 
     private fun lockoutMessage(waitMs: Long): String =
         "Too many incorrect PINs. Try again in ${PinAttempts.describe(waitMs)}."

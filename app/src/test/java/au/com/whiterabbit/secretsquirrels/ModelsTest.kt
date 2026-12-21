@@ -159,9 +159,9 @@ class ModelsTest {
     @Test
     fun vaultRoundTripsThroughJson() {
         val data = VaultData(
-            identity = Identity(handle = "#pinkelephant", displayName = "Ian", avatar = "ss_shadow", fingerprint = "ab".repeat(32), phone = "+61 400 000 000", email = "ian@example.com", createdAt = 123L),
-            settings = SettingsState(onboardingDone = true, appLockEnabled = true, pinSalt = "salt", pinHash = "hash", discoverName = true),
-            contacts = mutableListOf(Contact(handle = "#blueotter", displayName = "Blue", verified = true)),
+            identity = Identity(handle = "#pinkelephant", displayName = "Ian", avatar = "ss_shadow", fingerprint = "ab".repeat(32), phone = "+61 400 000 000", email = "ian@example.com", createdAt = 123L, avatarMediaId = "avatar-media"),
+            settings = SettingsState(onboardingDone = true, appLockEnabled = true, pinSalt = "salt", pinHash = "hash", discoverName = true, discoverComsend = true),
+            contacts = mutableListOf(Contact(handle = "#blueotter", displayName = "Blue", verified = true, avatarMediaId = "contact-media", platform = "comsend")),
             chats = mutableListOf(
                 Chat(
                     contactId = "c1",
@@ -182,8 +182,12 @@ class ModelsTest {
         assertEquals("Ian", restored.identity.displayName)
         assertTrue(restored.settings.appLockEnabled)
         assertTrue(restored.settings.discoverName)
+        assertTrue(restored.settings.discoverComsend)
+        assertEquals("avatar-media", restored.identity.avatarMediaId)
         assertEquals("#blueotter", restored.contacts[0].handle)
         assertTrue(restored.contacts[0].verified)
+        assertEquals("contact-media", restored.contacts[0].avatarMediaId)
+        assertEquals("comsend", restored.contacts[0].platform)
         assertEquals(3, restored.chats[0].messages.size)
         assertEquals(4, restored.chats[0].messages[1].durationSeconds)
         assertEquals(12, restored.calls[0].durationSeconds)
