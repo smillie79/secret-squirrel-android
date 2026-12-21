@@ -1,6 +1,7 @@
 # Secret Squirrel — Terms & conditions
 
 **Last updated:** 21 December 2026
+**Canonical public version:** https://comsend.com.au/secret-squirrel/terms/
 
 By installing or using Secret Squirrel you agree to these terms.
 
@@ -9,8 +10,8 @@ By installing or using Secret Squirrel you agree to these terms.
 - The Secret Squirrel Android client source is published under the MIT licence in
   [LICENSE](LICENSE).
 - Secret Squirrel is a local-first preview. The relay, directory, end-to-end transport
-  protocol and peer-to-peer calls are not connected yet. Reports prepared in this build
-  remain on the phone and are not transmitted.
+  protocol, Comsend bridge and peer-to-peer calls are not connected yet. Reports prepared
+  in this build remain on the phone and are not transmitted.
 
 ## 2. Acceptable use
 
@@ -25,23 +26,34 @@ By installing or using Secret Squirrel you agree to these terms.
   phone. There is no server-side account recovery, cloud backup or restore.
 - If you lose the phone, clear the app's storage, uninstall the app or forget your PIN
   (where app lock is on), your identity, handle and local history are gone.
-- Your `#handle` is an anonymous address; your display name and optional avatar are
-  labels and are not proof of identity.
+- Your `#handle` is a routing address, not proof of identity. Your display name and
+  optional avatar are labels and do not prove who someone is. What you write or send can
+  identify you.
 
 ## 4. End-to-end encryption and Comsend mixed chats
 
 - Secret Squirrel is end-to-end encrypted between Secret Squirrel users. Secret Squirrel
   does not keep server-side chat history and never records calls.
-- **End-to-end encryption does not extend to Comsend.** If you opt in to mixed chats and
-  communicate with someone on Comsend, that conversation and any files or other content
-  you send will be logged by Comsend.
-- Your Secret Squirrel identity stays anonymous in a mixed Comsend chat. Comsend will not
-  know who you are — your identity is not disclosed to Comsend — but the conversation
-  messages, files and other content you send are recorded.
-- Mixed Comsend chats are opt-in. By opting in to mixed Comsend chats you accept that the
-  conversation and files will be logged as described in this section.
-- A Comsend contact uses Comsend's own account identity. Comsend is the professional and
-  evidence-oriented app and is not an end-to-end encrypted service.
+- **Chats with Comsend users are not end-to-end encrypted. Comsend keeps a record of
+  everything you send.** This includes messages, photos, files, voice notes and other
+  content sent in a mixed chat.
+- **What is not sent to Comsend:** Secret Squirrel does not send Comsend your own phone
+  number, your email address or your other Secret Squirrel chats.
+- **Do not rely on anonymity in a mixed Comsend chat.** What you send can identify you
+  from its content. Your `#handle` is the same across chats, and any profile details you
+  share in a mixed chat (such as a display name or photo) can identify you. When the
+  Comsend bridge is connected, it will receive network details such as IP addresses
+  needed to deliver the messages.
+- **Mixed Comsend chats are opt-in and warned.** Before you add a Comsend contact or
+  accept a mixed chat, the app shows a plain warning: "Chats with Comsend users are not
+  end-to-end encrypted. Comsend keeps a record of everything you send." An active mixed
+  chat shows **"Not private · recorded by Comsend"** in the chat header. The Comsend
+  discovery switch is off by default and repeats the same warning. By opting in you
+  accept that Comsend records the mixed chat.
+- Comsend is the professional, evidence-oriented app and is not an end-to-end encrypted
+  service. Comsend and Secret Squirrel are operated by White Rabbit Project (trading as
+  Comsend), Cairns, Queensland, Australia. Records Comsend keeps for mixed chats are held
+  by Comsend under the Comsend privacy policy at <https://comsend.com.au/privacy>.
 
 ## 5. Reports and abuse
 
@@ -49,6 +61,7 @@ By installing or using Secret Squirrel you agree to these terms.
   an abuse contact your app will collect the local conversation you have with that
   account and send it for review, block the contact and record and restrict the reported
   account's IP address as described in the Privacy policy and product specification.
+  Comsend mixed-chat records are held separately by Comsend.
 - Blocking without a report stays on your phone.
 
 ## 6. Privacy
@@ -56,16 +69,25 @@ By installing or using Secret Squirrel you agree to these terms.
 - Secret Squirrel does not require a phone number, email address or contact upload.
 - Optional profile phone/email and local contacts stay encrypted on the phone unless you
   turn on the matching discovery switch when the directory is connected.
-- See [SECURITY.md](SECURITY.md), [docs/SPEC.md](docs/SPEC.md) and
+- See the [Privacy policy](https://comsend.com.au/secret-squirrel/privacy/),
+  [Security policy](https://comsend.com.au/secret-squirrel/security/),
+  [Threat model](https://comsend.com.au/secret-squirrel/threat-model/) and
+  [Comsend mixed chats notice](https://comsend.com.au/secret-squirrel/comsend-mixed-chats/).
+  Source copies are in [SECURITY.md](SECURITY.md), [docs/SPEC.md](docs/SPEC.md) and
   [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
 
-## 7. No warranty
+## 7. No warranty and consumer rights
 
 - The app is provided "as is", without warranty of any kind, to the extent permitted by
   law. You use it at your own risk.
-- Nothing in these terms limits rights that cannot be limited under applicable law.
+- Nothing in these terms excludes, restricts or modifies any guarantee, right or remedy
+  you have under the Australian Consumer Law or any other law that cannot be excluded,
+  restricted or modified.
 
-## 8. Changes
+## 8. Changes and contact
 
-- These terms may be updated as Secret Squirrel develops. The current version is kept in
-  the source repository with the app.
+- These terms may be updated as Secret Squirrel develops. The current version is
+  published at <https://comsend.com.au/secret-squirrel/terms/> and kept in the source
+  repository with the app.
+- Questions or complaints: <https://comsend.com.au/complaints> · 1300 010 396 ·
+  enquiries@comsend.com.au.

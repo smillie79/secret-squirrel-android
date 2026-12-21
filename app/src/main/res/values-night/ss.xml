@@ -7,6 +7,7 @@
 <color name="ss_incoming">#20383D</color>
 <color name="ss_outgoing">#7FE5CB</color>
 <color name="ss_on_outgoing">#082D29</color>
+<color name="ss_warning">#FFB36B</color>
 <dimen name="ss_message">18sp</dimen>
 <dimen name="ss_time">13sp</dimen>
 </resources>

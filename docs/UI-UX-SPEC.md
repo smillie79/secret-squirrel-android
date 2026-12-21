@@ -15,8 +15,12 @@ and media code is written.
 > where they differ. The remaining screen specifications S01–S30 still govern the
 > screens and states that have not yet been drawn; open reconciliation items remain for
 > the next design pass. Screen implementations extend the avatar system with uploaded
-> photos (512 px centre-cropped JPEG, encrypted at rest), and label Comsend contacts as
-> "Comsend · mixed chat"; Terms & conditions carry the Comsend mixed-chat disclosure.
+> photos (512 px centre-cropped JPEG, encrypted at rest). Comsend mixed chats are never
+> presented as private: adding a Comsend contact, accepting a mixed chat or enabling
+> Comsend discovery requires a plain "not end-to-end encrypted / Comsend keeps a record"
+> confirmation; active mixed chats show **"Not private · recorded by Comsend"** in the
+> header and contact rows. No anonymity promise is made; full notices live at
+> comsend.com.au/secret-squirrel/.
 
 ---
 

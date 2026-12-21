@@ -14,6 +14,18 @@ import java.util.UUID
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 
+object ComsendDisclosure {
+    const val TITLE = "Not private — recorded by Comsend"
+    const val WARNING = "Chats with Comsend users are not end-to-end encrypted. Comsend keeps a record of everything you send."
+    const val WITHHELD = "Secret Squirrel does not send Comsend your phone number, email or other Secret Squirrel chats."
+    const val HEADER = "Not private · recorded by Comsend"
+    const val POLICY_HUB = "https://comsend.com.au/secret-squirrel/"
+    const val TERMS_URL = "https://comsend.com.au/secret-squirrel/terms/"
+    const val PRIVACY_URL = "https://comsend.com.au/secret-squirrel/privacy/"
+    const val SECURITY_URL = "https://comsend.com.au/secret-squirrel/security/"
+    const val MIXED_CHAT_URL = "https://comsend.com.au/secret-squirrel/comsend-mixed-chats/"
+}
+
 object MsgKind {
     const val TEXT = "TEXT"
     const val PHOTO = "PHOTO"
@@ -124,7 +136,9 @@ data class Contact(
     /** Encrypted media id for a locally chosen contact photo; blank uses the mascot avatar. */
     var avatarMediaId: String = "",
     /** "ss" (Secret Squirrel) or "comsend" (opt-in mixed chat contact). */
-    var platform: String = "ss"
+    var platform: String = "ss",
+    /** True once the user has accepted the plain Comsend recorded-chat warning. */
+    var comsendWarningAcknowledged: Boolean = false
 ) {
     fun label(): String = displayName.ifBlank { handle.ifBlank { "Secret Squirrel" } }
 
@@ -145,6 +159,7 @@ data class Contact(
         .put("email", email)
         .put("avatarMediaId", avatarMediaId)
         .put("platform", platform)
+        .put("comsendWarningAcknowledged", comsendWarningAcknowledged)
 
     companion object {
         fun fromJson(o: JSONObject): Contact = Contact(
@@ -161,7 +176,8 @@ data class Contact(
             phone = o.optString("phone"),
             email = o.optString("email"),
             avatarMediaId = o.optString("avatarMediaId"),
-            platform = o.optString("platform", "ss").ifBlank { "ss" }
+            platform = o.optString("platform", "ss").ifBlank { "ss" },
+            comsendWarningAcknowledged = o.optBoolean("comsendWarningAcknowledged")
         )
     }
 }
