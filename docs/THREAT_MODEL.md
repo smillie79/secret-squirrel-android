@@ -1,6 +1,6 @@
 # Secret Squirrel — threat model
 
-**Status:** draft for the 0.2.5 local-first preview (relay, directory and transport are not implemented yet).
+**Status:** draft for the 0.2.6 local-first preview (relay, directory and transport are not implemented yet).
 
 **Friends only and invite links (0.2.5):** the threat is an unsolicited connection, message or call from someone the user has not chosen. Controls:
 
@@ -8,6 +8,8 @@
 - **Invite links** carry a random 128-bit token and a 7-day expiry, stored encrypted in the vault. `Revoke & create new invite` revokes all active grants and issues a new token. Expired, revoked and malformed token links must be rejected; in this preview the app rejects expired/malformed links locally.
 - **UI enforcement:** non-friends trigger an Add friend prompt before a chat or call; an existing conversation becomes read-only with an Add friend action; contact rows show Friend, Invited or "Friends only · can't connect"; the Settings switch and Contact settings Friend toggle control the policy.
 - **Limitations:** this build has no relay/network, so the policy is enforced only on-device and by the app UI. A modified client could bypass local UI checks. The future directory/relay must enforce Friends only, friend status and invite expiry server-side before accepting registration/lookup/delivery, and must not treat possession of a handle as permission to connect. An active invite link is a bearer token: anyone who obtains it before expiry can use it, so share it privately and revoke/replace it if leaked.
+
+**Transport pinning (0.2.6):** the app has no network access in this preview. `res/xml/network_security_config.xml` and `CertificatePinner.kt` pin `white-rabbit.com.au` and `comsend.com.au` (including subdomains) to SHA-256 SPKI hashes of the Let's Encrypt ISRG Root X2 (primary) and ISRG Root X1 (backup) roots, with cleartext traffic disabled and a pin-set expiry of 2027-12-31. Root pinning is CA-set pinning until a relay endpoint exists; the relay deployment must add a leaf or intermediate SPKI pin and keep a backup pin, per the `SECURITY.md` rotation plan. Pinning limits the damage of a mis-issued certificate from another CA but does not protect a compromised device or a compromised Let's Encrypt account.
 
 **Comsend mixed chats (opt-in):** Secret Squirrel ↔ Secret Squirrel remains end-to-end encrypted with no records. Mixed chats with Comsend are different and are opt-in only:
 
