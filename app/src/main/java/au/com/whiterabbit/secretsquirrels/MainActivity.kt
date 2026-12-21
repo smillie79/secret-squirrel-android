@@ -271,6 +271,7 @@ class MainActivity : AppCompatActivity() {
                 hasIdentity = false
                 sessionUnlocked = true
                 current = Dest.Welcome
+                if (opened == VaultStore.OpenResult.Empty) startLegacyMediaMigration()
             }
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -296,12 +297,38 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startLegacyMediaMigration() {
+        val keep = referencedMediaIds()
         io.execute {
             try {
                 store.migrateLegacyMedia()
             } catch (e: Exception) {
                 // Legacy media stays readable; migration retries on the next launch.
             }
+            try {
+                // Remove encrypted media left behind by an abandoned onboarding photo.
+                store.sweepOrphanMedia(keep)
+            } catch (e: Exception) {
+                // Never risk data loss on a cleanup error; retry on the next launch.
+            }
+        }
+    }
+
+    private fun referencedMediaIds(): Set<String> {
+        val keep = mutableSetOf<String>()
+        if (data.identity.avatarMediaId.isNotBlank()) keep.add(data.identity.avatarMediaId)
+        data.contacts.forEach { if (it.avatarMediaId.isNotBlank()) keep.add(it.avatarMediaId) }
+        data.chats.forEach { chat ->
+            chat.messages.forEach { message ->
+                if (message.mediaId.isNotBlank()) keep.add(message.mediaId)
+            }
+        }
+        return keep
+    }
+
+    private fun discardDraftAvatarPhoto() {
+        if (draftAvatarMediaId.isNotBlank()) {
+            store.deleteMedia(draftAvatarMediaId)
+            draftAvatarMediaId = ""
         }
     }
 
@@ -416,6 +443,7 @@ class MainActivity : AppCompatActivity() {
             }
             else -> {}
         }
+        if (current == Dest.CreateIdentity && !hasIdentity) discardDraftAvatarPhoto()
         if (backStack.isNotEmpty()) {
             current = backStack.removeLast()
             render()
@@ -429,6 +457,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun goBack() {
+        if (current == Dest.CreateIdentity && !hasIdentity) discardDraftAvatarPhoto()
         if (backStack.isNotEmpty()) {
             current = backStack.removeLast()
             render()
@@ -557,7 +586,7 @@ class MainActivity : AppCompatActivity() {
                 draftHandle = Handles.generate()
                 draftName = ""
                 draftAvatar = "ss_shadow"
-                draftAvatarMediaId = ""
+                discardDraftAvatarPhoto()
                 navigate(Dest.CreateIdentity)
             })
             col.addView(Ui.secondaryButton(this, "I have an invite") {
@@ -604,7 +633,7 @@ class MainActivity : AppCompatActivity() {
                     draftHandle = Handles.generate()
                     draftName = ""
                     draftAvatar = "ss_shadow"
-                    draftAvatarMediaId = ""
+                    discardDraftAvatarPhoto()
                     navigate(Dest.CreateIdentity)
                 }
             }
@@ -1065,6 +1094,12 @@ class MainActivity : AppCompatActivity() {
             })
         }
         middle.addView(nameRow)
+        if (contact.isComsend()) {
+            middle.addView(Ui.text(this, ComsendDisclosure.HEADER, 11f, Ui.color(this, R.color.ss_warning), bold = true).apply {
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            })
+        }
         val preview = if (contact.blocked) "Blocked · " + lastMessagePreview(chat) else lastMessagePreview(chat)
         middle.addView(Ui.muted(this, preview, 13f).apply {
             maxLines = 1
@@ -1120,6 +1155,36 @@ class MainActivity : AppCompatActivity() {
         Ui.secureDialog(this, dialog)
     }
 
+    private fun openPolicyUrl(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (e: Exception) {
+            Ui.toast(this, url)
+        }
+    }
+
+    private fun showPolicyDialog(title: String, message: String, url: String) {
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(message + "\n\n" + url)
+            .setPositiveButton("Open on comsend.com.au") { _, _ -> openPolicyUrl(url) }
+            .setNegativeButton("Close", null)
+            .create()
+        Ui.secureDialog(this, dialog)
+    }
+
+    private fun confirmComsendMixedChat(onCancel: (() -> Unit)? = null, onContinue: () -> Unit) {
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(ComsendDisclosure.TITLE)
+            .setMessage(ComsendDisclosure.WARNING + "\n\n" + ComsendDisclosure.WITHHELD)
+            .setPositiveButton("I understand — continue") { _, _ -> onContinue() }
+            .setNegativeButton("Cancel") { _, _ -> onCancel?.invoke() }
+            .setOnCancelListener { onCancel?.invoke() }
+            .create()
+        dialog.setCanceledOnTouchOutside(false)
+        Ui.secureDialog(this, dialog)
+    }
+
     private fun showComsendContactDialog() {
         val input = Ui.editText(this, "Comsend email or phone")
         val wrap = LinearLayout(this).apply {
@@ -1129,9 +1194,9 @@ class MainActivity : AppCompatActivity() {
         }
         val dialog = AlertDialog.Builder(this)
             .setTitle("Add Comsend contact")
-            .setMessage("Enter the email address or phone number a Comsend user has shared with you. Delivery will connect when the Comsend bridge is available; nothing is sent in this local build.")
+            .setMessage("Enter the email address or phone number a Comsend user has shared with you. Nothing is sent until the Comsend bridge is connected.")
             .setView(wrap)
-            .setPositiveButton("Add") { _, _ ->
+            .setPositiveButton("Continue") { _, _ ->
                 val raw = input.text.toString().trim()
                 if (raw.isEmpty()) {
                     Ui.toast(this, "Enter an email address or phone number.")
@@ -1147,19 +1212,22 @@ class MainActivity : AppCompatActivity() {
                     Ui.toast(this, "That phone number does not look right.")
                     return@setPositiveButton
                 }
-                val contact = Contact(
-                    displayName = raw,
-                    handle = "",
-                    phone = phone,
-                    email = email,
-                    avatar = "ss_pip",
-                    discoveredVia = "comsend",
-                    localOnly = true,
-                    platform = "comsend"
-                )
-                data.contacts.add(contact)
-                save()
-                navigate(Dest.FirstContact(contact.id))
+                confirmComsendMixedChat {
+                    val contact = Contact(
+                        displayName = raw,
+                        handle = "",
+                        phone = phone,
+                        email = email,
+                        avatar = "ss_pip",
+                        discoveredVia = "comsend",
+                        localOnly = true,
+                        platform = "comsend",
+                        comsendWarningAcknowledged = true
+                    )
+                    data.contacts.add(contact)
+                    save()
+                    navigate(Dest.FirstContact(contact.id))
+                }
             }
             .setNegativeButton("Cancel", null)
             .create()
@@ -1399,11 +1467,19 @@ class MainActivity : AppCompatActivity() {
         }
         privacy.addView(settingSwitchRow(
             "Discoverable to Comsend users",
-            "Off by default. Lets opt-in Comsend users find your anonymous #handle for mixed chats when the Comsend bridge is connected.",
+            ComsendDisclosure.WARNING + " Off by default. Lets opt-in Comsend users find your #handle for mixed chats when the Comsend bridge is connected.",
             data.settings.discoverComsend
         ) { checked ->
-            data.settings.discoverComsend = checked
-            save()
+            if (checked) {
+                confirmComsendMixedChat(onCancel = { render() }) {
+                    data.settings.discoverComsend = true
+                    save()
+                    render()
+                }
+            } else {
+                data.settings.discoverComsend = false
+                save()
+            }
         })
         privacy.addView(settingRow("Default disappearing messages", Formatting.disappearingLabel(data.settings.defaultDisappearing), null) {
             chooseDisappearing(data.settings.defaultDisappearing) { seconds ->
@@ -1461,29 +1537,39 @@ class MainActivity : AppCompatActivity() {
         col.addView(Ui.sectionLabel(this, "About"))
         val about = Ui.card(this, 8)
         about.addView(settingRow("How Secret Squirrel protects you", "", null) { navigate(Dest.SecurityExplainer) })
+        about.addView(settingRow("All policies on comsend.com.au", "Terms, privacy, security, threat model and Comsend mixed-chat notice", null) {
+            openPolicyUrl(ComsendDisclosure.POLICY_HUB)
+        })
         about.addView(settingRow("Privacy policy", "", null) {
-            Ui.alert(
-                this,
+            showPolicyDialog(
                 "Privacy policy",
-                "Secret Squirrel keeps your identity, messages, media and contacts encrypted on this phone. No phone number, email or contact upload is required. Optional profile phone/email and local contacts stay on the phone unless you turn on discovery when the directory is connected.\n\nThere is no account recovery, cloud backup or restore, and reports are the only time conversation content is sent to the service for review. Searches are not logged."
+                "Secret Squirrel keeps your identity, messages, media and contacts encrypted on this phone. No phone number, email or contact upload is required. Optional profile phone/email and local contacts stay on the phone unless you turn on discovery when the directory is connected.\n\nThere is no account recovery, cloud backup or restore. Reports are the only time conversation content is sent to the service for review. Searches are not logged.\n\nMixed Comsend chats: ${ComsendDisclosure.WARNING} ${ComsendDisclosure.WITHHELD} What you send can identify you, your #handle is the same across chats, and the bridge sees network details needed to deliver messages.",
+                ComsendDisclosure.PRIVACY_URL
             )
         })
         about.addView(settingRow("Terms & conditions", "", null) {
-            Ui.alert(
-                this,
+            showPolicyDialog(
                 "Terms & conditions",
-                "Secret Squirrel is for private conversations. Do not use it for unlawful threats, harassment or illegal content. You are responsible for files you save or share outside the app. This build is a local preview without a connected relay.\n\nEnd-to-end encryption applies between Secret Squirrel users. End-to-end encryption does not extend to Comsend: if you opt in to a mixed chat and talk to someone on Comsend, that conversation and any files you send will be logged by Comsend. Your Secret Squirrel identity stays anonymous — Comsend will not know who you are — but the conversation and files are recorded. By opting in to mixed Comsend chats you accept this."
+                "Secret Squirrel is for private conversations. Do not use it for unlawful threats, harassment or illegal content. You are responsible for files you save or share outside the app. This build is a local preview without a connected relay.\n\nEnd-to-end encryption applies between Secret Squirrel users. ${ComsendDisclosure.WARNING} ${ComsendDisclosure.WITHHELD} What you send can identify you, your #handle is the same across chats, and the Comsend bridge sees network details needed to deliver messages. Mixed Comsend chats are opt-in, and the app warns you before you add a Comsend contact, accept a mixed chat or turn on Comsend discovery. By opting in you accept that Comsend records the mixed chat.",
+                ComsendDisclosure.TERMS_URL
             )
         })
         about.addView(settingRow("Open-source licences / security policy", "", null) {
-            Ui.alert(
-                this,
+            showPolicyDialog(
                 "Open-source licences and security policy",
-                "Built with AndroidX Core, AppCompat, Material Components and ConstraintLayout under the Apache License 2.0.\n\nReport security issues privately to ian@white-rabbit.com.au. Do not include live secrets or production data."
+                "Built with AndroidX Core, AppCompat, Material Components and ConstraintLayout under the Apache License 2.0.\n\nReport security issues privately to ian@white-rabbit.com.au. Do not include live secrets or production data.\n\nSecurity policy, threat model and the Comsend mixed-chat notice are published on comsend.com.au.",
+                ComsendDisclosure.SECURITY_URL
             )
         })
-        about.addView(settingRow("App version", "0.2.3 (5) · local preview", null) {
-            Ui.alert(this, "Secret Squirrel", "Version 0.2.3 (5)\nPackage au.com.whiterabbit.secretsquirrels\n\nLocal-first preview. The peer-to-peer relay, directory, Comsend bridge and calls are not connected yet.")
+        about.addView(settingRow("Comsend mixed chats notice", "Not end-to-end encrypted · recorded by Comsend", null) {
+            showPolicyDialog(
+                "Comsend mixed chats",
+                ComsendDisclosure.WARNING + "\n\n" + ComsendDisclosure.WITHHELD + "\n\nWhat you send can identify you. Your #handle is the same across chats, and the Comsend bridge sees network details needed to deliver messages. Comsend and Secret Squirrel are operated by White Rabbit Project (trading as Comsend).",
+                ComsendDisclosure.MIXED_CHAT_URL
+            )
+        })
+        about.addView(settingRow("App version", "0.2.4 (6) · local preview", null) {
+            Ui.alert(this, "Secret Squirrel", "Version 0.2.4 (6)\nPackage au.com.whiterabbit.secretsquirrels\n\nLocal-first preview. The peer-to-peer relay, directory, Comsend bridge and calls are not connected yet.")
         })
         col.addView(about)
 
@@ -1595,7 +1681,13 @@ class MainActivity : AppCompatActivity() {
             })
         }
         info.addView(nameRow)
-        info.addView(Ui.muted(this, if (contact.isComsend()) "Comsend · mixed chat" else "End-to-end encrypted", 11f))
+        if (contact.isComsend()) {
+            info.addView(Ui.text(this, ComsendDisclosure.HEADER, 11f, Ui.color(this, R.color.ss_warning), bold = true).apply {
+                maxLines = 2
+            })
+        } else {
+            info.addView(Ui.muted(this, "End-to-end encrypted", 11f))
+        }
         bar.addView(info)
         bar.addView(Ui.iconButton(this, R.drawable.ss_call, "Voice call") {
             startCall(contact, video = false)
@@ -2408,7 +2500,11 @@ class MainActivity : AppCompatActivity() {
             })
         }
         info.addView(nameRow)
-        if (c.handle.isNotBlank() && c.handle != c.label()) info.addView(Ui.muted(this, c.handle, 12f))
+        if (c.isComsend()) {
+            info.addView(Ui.text(this, ComsendDisclosure.HEADER, 11f, Ui.color(this, R.color.ss_warning), bold = true))
+        } else if (c.handle.isNotBlank() && c.handle != c.label()) {
+            info.addView(Ui.muted(this, c.handle, 12f))
+        }
         row.addView(info)
         if (c.blocked) row.addView(Ui.muted(this, "Blocked", 12f))
         card.addView(row)
@@ -2416,7 +2512,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openChat(chatId: String) {
-        if (data.chatById(chatId) == null) return
+        val chat = data.chatById(chatId) ?: return
+        val contact = data.contactById(chat.contactId)
+        if (contact != null && contact.isComsend() && !contact.comsendWarningAcknowledged) {
+            confirmComsendMixedChat {
+                contact.comsendWarningAcknowledged = true
+                save()
+                openChat(chatId)
+            }
+            return
+        }
         backStack.clear()
         backStack.addLast(Dest.Chats)
         current = Dest.ChatScreen(chatId)
@@ -2426,10 +2531,7 @@ class MainActivity : AppCompatActivity() {
     private fun openContactDestination(contact: Contact) {
         val chat = data.chatForContact(contact.id)
         if (chat != null && contact.firstContactDone) {
-            backStack.clear()
-            backStack.addLast(Dest.Chats)
-            current = Dest.ChatScreen(chat.id)
-            render()
+            openChat(chat.id)
         } else {
             navigate(Dest.FirstContact(contact.id))
         }
@@ -2542,37 +2644,45 @@ class MainActivity : AppCompatActivity() {
             } else {
                 col.addView(Ui.spacer(this, 6))
             }
-            val pillText = if (contact.verified) "Verified" else "Not verified yet"
-            col.addView(Ui.text(this, pillText, 12f, if (contact.verified) Ui.color(this, R.color.ss_outgoing) else Ui.color(this, R.color.ss_secondary), bold = true).apply {
+            val pillText = when {
+                contact.isComsend() -> ComsendDisclosure.TITLE
+                contact.verified -> "Verified"
+                else -> "Not verified yet"
+            }
+            val pillColor = when {
+                contact.isComsend() -> Ui.color(this, R.color.ss_warning)
+                contact.verified -> Ui.color(this, R.color.ss_outgoing)
+                else -> Ui.color(this, R.color.ss_secondary)
+            }
+            col.addView(Ui.text(this, pillText, 12f, pillColor, bold = true).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
                 setPadding(dp(10), dp(4), dp(10), dp(4))
                 background = Ui.round(this@MainActivity, Ui.color(this@MainActivity, R.color.ss_incoming), 12)
             })
             col.addView(Ui.spacer(this, 14))
             val idCard = Ui.card(this, 14)
-            idCard.addView(Ui.sectionLabel(this, "Identity"))
             val firstContactSafety = safetyNumberFor(contact)
-            if (firstContactSafety != null) {
-                idCard.addView(Ui.body(this, SafetyNumbers.grouped(firstContactSafety), 16f))
-                idCard.addView(Ui.muted(this, "Safety number — compare it with ${contact.label()} in person or on a call you already trust.", 12f))
-            } else if (contact.isComsend()) {
-                idCard.addView(Ui.body(this, "Comsend user", 15f))
-                idCard.addView(Ui.muted(this, "Comsend uses its own account identity. Mixed Comsend chats are covered by the Terms & conditions.", 12f))
-            } else {
-                idCard.addView(Ui.body(this, "No key fingerprint yet", 15f))
-                idCard.addView(Ui.muted(this, "Local mode has no directory or key exchange. Verify the safety number once the relay is connected.", 12f))
-            }
-            col.addView(idCard)
-            val warn = Ui.card(this, 14)
             if (contact.isComsend()) {
-                warn.addView(Ui.body(this, "This contact uses Comsend. Mixed Comsend chats are covered by the Terms & conditions.", 14f))
+                idCard.addView(Ui.sectionLabel(this, "Comsend mixed chat"))
+                idCard.addView(Ui.body(this, ComsendDisclosure.WARNING, 15f))
+                idCard.addView(Ui.muted(this, ComsendDisclosure.WITHHELD, 12f))
+                idCard.addView(Ui.muted(this, "What you send can identify you. Your #handle is the same across chats, and the Comsend bridge sees network details needed to deliver messages.", 12f))
+                col.addView(idCard)
             } else {
+                idCard.addView(Ui.sectionLabel(this, "Identity"))
+                if (firstContactSafety != null) {
+                    idCard.addView(Ui.body(this, SafetyNumbers.grouped(firstContactSafety), 16f))
+                    idCard.addView(Ui.muted(this, "Safety number — compare it with ${contact.label()} in person or on a call you already trust.", 12f))
+                } else {
+                    idCard.addView(Ui.body(this, "No key fingerprint yet", 15f))
+                    idCard.addView(Ui.muted(this, "Local mode has no directory or key exchange. Verify the safety number once the relay is connected.", 12f))
+                }
+                col.addView(idCard)
+                val warn = Ui.card(this, 14)
                 warn.addView(Ui.body(this, "Anyone can use any name. Check the #handle and verify the safety number before sharing anything private.", 14f))
+                col.addView(warn)
             }
-            col.addView(warn)
-            col.addView(Ui.primaryButton(this, "Start chat") {
-                contact.firstContactDone = true
-                save()
+            col.addView(Ui.primaryButton(this, if (contact.isComsend()) "Accept recorded Comsend chat" else "Start chat") {
                 openChatForContact(contact)
             })
             if (!contact.isComsend()) {
@@ -2586,6 +2696,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openChatForContact(contact: Contact) {
+        if (contact.isComsend() && !contact.comsendWarningAcknowledged) {
+            confirmComsendMixedChat {
+                contact.comsendWarningAcknowledged = true
+                save()
+                openChatForContact(contact)
+            }
+            return
+        }
         val chat = data.chatForContact(contact.id) ?: Chat(
             contactId = contact.id,
             disappearingSeconds = data.settings.defaultDisappearing
@@ -2617,6 +2735,12 @@ class MainActivity : AppCompatActivity() {
             if (contact.handle.isNotBlank() && contact.handle != contact.label()) {
                 header.addView(Ui.text(this, contact.handle, 15f, Ui.color(this, R.color.ss_outgoing), bold = true).apply {
                     gravity = Gravity.CENTER_HORIZONTAL
+                })
+            }
+            if (contact.isComsend()) {
+                header.addView(Ui.text(this, ComsendDisclosure.HEADER, 11f, Ui.color(this, R.color.ss_warning), bold = true).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    setPadding(0, dp(4), 0, 0)
                 })
             }
             col.addView(header)
@@ -2708,8 +2832,9 @@ class MainActivity : AppCompatActivity() {
             if (safety == null) {
                 val card = Ui.card(this, 16)
                 if (contact.isComsend()) {
-                    card.addView(Ui.heading(this, "Comsend contact", 17f))
-                    card.addView(Ui.body(this, "Comsend users use Comsend's own account identity. Mixed Comsend chats are covered by the Terms & conditions.", 14f))
+                    card.addView(Ui.heading(this, ComsendDisclosure.TITLE, 17f))
+                    card.addView(Ui.body(this, ComsendDisclosure.WARNING, 15f))
+                    card.addView(Ui.muted(this, ComsendDisclosure.WITHHELD, 13f))
                 } else {
                     card.addView(Ui.heading(this, "No safety number yet", 17f))
                     card.addView(Ui.body(this, "Key exchange is not connected in this local build, so there is no fingerprint to compare. Verify the safety number once the relay is connected.", 14f))

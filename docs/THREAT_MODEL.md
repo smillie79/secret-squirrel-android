@@ -1,8 +1,14 @@
 # Secret Squirrel — threat model
 
-**Status:** draft for the 0.2.3 local-first preview (relay, directory and transport are not implemented yet).
+**Status:** draft for the 0.2.4 local-first preview (relay, directory and transport are not implemented yet).
 
-**Comsend mixed chats (opt-in):** Secret Squirrel ↔ Secret Squirrel remains end-to-end encrypted with no records. If a user opts in to mixed chats with Comsend, end-to-end encryption does not extend to that conversation: Comsend logs the conversation content and files sent, while the Secret Squirrel identity stays anonymous (Comsend does not learn who the user is). This is disclosed in the Terms & conditions; no in-chat warning is shown. The Comsend bridge is not connected yet.
+**Comsend mixed chats (opt-in):** Secret Squirrel ↔ Secret Squirrel remains end-to-end encrypted with no records. Mixed chats with Comsend are different and are opt-in only:
+
+- **Not end-to-end encrypted:** **chats with Comsend users are not end-to-end encrypted. Comsend keeps a record of everything you send** — messages, photos, files, voice notes and other content in the mixed chat.
+- **What Secret Squirrel withholds:** Secret Squirrel does not send Comsend the user's own phone number, email address or other Secret Squirrel chats. Do not claim or promise anonymity: what a user sends can identify them by content, the `#handle` links their mixed chats to the same account, profile details shared in a mixed chat (display name, photo) can identify them, and the Comsend bridge will see network details such as IP addresses needed to deliver messages.
+- **UI controls:** before adding a Comsend contact or accepting a mixed chat the app shows a plain warning ("Chats with Comsend users are not end-to-end encrypted. Comsend keeps a record of everything you send."); an active mixed chat shows **"Not private · recorded by Comsend"** in the header and contact screens; the Comsend discovery switch is off by default and repeats the warning; adding the contact or toggling discovery on requires confirming the warning.
+- **Operator and records:** Comsend and Secret Squirrel are operated by White Rabbit Project (trading as Comsend), so mixed-chat records are held by the same operator. The Terms & conditions and published policy pages state this plainly. Legal/consumer-law review is recommended before launch; do not rely on Terms-only disclosure for mixed chats.
+- **Bridge not connected:** this build has no internet permission or Comsend bridge. Any future bridge must implement Comsend-side recording, withhold only the data listed above, and preserve these UI warnings.
 
 ## 1. Assets
 

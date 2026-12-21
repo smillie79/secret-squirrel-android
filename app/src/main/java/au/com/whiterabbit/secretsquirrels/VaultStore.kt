@@ -334,6 +334,23 @@ class VaultStore(context: Context) {
         if (isValidMediaId(id)) File(mediaDir, "$id.bin").delete()
     }
 
+    /**
+     * Deletes encrypted media not referenced by the open vault (for example a photo chosen
+     * during onboarding but never attached to an identity or contact). Never runs while the
+     * vault is PIN-locked because the references are not known yet.
+     */
+    @Synchronized
+    fun sweepOrphanMedia(keep: Set<String>): Int {
+        if (locked != null) return 0
+        var removed = 0
+        mediaDir.listFiles()?.forEach { f ->
+            if (!f.isFile || !f.name.endsWith(".bin")) return@forEach
+            val id = f.name.removeSuffix(".bin")
+            if (isValidMediaId(id) && id !in keep && f.delete()) removed++
+        }
+        return removed
+    }
+
     private fun isValidMediaId(id: String): Boolean = MEDIA_ID.matches(id)
 
     fun sizeBytes(): Long {

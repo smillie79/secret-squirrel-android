@@ -161,7 +161,7 @@ class ModelsTest {
         val data = VaultData(
             identity = Identity(handle = "#pinkelephant", displayName = "Ian", avatar = "ss_shadow", fingerprint = "ab".repeat(32), phone = "+61 400 000 000", email = "ian@example.com", createdAt = 123L, avatarMediaId = "avatar-media"),
             settings = SettingsState(onboardingDone = true, appLockEnabled = true, pinSalt = "salt", pinHash = "hash", discoverName = true, discoverComsend = true),
-            contacts = mutableListOf(Contact(handle = "#blueotter", displayName = "Blue", verified = true, avatarMediaId = "contact-media", platform = "comsend")),
+            contacts = mutableListOf(Contact(handle = "#blueotter", displayName = "Blue", verified = true, avatarMediaId = "contact-media", platform = "comsend", comsendWarningAcknowledged = true)),
             chats = mutableListOf(
                 Chat(
                     contactId = "c1",
@@ -188,10 +188,23 @@ class ModelsTest {
         assertTrue(restored.contacts[0].verified)
         assertEquals("contact-media", restored.contacts[0].avatarMediaId)
         assertEquals("comsend", restored.contacts[0].platform)
+        assertTrue(restored.contacts[0].comsendWarningAcknowledged)
         assertEquals(3, restored.chats[0].messages.size)
         assertEquals(4, restored.chats[0].messages[1].durationSeconds)
         assertEquals(12, restored.calls[0].durationSeconds)
         assertEquals("Spam", restored.reports[0].reason)
+    }
+
+    @Test
+    fun comsendDisclosureStatesRecordingAndDoesNotPromiseAnonymity() {
+        assertTrue(ComsendDisclosure.WARNING.contains("not end-to-end encrypted"))
+        assertTrue(ComsendDisclosure.WARNING.contains("keeps a record of everything you send"))
+        assertEquals("Not private · recorded by Comsend", ComsendDisclosure.HEADER)
+        assertTrue(ComsendDisclosure.WITHHELD.contains("does not send Comsend"))
+        assertFalse(ComsendDisclosure.WARNING.contains("anonymous"))
+        assertFalse(ComsendDisclosure.WITHHELD.contains("anonymous"))
+        assertTrue(ComsendDisclosure.TERMS_URL.startsWith("https://comsend.com.au/secret-squirrel/"))
+        assertTrue(ComsendDisclosure.PRIVACY_URL.startsWith("https://comsend.com.au/secret-squirrel/"))
     }
 
     @Test
