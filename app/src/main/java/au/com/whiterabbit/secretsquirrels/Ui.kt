@@ -4,12 +4,15 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.InputFilter
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.widget.EditText
 import android.widget.ImageButton
@@ -214,6 +217,25 @@ object Ui {
             contentDescription = description
             scaleType = ImageView.ScaleType.CENTER_CROP
             layoutParams = LinearLayout.LayoutParams(dp(context, sizeDp), dp(context, sizeDp))
+        }
+
+    /** Circular avatar rendered from an uploaded photo (already centre-cropped and scaled). */
+    fun avatarPhoto(context: Context, bitmap: Bitmap, sizeDp: Int, description: String = "Avatar"): ImageView =
+        ImageView(context).apply {
+            setImageBitmap(bitmap)
+            contentDescription = description
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            layoutParams = LinearLayout.LayoutParams(dp(context, sizeDp), dp(context, sizeDp))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(color(context, R.color.ss_incoming))
+            }
+            clipToOutline = true
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setOval(0, 0, view.width, view.height)
+                }
+            }
         }
 
     fun avatarRes(key: String): Int = when (key) {

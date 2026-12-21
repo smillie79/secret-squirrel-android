@@ -1,6 +1,8 @@
 # Secret Squirrel — threat model
 
-**Status:** draft for the 0.2.2 local-first preview (relay, directory and transport are not implemented yet).
+**Status:** draft for the 0.2.3 local-first preview (relay, directory and transport are not implemented yet).
+
+**Comsend mixed chats (opt-in):** Secret Squirrel ↔ Secret Squirrel remains end-to-end encrypted with no records. If a user opts in to mixed chats with Comsend, end-to-end encryption does not extend to that conversation: Comsend logs the conversation content and files sent, while the Secret Squirrel identity stays anonymous (Comsend does not learn who the user is). This is disclosed in the Terms & conditions; no in-chat warning is shown. The Comsend bridge is not connected yet.
 
 ## 1. Assets
 

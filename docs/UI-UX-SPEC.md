@@ -14,7 +14,9 @@ and media code is written.
 > navigation supersede the early palette and Invite-tab assumptions in sections 2–3
 > where they differ. The remaining screen specifications S01–S30 still govern the
 > screens and states that have not yet been drawn; open reconciliation items remain for
-> the next design pass.
+> the next design pass. Screen implementations extend the avatar system with uploaded
+> photos (512 px centre-cropped JPEG, encrypted at rest), and label Comsend contacts as
+> "Comsend · mixed chat"; Terms & conditions carry the Comsend mixed-chat disclosure.
 
 ---
 

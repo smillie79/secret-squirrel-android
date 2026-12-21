@@ -30,7 +30,9 @@ data class Identity(
     var fingerprint: String = "",
     var phone: String = "",
     var email: String = "",
-    var createdAt: Long = 0L
+    var createdAt: Long = 0L,
+    /** Encrypted media id for an uploaded profile photo; blank uses the mascot avatar. */
+    var avatarMediaId: String = ""
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("handle", handle)
@@ -40,6 +42,7 @@ data class Identity(
         .put("phone", phone)
         .put("email", email)
         .put("createdAt", createdAt)
+        .put("avatarMediaId", avatarMediaId)
 
     companion object {
         fun fromJson(o: JSONObject): Identity = Identity(
@@ -49,7 +52,8 @@ data class Identity(
             fingerprint = o.optString("fingerprint"),
             phone = o.optString("phone"),
             email = o.optString("email"),
-            createdAt = o.optLong("createdAt")
+            createdAt = o.optLong("createdAt"),
+            avatarMediaId = o.optString("avatarMediaId")
         )
     }
 }
@@ -66,7 +70,9 @@ data class SettingsState(
     var readReceipts: Boolean = false,
     var previews: String = "sender",
     var defaultDisappearing: Int = 0,
-    var autoDownload: String = "wifi"
+    var autoDownload: String = "wifi",
+    /** Opt-in discovery for mixed Secret Squirrel <-> Comsend chats (off by default). */
+    var discoverComsend: Boolean = false
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("onboardingDone", onboardingDone)
@@ -81,6 +87,7 @@ data class SettingsState(
         .put("previews", previews)
         .put("defaultDisappearing", defaultDisappearing)
         .put("autoDownload", autoDownload)
+        .put("discoverComsend", discoverComsend)
 
     companion object {
         fun fromJson(o: JSONObject): SettingsState = SettingsState(
@@ -95,7 +102,8 @@ data class SettingsState(
             readReceipts = o.optBoolean("readReceipts"),
             previews = o.optString("previews", "sender"),
             defaultDisappearing = o.optInt("defaultDisappearing"),
-            autoDownload = o.optString("autoDownload", "wifi")
+            autoDownload = o.optString("autoDownload", "wifi"),
+            discoverComsend = o.optBoolean("discoverComsend")
         )
     }
 }
@@ -112,9 +120,15 @@ data class Contact(
     var firstContactDone: Boolean = false,
     var localOnly: Boolean = false,
     var phone: String = "",
-    var email: String = ""
+    var email: String = "",
+    /** Encrypted media id for a locally chosen contact photo; blank uses the mascot avatar. */
+    var avatarMediaId: String = "",
+    /** "ss" (Secret Squirrel) or "comsend" (opt-in mixed chat contact). */
+    var platform: String = "ss"
 ) {
     fun label(): String = displayName.ifBlank { handle.ifBlank { "Secret Squirrel" } }
+
+    fun isComsend(): Boolean = platform == "comsend"
 
     fun toJson(): JSONObject = JSONObject()
         .put("id", id)
@@ -129,6 +143,8 @@ data class Contact(
         .put("localOnly", localOnly)
         .put("phone", phone)
         .put("email", email)
+        .put("avatarMediaId", avatarMediaId)
+        .put("platform", platform)
 
     companion object {
         fun fromJson(o: JSONObject): Contact = Contact(
@@ -143,7 +159,9 @@ data class Contact(
             firstContactDone = o.optBoolean("firstContactDone"),
             localOnly = o.optBoolean("localOnly"),
             phone = o.optString("phone"),
-            email = o.optString("email")
+            email = o.optString("email"),
+            avatarMediaId = o.optString("avatarMediaId"),
+            platform = o.optString("platform", "ss").ifBlank { "ss" }
         )
     }
 }
