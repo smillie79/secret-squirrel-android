@@ -9,9 +9,10 @@ By installing or using Secret Squirrel you agree to these terms.
 
 - The Secret Squirrel Android client source is published under the MIT licence in
   [LICENSE](LICENSE).
-- Secret Squirrel is a local-first preview. The relay, directory, end-to-end transport
-  protocol, Comsend bridge and peer-to-peer calls are not connected yet. Reports prepared
-  in this build remain on the phone and are not transmitted.
+- Secret Squirrel is a local-first preview. The Secret Squirrel directory is connected
+  for people search; the message relay, end-to-end transport protocol, Comsend bridge and
+  peer-to-peer calls are not connected yet. Reports prepared in this build remain on the
+  phone and are not transmitted.
 
 ## 2. Acceptable use
 
@@ -33,6 +34,9 @@ By installing or using Secret Squirrel you agree to these terms.
   accept your active invite link can start a chat or call with you. Discovery switches
   only make you findable and do not override Friends only. Invite links expire after
   7 days and can be revoked and replaced.
+- **Discovery is opt-in.** You control whether your display name, phone, email or
+  nearby availability is searchable. Only the fields you turn on are shared with the
+  directory or nearby devices; turning a switch off updates the directory.
 
 ## 4. End-to-end encryption and Comsend mixed chats
 
@@ -72,7 +76,7 @@ By installing or using Secret Squirrel you agree to these terms.
 
 - Secret Squirrel does not require a phone number, email address or contact upload.
 - Optional profile phone/email and local contacts stay encrypted on the phone unless you
-  turn on the matching discovery switch when the directory is connected.
+  turn on the matching discovery switch (see the Privacy policy, sections 4 and 4b).
 - See the [Privacy policy](https://comsend.com.au/secret-squirrel/privacy/),
   [Security policy](https://comsend.com.au/secret-squirrel/security/),
   [Threat model](https://comsend.com.au/secret-squirrel/threat-model/) and

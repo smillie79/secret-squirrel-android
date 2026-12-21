@@ -256,6 +256,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 if (opened.needsSave) save()
                 startLegacyMediaMigration()
+                if (data.settings.onboardingDone && hasIdentity) syncDirectoryProfile()
             }
             VaultStore.OpenResult.Locked -> {
                 // Nothing is decrypted until the PIN is entered. This placeholder only
@@ -343,6 +344,7 @@ class MainActivity : AppCompatActivity() {
             current = Dest.Unlock
             render()
         }
+        updateNearbyDiscovery()
     }
 
     override fun onStop() {
@@ -352,6 +354,7 @@ class MainActivity : AppCompatActivity() {
             sessionUnlocked = false
         }
         suppressLockOnce = false
+        NearbyDiscovery.stopResponder()
     }
 
     override fun onDestroy() {
@@ -359,6 +362,7 @@ class MainActivity : AppCompatActivity() {
         uiHandler.removeCallbacksAndMessages(null)
         stopPlayback()
         abortRecordingSilently()
+        NearbyDiscovery.stopResponder()
         io.shutdownNow()
     }
 
@@ -416,6 +420,7 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT))
         setContentView(root)
+        updateNearbyDiscovery()
         ViewCompat.requestApplyInsets(root)
     }
 
@@ -835,6 +840,7 @@ class MainActivity : AppCompatActivity() {
             col.addView(Ui.primaryButton(this, "Start chatting") {
                 data.settings.onboardingDone = true
                 save()
+                syncDirectoryProfile()
                 consumePendingInviteOrChats()
             })
             col.addView(Ui.textButton(this, "How saving a copy works") {
@@ -965,6 +971,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun resetEverything() {
+        val identityForDirectory = data.identity.copy()
+        if (identityForDirectory.handle.isNotBlank() && identityForDirectory.fingerprint.isNotBlank()) {
+            val unregisterThread = Thread {
+                try {
+                    DirectoryClient.unregister(identityForDirectory)
+                } catch (_: Exception) {
+                    // The local identity is still deleted even if the directory is unreachable.
+                }
+            }
+            unregisterThread.start()
+            try {
+                unregisterThread.join(2000)
+            } catch (_: InterruptedException) {
+            }
+        }
         uiHandler.removeCallbacksAndMessages(null)
         stopPlayback()
         abortRecordingSilently()
@@ -1055,7 +1076,7 @@ class MainActivity : AppCompatActivity() {
         col.addView(Ui.primaryButton(this, "Find someone") { navigate(Dest.Search) })
         col.addView(Ui.secondaryButton(this, "Share my code") { navigate(Dest.Invite) })
         col.addView(Ui.textButton(this, "Scan a code") { Ui.toast(this, "QR scanning will arrive with the camera integration.") })
-        col.addView(Ui.muted(this, "Local mode: this build stores everything encrypted on this phone. The relay and directory are not connected yet.", 12f).apply {
+        col.addView(Ui.muted(this, "Local mode: messages are stored encrypted on this phone. The Secret Squirrel directory is connected for people search; the message relay and calls are not connected yet.", 12f).apply {
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(0, dp(16), 0, 0)
         })
@@ -1494,38 +1515,51 @@ class MainActivity : AppCompatActivity() {
             Ui.toast(
                 this,
                 if (checked) "Only friends and invited people can connect."
-                else "Anyone who finds your #handle can connect once the directory is connected."
+                else "Anyone who finds your #handle can connect when the message relay is connected."
             )
             render()
         })
         privacy.addView(settingSwitchRow(
             "Discoverable by name",
-            "Let people find you by searching your display name when the directory is connected. Off by default.",
+            "Let people find you by searching your display name in the Secret Squirrel directory. Off by default.",
             data.settings.discoverName
         ) { checked ->
             data.settings.discoverName = checked
             save()
+            syncDirectoryProfile()
         })
         if (data.identity.phone.isNotBlank()) {
             privacy.addView(settingSwitchRow(
                 "Discoverable by phone",
-                "Exact phone number lookup only, when the directory is connected. Off by default.",
+                "Exact phone number lookup only. The directory stores a keyed hash, never the raw number. Off by default.",
                 data.settings.discoverPhone
             ) { checked ->
                 data.settings.discoverPhone = checked
                 save()
+                syncDirectoryProfile()
             })
         }
         if (data.identity.email.isNotBlank()) {
             privacy.addView(settingSwitchRow(
                 "Discoverable by email",
-                "Exact email lookup only, when the directory is connected. Off by default.",
+                "Exact email lookup only. The directory stores a keyed hash, never the raw address. Off by default.",
                 data.settings.discoverEmail
             ) { checked ->
                 data.settings.discoverEmail = checked
                 save()
+                syncDirectoryProfile()
             })
         }
+        privacy.addView(settingSwitchRow(
+            "Discoverable nearby",
+            "Answer nearby searches from Secret Squirrel users on the same Wi-Fi while the app is open. Shares your #handle, display name and key fingerprint. Off by default.",
+            data.settings.discoverNearby
+        ) { checked ->
+            data.settings.discoverNearby = checked
+            save()
+            updateNearbyDiscovery()
+            if (checked) Ui.toast(this, "Nearby discovery is on while Secret Squirrel is open.")
+        })
         privacy.addView(settingSwitchRow(
             "Discoverable to Comsend users",
             ComsendDisclosure.WARNING + " Off by default. Lets opt-in Comsend users find your #handle for mixed chats when the Comsend bridge is connected.",
@@ -1568,7 +1602,7 @@ class MainActivity : AppCompatActivity() {
             save()
         })
         col.addView(privacy)
-        col.addView(Ui.muted(this, "Discovery switches are saved on this phone and apply when the relay directory is connected. Nothing is uploaded in this build.", 12f).apply {
+        col.addView(Ui.muted(this, "Discovery switches are saved on this phone and synced to the Secret Squirrel directory. Only the fields you turn on are shared; searches are not logged. Discoverable nearby also answers same-Wi-Fi searches while the app is open.", 12f).apply {
             setPadding(dp(4), 0, dp(4), dp(8))
         })
 
@@ -1604,21 +1638,21 @@ class MainActivity : AppCompatActivity() {
         about.addView(settingRow("Privacy policy", "", null) {
             showPolicyDialog(
                 "Privacy policy",
-                "Secret Squirrel keeps your identity, messages, media and contacts encrypted on this phone. No phone number, email or contact upload is required. Optional profile phone/email and local contacts stay on the phone unless you turn on discovery when the directory is connected.\n\nFriends only is on by default: only contacts you add as friends or people who accept your active invite link can start a chat or call with you. Invite links carry a random token, expire after 7 days and can be revoked and replaced. Discovery switches only make you findable and do not override Friends only.\n\nThere is no account recovery, cloud backup or restore. Reports are the only time conversation content is sent to the service for review. Searches are not logged.\n\nMixed Comsend chats: ${ComsendDisclosure.WARNING} ${ComsendDisclosure.WITHHELD} What you send can identify you, your #handle is the same across chats, and the bridge sees network details needed to deliver messages.",
+                "Secret Squirrel keeps your identity, messages, media and contacts encrypted on this phone. No phone number, email or contact upload is required. Optional profile phone/email and local contacts stay on the phone. If you turn on a discovery switch, the Secret Squirrel directory stores your handle, public key fingerprint and only that opted-in field (display name, or a keyed hash for phone/email); no raw phone or email is stored. Discoverable nearby answers same-Wi-Fi searches with your handle, display name and key fingerprint while the app is open.\n\nFriends only is on by default: only contacts you add as friends or people who accept your active invite link can start a chat or call with you. Invite links carry a random token, expire after 7 days and can be revoked and replaced. Discovery switches only make you findable and do not override Friends only.\n\nThere is no account recovery, cloud backup or restore. Directory searches are not logged. Reports are the only time conversation content is sent to the service for review.\n\nMixed Comsend chats: ${ComsendDisclosure.WARNING} ${ComsendDisclosure.WITHHELD} What you send can identify you, your #handle is the same across chats, and the bridge sees network details needed to deliver messages.",
                 ComsendDisclosure.PRIVACY_URL
             )
         })
         about.addView(settingRow("Terms & conditions", "", null) {
             showPolicyDialog(
                 "Terms & conditions",
-                "Secret Squirrel is for private conversations. Do not use it for unlawful threats, harassment or illegal content. You are responsible for files you save or share outside the app. This build is a local preview without a connected relay.\n\nFriends only is on by default: only friends or people you invite can start a chat or call with you. Invite links expire after 7 days and can be revoked and replaced.\n\nEnd-to-end encryption applies between Secret Squirrel users. ${ComsendDisclosure.WARNING} ${ComsendDisclosure.WITHHELD} What you send can identify you, your #handle is the same across chats, and the Comsend bridge sees network details needed to deliver messages. Mixed Comsend chats are opt-in, and the app warns you before you add a Comsend contact, accept a mixed chat or turn on Comsend discovery. By opting in you accept that Comsend records the mixed chat.",
+                "Secret Squirrel is for private conversations. Do not use it for unlawful threats, harassment or illegal content. You are responsible for files you save or share outside the app. This build has the Secret Squirrel directory connected for people search; the message relay, Comsend bridge and calls are not connected.\n\nFriends only is on by default: only friends or people you invite can start a chat or call with you. Invite links expire after 7 days and can be revoked and replaced. Discovery switches make you findable in directory search only when you turn them on; you can turn them off at any time.\n\nEnd-to-end encryption applies between Secret Squirrel users. ${ComsendDisclosure.WARNING} ${ComsendDisclosure.WITHHELD} What you send can identify you, your #handle is the same across chats, and the Comsend bridge sees network details needed to deliver messages. Mixed Comsend chats are opt-in, and the app warns you before you add a Comsend contact, accept a mixed chat or turn on Comsend discovery. By opting in you accept that Comsend records the mixed chat.",
                 ComsendDisclosure.TERMS_URL
             )
         })
         about.addView(settingRow("Open-source licences / security policy", "", null) {
             showPolicyDialog(
                 "Open-source licences and security policy",
-                "Built with AndroidX Core, AppCompat, Material Components and ConstraintLayout under the Apache License 2.0.\n\nReport security issues privately to ian@white-rabbit.com.au. Do not include live secrets or production data.\n\nSecurity policy, threat model and the Comsend mixed-chat notice are published on comsend.com.au.",
+                "Built with AndroidX Core, AppCompat, Material Components and ConstraintLayout under the Apache License 2.0.\n\nReport security issues privately to ian@white-rabbit.com.au. Do not include live secrets or production data.\n\nSecurity policy, threat model and the Comsend mixed-chat notice are published on comsend.com.au.\n\nDirectory lookups use HTTPS to comsend.com.au with certificate pinning. The message relay and calls are not connected yet.",
                 ComsendDisclosure.SECURITY_URL
             )
         })
@@ -1629,8 +1663,8 @@ class MainActivity : AppCompatActivity() {
                 ComsendDisclosure.MIXED_CHAT_URL
             )
         })
-        about.addView(settingRow("App version", "0.2.6 (8) · local preview", null) {
-            Ui.alert(this, "Secret Squirrel", "Version 0.2.6 (8)\nPackage au.com.whiterabbit.secretsquirrels\n\nLocal-first preview. The peer-to-peer relay, directory, Comsend bridge and calls are not connected yet.")
+        about.addView(settingRow("App version", "0.2.7 (9) · local preview", null) {
+            Ui.alert(this, "Secret Squirrel", "Version 0.2.7 (9)\nPackage au.com.whiterabbit.secretsquirrels\n\nLocal-first preview. The Secret Squirrel directory is connected for people search; the message relay, Comsend bridge and calls are not connected yet.")
         })
         col.addView(about)
 
@@ -1667,9 +1701,21 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         texts.addView(Ui.body(this, title, 15f))
+        // Long values belong under the title as a subtitle. A long single-line
+        // value on the right squeezes the title column until the title runs
+        // vertically. Short values stay right-aligned with a width cap.
+        val longValue = value.length > 30
+        if (value.isNotBlank() && longValue) {
+            texts.addView(Ui.muted(this, value, 13f).apply { setPadding(0, dp(2), 0, 0) })
+        }
         row.addView(texts)
-        if (value.isNotBlank()) {
-            row.addView(Ui.muted(this, value, 13f).apply { setPadding(dp(8), 0, dp(6), 0) })
+        if (value.isNotBlank() && !longValue) {
+            row.addView(Ui.muted(this, value, 13f).apply {
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                maxWidth = dp(160)
+                setPadding(dp(8), 0, dp(6), 0)
+            })
         }
         if (onClick != null) {
             row.addView(Ui.icon(this, trailingIcon ?: R.drawable.ss_next, "", 18, Ui.color(this, R.color.ss_secondary)))
@@ -2498,23 +2544,88 @@ class MainActivity : AppCompatActivity() {
 
     // --------------------------------------------------------------- search/invite
 
+    private fun syncDirectoryProfile() {
+        if (!data.settings.onboardingDone || data.identity.handle.isBlank() || data.identity.fingerprint.isBlank()) return
+        val identity = data.identity.copy()
+        val settings = data.settings.copy()
+        io.execute {
+            try {
+                DirectoryClient.register(identity, settings)
+            } catch (_: Exception) {
+                // Offline is fine; the next profile change or app launch retries.
+            }
+        }
+    }
+
+    private fun updateNearbyDiscovery() {
+        val peer = if (hasIdentity && data.identity.handle.isNotBlank() && data.identity.fingerprint.isNotBlank()) {
+            val showName = data.settings.discoverName && data.identity.displayName.isNotBlank()
+            NearbyPeer(
+                handle = data.identity.handle,
+                displayName = if (showName) data.identity.displayName.trim() else "",
+                fingerprint = data.identity.fingerprint.lowercase(),
+                avatar = if (data.identity.avatarMediaId.isBlank()) data.identity.avatar else ""
+            )
+        } else {
+            null
+        }
+        NearbyDiscovery.localProfile = peer
+        val active = data.settings.onboardingDone && sessionUnlocked && hasIdentity &&
+            data.settings.discoverNearby && peer != null
+        if (active) {
+            NearbyDiscovery.startResponder(this)
+        } else {
+            NearbyDiscovery.stopResponder()
+        }
+    }
+
     private fun renderSearch(): LinearLayout {
         return screenScaffold("Find someone") { col ->
             val input = Ui.editText(this, "Name, #handle, phone or email", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
             col.addView(input)
-            col.addView(Ui.muted(this, "Directory is not connected in this build. Search checks contacts saved on this phone; enter a #handle to add one locally.", 12f))
+            col.addView(Ui.muted(this, "Search saved contacts and the Secret Squirrel directory. Name, phone and email results only include people who turned on that discovery switch.", 12f))
             val results = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(0, dp(12), 0, dp(4))
             }
             col.addView(results)
-            input.addTextChangedListener(simpleWatcher { fillSearchResults(results, it) })
-            fillSearchResults(results, "")
-            col.addView(Ui.muted(this, "Your searches are not saved on our servers.", 12f).apply { setPadding(0, dp(14), 0, 0) })
+            input.addTextChangedListener(simpleWatcher { updateSearchResults(results, it) })
+            updateSearchResults(results, "")
+            col.addView(Ui.muted(this, "Searches are not saved or logged by the directory.", 12f).apply { setPadding(0, dp(14), 0, 0) })
+
+            col.addView(Ui.sectionLabel(this, "Nearby"))
+            col.addView(Ui.muted(this, "Find Secret Squirrel users on the same Wi-Fi who turned on Discoverable nearby.", 12f))
+            val nearbyResults = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(6), 0, 0)
+            }
+            col.addView(nearbyResults)
+            col.addView(Ui.secondaryButton(this, "Search nearby") {
+                nearbyResults.removeAllViews()
+                nearbyResults.addView(Ui.muted(this, "Searching nearby…", 13f))
+                val selfFingerprint = data.identity.fingerprint
+                io.execute {
+                    val peers = NearbyDiscovery.search(selfFingerprint)
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        nearbyResults.removeAllViews()
+                        if (peers.isEmpty()) {
+                            nearbyResults.addView(Ui.muted(this, "No nearby people found. Ask them to turn on Discoverable nearby and join the same Wi-Fi.", 13f))
+                        } else {
+                            nearbyResults.addView(Ui.sectionLabel(this, "Nearby on this network"))
+                            for (peer in peers) nearbyResults.addView(nearbyResultRow(peer))
+                        }
+                    }
+                }
+            })
+            syncDirectoryProfile()
         }
     }
 
-    private fun fillSearchResults(container: LinearLayout, query: String) {
+    private var directorySearchGeneration = 0
+
+    private fun updateSearchResults(container: LinearLayout, query: String) {
+        val generation = ++directorySearchGeneration
         container.removeAllViews()
         val q = query.trim()
         if (q.isEmpty()) {
@@ -2535,32 +2646,148 @@ class MainActivity : AppCompatActivity() {
                 (c.email.isNotBlank() && c.email.equals(q, ignoreCase = true))
         }.sortedBy { it.label().lowercase() }
         if (matched.isNotEmpty()) {
-            container.addView(Ui.muted(this, "Names can be the same. Check the #handle and verify before sharing private information.", 12f).apply { setPadding(0, 0, 0, dp(8)) })
+            container.addView(Ui.sectionLabel(this, "Saved contacts"))
             for (c in matched) container.addView(contactRow(c))
+        }
+        if (q.length < 2) {
+            container.addView(Ui.muted(this, "Type at least two characters to search the directory.", 13f).apply { setPadding(0, dp(8), 0, 0) })
             return
         }
+        val status = Ui.muted(this, "Searching the directory…", 13f).apply { setPadding(0, dp(8), 0, 0) }
+        container.addView(status)
         val handle = Handles.canonical(q)
-        if (handle != null) {
-            val card = Ui.card(this, 14)
-            card.addView(Ui.heading(this, handle, 20f))
-            card.addView(Ui.muted(this, "Directory is not connected in this build, so this handle could not be looked up. You can add it as a local contact and start a local conversation.", 13f).apply { setPadding(0, dp(6), 0, dp(8)) })
-            card.addView(Ui.compactButton(this, "Add as local contact") {
-                val contact = Contact(
-                    handle = handle,
-                    displayName = "",
-                    avatar = "ss_pip",
-                    fingerprint = "",
-                    discoveredVia = "handle",
-                    localOnly = true
-                )
-                data.contacts.add(contact)
-                save()
-                navigate(Dest.FirstContact(contact.id))
-            })
-            container.addView(card)
-        } else {
-            container.addView(Ui.muted(this, "No one found. Check the #handle, or ask them to share their QR code.", 13f))
+        uiHandler.postDelayed({
+            if (generation != directorySearchGeneration) return@postDelayed
+            io.execute {
+                val results: Result<List<DirectoryResult>> = try {
+                    Result.success(DirectoryClient.search(q))
+                } catch (e: Exception) {
+                    Result.failure(e)
+                }
+                runOnUiThread {
+                    if (generation != directorySearchGeneration || isFinishing || isDestroyed) return@runOnUiThread
+                    container.removeView(status)
+                    val remote = results.getOrNull()
+                    if (remote == null) {
+                        container.addView(Ui.muted(this, "Could not reach the directory. Check your connection and try again.", 13f).apply { setPadding(0, dp(6), 0, 0) })
+                        return@runOnUiThread
+                    }
+                    val fresh = remote.filterNot { r -> data.contacts.any { it.handle.equals(r.handle, ignoreCase = true) && !it.blocked } }
+                    if (fresh.isNotEmpty()) {
+                        container.addView(Ui.sectionLabel(this, if (q.startsWith("#")) "Directory result" else "People on Secret Squirrel"))
+                        for (r in fresh) container.addView(directoryResultRow(r))
+                        container.addView(Ui.muted(this, "Check the #handle and verify the safety number before sharing anything private.", 12f).apply { setPadding(0, dp(6), 0, 0) })
+                        return@runOnUiThread
+                    }
+                    if (matched.isNotEmpty()) return@runOnUiThread
+                    if (handle != null) {
+                        val card = Ui.card(this, 14)
+                        card.addView(Ui.heading(this, handle, 20f))
+                        card.addView(Ui.muted(this, "That #handle is not in the directory. You can still add it as a local contact and start a local conversation.", 13f).apply { setPadding(0, dp(6), 0, dp(8)) })
+                        card.addView(Ui.compactButton(this, "Add as local contact") {
+                            val contact = Contact(
+                                handle = handle,
+                                displayName = "",
+                                avatar = "ss_pip",
+                                fingerprint = "",
+                                discoveredVia = "handle",
+                                localOnly = true
+                            )
+                            data.contacts.add(contact)
+                            save()
+                            navigate(Dest.FirstContact(contact.id))
+                        })
+                        container.addView(card)
+                    } else {
+                        container.addView(Ui.muted(this, "No discoverable person matched. They may have discovery off — search their exact #handle instead.", 13f).apply { setPadding(0, dp(6), 0, 0) })
+                    }
+                }
+            }
+        }, 350L)
+    }
+
+    private fun directoryResultRow(result: DirectoryResult): LinearLayout {
+        val card = Ui.card(this, 12).apply {
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { openDirectoryResult(result) }
         }
+        val row = Ui.row(this)
+        row.addView(avatarView(result.safeAvatar(), "", 42, "${result.label()} avatar"))
+        val info = Ui.column(this).apply {
+            setPadding(dp(12), 0, dp(8), 0)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        info.addView(Ui.text(this, result.label(), 15f, Ui.color(this, R.color.ss_text), bold = true))
+        if (result.handle != result.label()) info.addView(Ui.muted(this, result.handle, 12f))
+        val via = when (result.match) {
+            "handle" -> "Exact #handle"
+            "phone" -> "Phone match"
+            "email" -> "Email match"
+            else -> "Discoverable name"
+        }
+        info.addView(Ui.muted(this, "Directory · $via", 11f))
+        row.addView(info)
+        row.addView(Ui.icon(this, R.drawable.ss_next, "", 18, Ui.color(this, R.color.ss_secondary)))
+        card.addView(row)
+        return card
+    }
+
+    private fun openDirectoryResult(result: DirectoryResult) {
+        val existing = data.contacts.firstOrNull { it.handle.equals(result.handle, ignoreCase = true) }
+        val contact = existing ?: Contact(
+            handle = result.handle,
+            displayName = result.displayName,
+            avatar = result.safeAvatar(),
+            fingerprint = result.fingerprint,
+            discoveredVia = "directory",
+            localOnly = true
+        ).also { data.contacts.add(it) }
+        if (existing != null) {
+            if (result.displayName.isNotBlank()) existing.displayName = result.displayName
+            if (result.fingerprint.isNotBlank()) existing.fingerprint = result.fingerprint
+        }
+        save()
+        navigate(Dest.FirstContact(contact.id))
+    }
+
+    private fun nearbyResultRow(peer: NearbyPeer): LinearLayout {
+        val card = Ui.card(this, 12).apply {
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { openNearbyResult(peer) }
+        }
+        val row = Ui.row(this)
+        row.addView(avatarView(peer.safeAvatar(), "", 42, "${peer.label()} avatar"))
+        val info = Ui.column(this).apply {
+            setPadding(dp(12), 0, dp(8), 0)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        info.addView(Ui.text(this, peer.label(), 15f, Ui.color(this, R.color.ss_text), bold = true))
+        if (peer.handle != peer.label()) info.addView(Ui.muted(this, peer.handle, 12f))
+        info.addView(Ui.muted(this, "Nearby · same network", 11f))
+        row.addView(info)
+        row.addView(Ui.icon(this, R.drawable.ss_next, "", 18, Ui.color(this, R.color.ss_secondary)))
+        card.addView(row)
+        return card
+    }
+
+    private fun openNearbyResult(peer: NearbyPeer) {
+        val existing = data.contacts.firstOrNull { it.handle.equals(peer.handle, ignoreCase = true) }
+        val contact = existing ?: Contact(
+            handle = peer.handle,
+            displayName = peer.displayName,
+            avatar = peer.safeAvatar(),
+            fingerprint = peer.fingerprint,
+            discoveredVia = "nearby",
+            localOnly = true
+        ).also { data.contacts.add(it) }
+        if (existing != null) {
+            if (peer.displayName.isNotBlank()) existing.displayName = peer.displayName
+            if (peer.fingerprint.isNotBlank()) existing.fingerprint = peer.fingerprint
+        }
+        save()
+        navigate(Dest.FirstContact(contact.id))
     }
 
     private fun contactRow(c: Contact): LinearLayout {
@@ -2787,7 +3014,7 @@ class MainActivity : AppCompatActivity() {
                     idCard.addView(Ui.muted(this, "Safety number — compare it with ${contact.label()} in person or on a call you already trust.", 12f))
                 } else {
                     idCard.addView(Ui.body(this, "No key fingerprint yet", 15f))
-                    idCard.addView(Ui.muted(this, "Local mode has no directory or key exchange. Verify the safety number once the relay is connected.", 12f))
+                    idCard.addView(Ui.muted(this, "No key fingerprint was shared for this contact. Ask them for their invite link or QR code, or verify the safety number once the relay is connected.", 12f))
                 }
                 col.addView(idCard)
                 val warn = Ui.card(this, 14)
@@ -3066,6 +3293,7 @@ class MainActivity : AppCompatActivity() {
                 if (phone.isBlank()) data.settings.discoverPhone = false
                 if (email.isBlank()) data.settings.discoverEmail = false
                 save()
+                syncDirectoryProfile()
                 Ui.toast(this, "Profile saved.")
                 goBack()
             })
@@ -3571,12 +3799,13 @@ class MainActivity : AppCompatActivity() {
                 "Only you and your contact have the key" to "Secret Squirrel does not hold the keys needed to read your messages or listen to your calls.",
                 "We do not keep a copy" to "The relay holds an encrypted message only until it is delivered or its short expiry passes, then deletes it. There is no server-side chat history, no contact upload and no advertising profile.",
                 "No recovery or cloud backup" to "Your identity and messages are cached encrypted on this phone only. If you clear Secret Squirrel's storage in Android settings, uninstall the app, or lose or reset the phone, your chats are gone; we cannot reset or restore them. You can save your own copy of chats, media or contacts from Settings — saved files are no longer protected by Secret Squirrel.",
-                "Optional phone and email" to "No phone number or email is needed. If you add them in Edit profile they stay encrypted on this phone; the directory stores only a keyed lookup value and only when you turn on discovery, which is off by default.",
+                "Optional phone and email" to "No phone number or email is needed. If you add them in Edit profile they stay encrypted on this phone; the directory stores only a keyed lookup hash and only when you turn on that discovery switch, which is off by default.",
+                "People search" to "The Secret Squirrel directory lets you find people by exact #handle, or by display name, phone or email only when they turned that discovery switch on. Registration stores your handle, public key fingerprint and only the fields you chose to share; searches and raw phone or email values are not logged or stored by the directory. Discoverable nearby answers same-Wi-Fi searches from other Secret Squirrel users while the app is open; nothing leaves the local network.",
                 "Reporting abuse" to "We do not record chats. If you report someone, your app collects the conversation you have with them on this phone — messages, media and call events still stored — and sends it for review. Sending the report blocks them from messaging or calling you again and records and restricts their IP address. Blocking without a report stays on your phone. We do not scan chats.",
                 "Calls and voice notes" to "Voice notes are encrypted like messages. Calls are made app-to-app where your network allows, end-to-end encrypted, and never recorded by Secret Squirrel; the relay only helps connect them.",
                 "What encryption does not hide" to "Like any messenger, encrypted content does not hide basic connection metadata such as when you are online or the IP address used to connect. We keep that data to the minimum needed to deliver messages. A reported account's IP is recorded only with a report and used for the block restriction.",
                 "Verify who you are talking to" to "Compare the safety number or QR code out of band before sharing anything private. A display name alone is not proof of who someone is.",
-                "Certificate pinning" to "When the relay and directory are connected, the app will only trust TLS certificates that match the built-in SPKI pins for ${CertificatePinner.RELAY_PIN_SET.domains.joinToString(" and ")} (${CertificatePinner.RELAY_PIN_SET.pins.size} pins: ${CertificatePinner.RELAY_PIN_SET.pins.joinToString("; ") { it.label }}). The pin set is reviewed before 31 December 2027. This preview has no internet permission and makes no network connections."
+                "Certificate pinning" to "Directory lookups use HTTPS to ${CertificatePinner.RELAY_PIN_SET.domains.joinToString(" and ")} and only trust TLS certificates that match the built-in SPKI pins (${CertificatePinner.RELAY_PIN_SET.pins.size} pins: ${CertificatePinner.RELAY_PIN_SET.pins.joinToString("; ") { it.label }}). The pin set is reviewed before 31 December 2027. The message relay and calls are not connected yet."
             )
             for ((title, body) in sections) {
                 val card = Ui.card(this, 14)
@@ -3584,7 +3813,7 @@ class MainActivity : AppCompatActivity() {
                 card.addView(Ui.body(this, body, 14f).apply { setPadding(0, dp(5), 0, 0) })
                 col.addView(card)
             }
-            col.addView(Ui.muted(this, "This build is a local-first preview. The relay, directory and peer-to-peer calls are not connected yet.", 12f))
+            col.addView(Ui.muted(this, "This build is a local-first preview. The Secret Squirrel directory is connected for people search; the message relay and peer-to-peer calls are not connected yet.", 12f))
         }
     }
 
