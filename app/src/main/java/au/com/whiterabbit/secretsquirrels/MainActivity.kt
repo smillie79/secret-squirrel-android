@@ -852,7 +852,7 @@ class MainActivity : AppCompatActivity() {
         pendingInvite = null
         if (raw != null) {
             val invite = Invites.parse(raw)
-            if (invite != null) {
+            if (invite != null && !(invite.token.isNotBlank() && invite.isExpired())) {
                 val contact = findOrCreateContact(invite)
                 backStack.clear()
                 backStack.addLast(Dest.Chats)
@@ -1185,6 +1185,53 @@ class MainActivity : AppCompatActivity() {
         Ui.secureDialog(this, dialog)
     }
 
+    private fun isConnectionAllowed(contact: Contact): Boolean =
+        ConnectionPolicy.canConnect(
+            friendsOnly = data.settings.friendsOnly,
+            isFriend = contact.isFriend,
+            invited = contact.invited,
+            blocked = contact.blocked
+        )
+
+    private fun promptFriendsOnly(contact: Contact, onAdded: (() -> Unit)? = null) {
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Friends only")
+            .setMessage("${contact.label()} is not a friend and did not come through your invite, so they cannot start a chat or call with you while Friends only is on.\n\nAdd them as a friend to allow it.")
+            .setPositiveButton("Add friend") { _, _ ->
+                contact.isFriend = true
+                save()
+                if (onAdded != null) onAdded() else render()
+            }
+            .setNegativeButton("Cancel", null)
+            .create()
+        Ui.secureDialog(this, dialog)
+    }
+
+    private fun activeInviteGrant(): InviteGrant {
+        val now = System.currentTimeMillis()
+        data.invites.lastOrNull { it.isActive(now) }?.let { return it }
+        val grant = InviteGrant(
+            token = Invites.newToken(),
+            createdAt = now,
+            expiresAt = now + INVITE_TTL_MS
+        )
+        data.invites.add(grant)
+        save()
+        return grant
+    }
+
+    private fun inviteLinkFor(grant: InviteGrant): String =
+        Invites.encode(data.identity.handle, data.identity.fingerprint, grant.token, grant.expiresAt)
+
+    private fun revokeAndReplaceInvite() {
+        val now = System.currentTimeMillis()
+        data.invites.forEach { it.revoked = true }
+        data.invites.add(InviteGrant(Invites.newToken(), now, now + INVITE_TTL_MS))
+        save()
+        Ui.toast(this, "Old invite revoked. A new 7-day invite is ready.")
+        render()
+    }
+
     private fun showComsendContactDialog() {
         val input = Ui.editText(this, "Comsend email or phone")
         val wrap = LinearLayout(this).apply {
@@ -1438,6 +1485,20 @@ class MainActivity : AppCompatActivity() {
             render()
         })
         privacy.addView(settingSwitchRow(
+            "Friends only",
+            "Only people you've added as friends or invited can start a chat or call with you. Discovery only makes you findable; it does not let strangers connect. On by default.",
+            data.settings.friendsOnly
+        ) { checked ->
+            data.settings.friendsOnly = checked
+            save()
+            Ui.toast(
+                this,
+                if (checked) "Only friends and invited people can connect."
+                else "Anyone who finds your #handle can connect once the directory is connected."
+            )
+            render()
+        })
+        privacy.addView(settingSwitchRow(
             "Discoverable by name",
             "Let people find you by searching your display name when the directory is connected. Off by default.",
             data.settings.discoverName
@@ -1543,14 +1604,14 @@ class MainActivity : AppCompatActivity() {
         about.addView(settingRow("Privacy policy", "", null) {
             showPolicyDialog(
                 "Privacy policy",
-                "Secret Squirrel keeps your identity, messages, media and contacts encrypted on this phone. No phone number, email or contact upload is required. Optional profile phone/email and local contacts stay on the phone unless you turn on discovery when the directory is connected.\n\nThere is no account recovery, cloud backup or restore. Reports are the only time conversation content is sent to the service for review. Searches are not logged.\n\nMixed Comsend chats: ${ComsendDisclosure.WARNING} ${ComsendDisclosure.WITHHELD} What you send can identify you, your #handle is the same across chats, and the bridge sees network details needed to deliver messages.",
+                "Secret Squirrel keeps your identity, messages, media and contacts encrypted on this phone. No phone number, email or contact upload is required. Optional profile phone/email and local contacts stay on the phone unless you turn on discovery when the directory is connected.\n\nFriends only is on by default: only contacts you add as friends or people who accept your active invite link can start a chat or call with you. Invite links carry a random token, expire after 7 days and can be revoked and replaced. Discovery switches only make you findable and do not override Friends only.\n\nThere is no account recovery, cloud backup or restore. Reports are the only time conversation content is sent to the service for review. Searches are not logged.\n\nMixed Comsend chats: ${ComsendDisclosure.WARNING} ${ComsendDisclosure.WITHHELD} What you send can identify you, your #handle is the same across chats, and the bridge sees network details needed to deliver messages.",
                 ComsendDisclosure.PRIVACY_URL
             )
         })
         about.addView(settingRow("Terms & conditions", "", null) {
             showPolicyDialog(
                 "Terms & conditions",
-                "Secret Squirrel is for private conversations. Do not use it for unlawful threats, harassment or illegal content. You are responsible for files you save or share outside the app. This build is a local preview without a connected relay.\n\nEnd-to-end encryption applies between Secret Squirrel users. ${ComsendDisclosure.WARNING} ${ComsendDisclosure.WITHHELD} What you send can identify you, your #handle is the same across chats, and the Comsend bridge sees network details needed to deliver messages. Mixed Comsend chats are opt-in, and the app warns you before you add a Comsend contact, accept a mixed chat or turn on Comsend discovery. By opting in you accept that Comsend records the mixed chat.",
+                "Secret Squirrel is for private conversations. Do not use it for unlawful threats, harassment or illegal content. You are responsible for files you save or share outside the app. This build is a local preview without a connected relay.\n\nFriends only is on by default: only friends or people you invite can start a chat or call with you. Invite links expire after 7 days and can be revoked and replaced.\n\nEnd-to-end encryption applies between Secret Squirrel users. ${ComsendDisclosure.WARNING} ${ComsendDisclosure.WITHHELD} What you send can identify you, your #handle is the same across chats, and the Comsend bridge sees network details needed to deliver messages. Mixed Comsend chats are opt-in, and the app warns you before you add a Comsend contact, accept a mixed chat or turn on Comsend discovery. By opting in you accept that Comsend records the mixed chat.",
                 ComsendDisclosure.TERMS_URL
             )
         })
@@ -1568,8 +1629,8 @@ class MainActivity : AppCompatActivity() {
                 ComsendDisclosure.MIXED_CHAT_URL
             )
         })
-        about.addView(settingRow("App version", "0.2.4 (6) · local preview", null) {
-            Ui.alert(this, "Secret Squirrel", "Version 0.2.4 (6)\nPackage au.com.whiterabbit.secretsquirrels\n\nLocal-first preview. The peer-to-peer relay, directory, Comsend bridge and calls are not connected yet.")
+        about.addView(settingRow("App version", "0.2.5 (7) · local preview", null) {
+            Ui.alert(this, "Secret Squirrel", "Version 0.2.5 (7)\nPackage au.com.whiterabbit.secretsquirrels\n\nLocal-first preview. The peer-to-peer relay, directory, Comsend bridge and calls are not connected yet.")
         })
         col.addView(about)
 
@@ -1744,6 +1805,21 @@ class MainActivity : AppCompatActivity() {
             root.addView(blockedCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 setMargins(dp(12), 0, dp(12), dp(12))
             })
+        } else if (!isConnectionAllowed(contact)) {
+            val friendsOnlyCard = Ui.card(this, 12).apply {
+                addView(Ui.body(this@MainActivity, "Friends only is on.", 14f))
+                addView(Ui.muted(this@MainActivity, "${contact.label()} can't start a chat or call with you unless they're a friend or invited. Existing messages stay readable on this phone.", 12f))
+                addView(Ui.compactButton(this@MainActivity, "Add friend") {
+                    contact.isFriend = true
+                    save()
+                    render()
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
+                })
+            }
+            root.addView(friendsOnlyCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                setMargins(dp(12), 0, dp(12), dp(12))
+            })
         } else {
             val composer = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -1762,6 +1838,10 @@ class MainActivity : AppCompatActivity() {
                 if (text.isEmpty()) return@iconButton
                 if (contact.blocked) {
                     Ui.toast(this, "You blocked this contact.")
+                    return@iconButton
+                }
+                if (!isConnectionAllowed(contact)) {
+                    Ui.toast(this, "Friends only is on. Add this person as a friend first.")
                     return@iconButton
                 }
                 val msg = Message(
@@ -2270,7 +2350,8 @@ class MainActivity : AppCompatActivity() {
             if (chat.muted) "Unmute notifications" else "Mute notifications",
             "Report abuse",
             "Delete conversation",
-            "Block and delete"
+            "Block and delete",
+            "Contact settings"
         )
         val dialog = AlertDialog.Builder(this)
             .setTitle("Conversation")
@@ -2297,6 +2378,7 @@ class MainActivity : AppCompatActivity() {
                         contact.blocked = true
                         deleteChat(chat.id)
                     }
+                    6 -> navigate(Dest.ContactSettings(contact.id))
                 }
             }
             .create()
@@ -2351,6 +2433,10 @@ class MainActivity : AppCompatActivity() {
     private fun startCall(contact: Contact, video: Boolean) {
         if (contact.blocked) {
             Ui.toast(this, "You blocked this contact.")
+            return
+        }
+        if (!isConnectionAllowed(contact)) {
+            promptFriendsOnly(contact) { startCall(contact, video) }
             return
         }
         navigate(Dest.CallScreen(contact.id, video))
@@ -2505,6 +2591,12 @@ class MainActivity : AppCompatActivity() {
         } else if (c.handle.isNotBlank() && c.handle != c.label()) {
             info.addView(Ui.muted(this, c.handle, 12f))
         }
+        when {
+            c.invited -> info.addView(Ui.text(this, "Invited", 11f, Ui.color(this, R.color.ss_outgoing), bold = true))
+            c.isFriend -> info.addView(Ui.muted(this, "Friend", 11f))
+            data.settings.friendsOnly && !c.blocked ->
+                info.addView(Ui.text(this, "Friends only · can't connect", 11f, Ui.color(this, R.color.ss_warning), bold = true))
+        }
         row.addView(info)
         if (c.blocked) row.addView(Ui.muted(this, "Blocked", 12f))
         card.addView(row)
@@ -2529,6 +2621,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openContactDestination(contact: Contact) {
+        if (contact.blocked) {
+            Ui.toast(this, "You blocked this contact.")
+            return
+        }
+        if (!isConnectionAllowed(contact)) {
+            promptFriendsOnly(contact) { openContactDestination(contact) }
+            return
+        }
         val chat = data.chatForContact(contact.id)
         if (chat != null && contact.firstContactDone) {
             openChat(chat.id)
@@ -2538,16 +2638,22 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderInvite(): LinearLayout {
+        val grant = activeInviteGrant()
+        val link = inviteLinkFor(grant)
+        val expiry = java.text.SimpleDateFormat("d MMM yyyy, h:mm a", java.util.Locale.getDefault())
+            .format(java.util.Date(grant.expiresAt))
         return screenScaffold("Invite") { col ->
             val shareCard = Ui.card(this, 16)
-            shareCard.addView(Ui.sectionLabel(this, "Share your code"))
+            shareCard.addView(Ui.sectionLabel(this, "Share your invite"))
             shareCard.addView(Ui.text(this, data.identity.handle, 26f, Ui.color(this, R.color.ss_outgoing), bold = true))
             shareCard.addView(Ui.muted(this, "Fingerprint: " + (data.identity.fingerprint.take(24).ifBlank { "not available" }), 12f).apply {
                 setPadding(0, dp(6), 0, dp(4))
             })
-            shareCard.addView(Ui.muted(this, "The invite carries your handle and public key fingerprint. QR codes arrive with the camera integration; for now share the link or handle.", 12f))
+            shareCard.addView(Ui.muted(this, "This invite link works until $expiry. Anyone who accepts it can connect with you even while Friends only is on. Revoke it any time to cancel the link.", 12f))
             shareCard.addView(Ui.primaryButton(this, "Share invite") { shareInvite() })
-            shareCard.addView(Ui.secondaryButton(this, "Copy handle") { copySensitive("Secret Squirrel handle", data.identity.handle) })
+            shareCard.addView(Ui.secondaryButton(this, "Copy invite link") { copySensitive("Secret Squirrel invite", link) })
+            shareCard.addView(Ui.textButton(this, "Copy #handle") { copySensitive("Secret Squirrel handle", data.identity.handle) })
+            shareCard.addView(Ui.textButton(this, "Revoke & create new invite") { revokeAndReplaceInvite() })
             col.addView(shareCard)
 
             val addCard = Ui.card(this, 16)
@@ -2563,11 +2669,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun shareInvite() {
+        val link = inviteLinkFor(activeInviteGrant())
         val text = buildString {
             append("Chat with me on Secret Squirrel.\n")
             append("My handle: ${data.identity.handle}\n")
             if (data.identity.displayName.isNotBlank()) append("Name: ${data.identity.displayName}\n")
-            append("Invite: ${Invites.encode(data.identity.handle, data.identity.fingerprint)}")
+            append("Invite: $link")
         }
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
@@ -2592,6 +2699,8 @@ class MainActivity : AppCompatActivity() {
                 val invite = Invites.parse(input.text.toString())
                 if (invite == null) {
                     Ui.toast(this, "That invite does not look right.")
+                } else if (invite.token.isNotBlank() && invite.isExpired()) {
+                    Ui.toast(this, "That invite has expired. Ask for a new invite link.")
                 } else {
                     val contact = findOrCreateContact(invite)
                     navigate(Dest.FirstContact(contact.id))
@@ -2606,6 +2715,7 @@ class MainActivity : AppCompatActivity() {
         val existing = data.contacts.firstOrNull { it.handle.equals(invite.handle, ignoreCase = true) }
         if (existing != null) {
             if (invite.fingerprint.isNotBlank()) existing.fingerprint = invite.fingerprint
+            if (!existing.isFriend) existing.invited = true
             save()
             return existing
         }
@@ -2615,7 +2725,9 @@ class MainActivity : AppCompatActivity() {
             avatar = "ss_pip",
             fingerprint = invite.fingerprint,
             discoveredVia = "invite",
-            localOnly = true
+            localOnly = true,
+            isFriend = false,
+            invited = true
         )
         data.contacts.add(contact)
         save()
@@ -2682,20 +2794,41 @@ class MainActivity : AppCompatActivity() {
                 warn.addView(Ui.body(this, "Anyone can use any name. Check the #handle and verify the safety number before sharing anything private.", 14f))
                 col.addView(warn)
             }
-            col.addView(Ui.primaryButton(this, if (contact.isComsend()) "Accept recorded Comsend chat" else "Start chat") {
-                openChatForContact(contact)
-            })
-            if (!contact.isComsend()) {
-                col.addView(Ui.secondaryButton(this, "Verify safety number") { navigate(Dest.Verify(contact.id)) })
-                if (contact.fingerprint.isBlank()) {
-                    col.addView(Ui.secondaryButton(this, "Scan their code") { Ui.toast(this, "QR scanning will arrive with the camera integration.") })
+            if (data.settings.friendsOnly && !contact.isFriend && !contact.invited) {
+                val friendsCard = Ui.card(this, 14)
+                friendsCard.addView(Ui.heading(this, "Friends only", 17f))
+                friendsCard.addView(Ui.body(this, "${contact.label()} cannot start a chat or call with you until you add them as a friend or they come through your invite.", 14f))
+                col.addView(friendsCard)
+                col.addView(Ui.primaryButton(this, "Add friend") {
+                    contact.isFriend = true
+                    save()
+                    render()
+                })
+            } else {
+                col.addView(Ui.primaryButton(this, if (contact.isComsend()) "Accept recorded Comsend chat" else "Start chat") {
+                    openChatForContact(contact)
+                })
+                if (!contact.isComsend()) {
+                    col.addView(Ui.secondaryButton(this, "Verify safety number") { navigate(Dest.Verify(contact.id)) })
+                    if (contact.fingerprint.isBlank()) {
+                        col.addView(Ui.secondaryButton(this, "Scan their code") { Ui.toast(this, "QR scanning will arrive with the camera integration.") })
+                    }
                 }
             }
+            col.addView(Ui.textButton(this, "Friend settings") { navigate(Dest.ContactSettings(contact.id)) })
             col.addView(Ui.textButton(this, "Cancel") { goBack() })
         }
     }
 
     private fun openChatForContact(contact: Contact) {
+        if (contact.blocked) {
+            Ui.toast(this, "You blocked this contact.")
+            return
+        }
+        if (!isConnectionAllowed(contact)) {
+            promptFriendsOnly(contact) { openChatForContact(contact) }
+            return
+        }
         if (contact.isComsend() && !contact.comsendWarningAcknowledged) {
             confirmComsendMixedChat {
                 contact.comsendWarningAcknowledged = true
@@ -2761,6 +2894,15 @@ class MainActivity : AppCompatActivity() {
             })
             col.addView(actions)
             val list = Ui.card(this, 8)
+            list.addView(settingSwitchRow(
+                "Friend",
+                "Friends can always start a chat or call with you when Friends only is on.",
+                contact.isFriend
+            ) { checked ->
+                contact.isFriend = checked
+                save()
+                render()
+            })
             list.addView(settingRow("Disappearing messages", Formatting.disappearingLabel(chat?.disappearingSeconds ?: 0), null) {
                 if (chat != null) {
                     chooseDisappearing(chat.disappearingSeconds) { seconds ->
@@ -2956,6 +3098,11 @@ class MainActivity : AppCompatActivity() {
         return screenScaffold("Contacts") { col ->
             val info = Ui.card(this, 14)
             info.addView(Ui.body(this, "Saved only on this phone and encrypted. Secret Squirrel never uploads your contact list. Add someone by #handle, phone number or email.", 13f))
+            if (data.settings.friendsOnly) {
+                info.addView(Ui.muted(this, "Friends only is on: only friends and people you've invited can connect with you.", 12f).apply {
+                    setPadding(0, dp(6), 0, 0)
+                })
+            }
             col.addView(info)
             if (data.contacts.isEmpty()) {
                 col.addView(Ui.spacer(this, 16))
@@ -2978,13 +3125,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showContactMenu(contact: Contact) {
-        val options = arrayOf("Edit contact", "Delete saved contact")
+        val options = arrayOf("Contact settings", "Edit contact", "Delete saved contact")
         val dialog = AlertDialog.Builder(this)
             .setTitle(contact.label())
             .setItems(options) { _, which ->
                 when (which) {
-                    0 -> navigate(Dest.ContactEdit(contact.id))
-                    1 -> Ui.confirm(this, "Delete saved contact?", "This removes the contact from this phone. If a conversation exists, it will be deleted too.", "Delete") {
+                    0 -> navigate(Dest.ContactSettings(contact.id))
+                    1 -> navigate(Dest.ContactEdit(contact.id))
+                    2 -> Ui.confirm(this, "Delete saved contact?", "This removes the contact from this phone. If a conversation exists, it will be deleted too.", "Delete") {
                         val chat = data.chatForContact(contact.id)
                         if (chat != null) {
                             for (m in chat.messages) if (m.mediaId.isNotBlank()) store.deleteMedia(m.mediaId)
@@ -3781,6 +3929,7 @@ class MainActivity : AppCompatActivity() {
         private const val VOICE_MIME = "audio/aac"
         private const val CLIPBOARD_CLEAR_MS = 30_000L
         private const val WIPE_AFTER_FAILED_PINS = 10
+        private const val INVITE_TTL_MS = 7L * 24 * 60 * 60 * 1000
     }
 }
 

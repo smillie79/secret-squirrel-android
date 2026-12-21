@@ -21,6 +21,13 @@ Secret Squirrel is pre-release: no production service is live, and the relay, di
 - There is no account recovery and no backup restore. Once the relay is connected, reports are the only time conversation content leaves the phone for review.
 - An encrypted photo chosen during onboarding is removed if onboarding is abandoned: leaving onboarding deletes it immediately and startup cleanup removes any unreferenced encrypted media.
 
+## Friends only and invites
+
+- **Friends only** is on by default. Only contacts marked as friends or admitted through an invite link can start a chat or call; discovery switches do not override this.
+- Invite links carry a random 128-bit token and expire after 7 days. "Revoke & create new invite" marks old invites revoked and creates a fresh token. Expired or malformed token links are rejected.
+- Existing saved contacts default to friends on upgrade so existing conversations are not cut off. Removing a friend leaves existing messages readable but blocks new messages and calls until they are added back or an invite is accepted.
+- In this local preview the policy is enforced on-device. The future relay/directory must enforce Friends only and invite expiry server-side before accepting a connection.
+
 ## Comsend mixed chats
 
 - Secret Squirrel ↔ Secret Squirrel conversations are end-to-end encrypted.
@@ -31,6 +38,6 @@ Secret Squirrel is pre-release: no production service is live, and the relay, di
 
 ## Status
 
-- Current version: **0.2.4** (local-first preview, unreleased)
+- Current version: **0.2.5** (local-first preview, unreleased)
 - Package: `au.com.whiterabbit.secretsquirrels`
 - All Secret Squirrel policies: <https://comsend.com.au/secret-squirrel/>

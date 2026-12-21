@@ -69,6 +69,33 @@ class ModelsTest {
     }
 
     @Test
+    fun inviteTokensRoundTripAndExpire() {
+        val fp = "ab".repeat(32)
+        val token = Invites.newToken()
+        assertTrue(Regex("^[0-9a-f]{32}$").matches(token))
+        val expiresAt = 2_000_000_000_000L
+        val parsed = Invites.parse(Invites.encode("#pinkelephant", fp, token, expiresAt))
+        assertNotNull(parsed)
+        assertEquals(token, parsed!!.token)
+        assertEquals(expiresAt, parsed.expiresAt)
+        assertFalse(parsed.isExpired(expiresAt - 1))
+        assertTrue(parsed.isExpired(expiresAt + 1))
+        // Token and expiry must be provided together, with a full-length token.
+        assertNull(Invites.parse("ss://invite?handle=%23pinkelephant&fp=$fp&inv=short&exp=$expiresAt"))
+        assertNull(Invites.parse("ss://invite?handle=%23pinkelephant&fp=$fp&inv=$token"))
+        assertNull(Invites.parse("ss://invite?handle=%23pinkelephant&fp=$fp&exp=$expiresAt"))
+    }
+
+    @Test
+    fun friendsOnlyRequiresFriendOrInviteUnlessOff() {
+        assertTrue(ConnectionPolicy.canConnect(friendsOnly = true, isFriend = true, invited = false, blocked = false))
+        assertTrue(ConnectionPolicy.canConnect(friendsOnly = true, isFriend = false, invited = true, blocked = false))
+        assertFalse(ConnectionPolicy.canConnect(friendsOnly = true, isFriend = false, invited = false, blocked = false))
+        assertTrue(ConnectionPolicy.canConnect(friendsOnly = false, isFriend = false, invited = false, blocked = false))
+        assertFalse(ConnectionPolicy.canConnect(friendsOnly = false, isFriend = true, invited = true, blocked = true))
+    }
+
+    @Test
     fun safetyNumberIsSixtyDigitsStableAndSameForBothPeople() {
         val alice = "ab".repeat(32)
         val bob = "cd".repeat(32)
@@ -160,8 +187,8 @@ class ModelsTest {
     fun vaultRoundTripsThroughJson() {
         val data = VaultData(
             identity = Identity(handle = "#pinkelephant", displayName = "Ian", avatar = "ss_shadow", fingerprint = "ab".repeat(32), phone = "+61 400 000 000", email = "ian@example.com", createdAt = 123L, avatarMediaId = "avatar-media"),
-            settings = SettingsState(onboardingDone = true, appLockEnabled = true, pinSalt = "salt", pinHash = "hash", discoverName = true, discoverComsend = true),
-            contacts = mutableListOf(Contact(handle = "#blueotter", displayName = "Blue", verified = true, avatarMediaId = "contact-media", platform = "comsend", comsendWarningAcknowledged = true)),
+            settings = SettingsState(onboardingDone = true, appLockEnabled = true, pinSalt = "salt", pinHash = "hash", discoverName = true, discoverComsend = true, friendsOnly = false),
+            contacts = mutableListOf(Contact(handle = "#blueotter", displayName = "Blue", verified = true, avatarMediaId = "contact-media", platform = "comsend", comsendWarningAcknowledged = true, isFriend = false, invited = true)),
             chats = mutableListOf(
                 Chat(
                     contactId = "c1",
@@ -174,7 +201,8 @@ class ModelsTest {
                 )
             ),
             calls = mutableListOf(CallEntry(contactId = "c1", kind = "voice", durationSeconds = 12)),
-            reports = mutableListOf(ReportEntry(contactId = "c1", handle = "#blueotter", reason = "Spam", snapshot = "chat", snapshotMessages = 3))
+            reports = mutableListOf(ReportEntry(contactId = "c1", handle = "#blueotter", reason = "Spam", snapshot = "chat", snapshotMessages = 3)),
+            invites = mutableListOf(InviteGrant(token = "cd".repeat(16), createdAt = 1L, expiresAt = 2_000_000_000_000L))
         )
         val json = JSONObject(data.toJson().toString())
         val restored = VaultData.fromJson(json)
@@ -183,12 +211,22 @@ class ModelsTest {
         assertTrue(restored.settings.appLockEnabled)
         assertTrue(restored.settings.discoverName)
         assertTrue(restored.settings.discoverComsend)
+        assertFalse(restored.settings.friendsOnly)
         assertEquals("avatar-media", restored.identity.avatarMediaId)
         assertEquals("#blueotter", restored.contacts[0].handle)
         assertTrue(restored.contacts[0].verified)
         assertEquals("contact-media", restored.contacts[0].avatarMediaId)
         assertEquals("comsend", restored.contacts[0].platform)
         assertTrue(restored.contacts[0].comsendWarningAcknowledged)
+        assertFalse(restored.contacts[0].isFriend)
+        assertTrue(restored.contacts[0].invited)
+        assertEquals("cd".repeat(16), restored.invites[0].token)
+        assertTrue(restored.invites[0].isActive(1_900_000_000_000L))
+        assertFalse(restored.invites[0].isActive(2_000_000_000_001L))
+        // Existing/low-version vaults without these fields default safely: friends-only on, contacts friends.
+        assertTrue(SettingsState.fromJson(JSONObject()).friendsOnly)
+        assertTrue(Contact.fromJson(JSONObject()).isFriend)
+        assertFalse(Contact.fromJson(JSONObject()).invited)
         assertEquals(3, restored.chats[0].messages.size)
         assertEquals(4, restored.chats[0].messages[1].durationSeconds)
         assertEquals(12, restored.calls[0].durationSeconds)

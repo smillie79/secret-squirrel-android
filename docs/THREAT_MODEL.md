@@ -1,6 +1,13 @@
 # Secret Squirrel — threat model
 
-**Status:** draft for the 0.2.4 local-first preview (relay, directory and transport are not implemented yet).
+**Status:** draft for the 0.2.5 local-first preview (relay, directory and transport are not implemented yet).
+
+**Friends only and invite links (0.2.5):** the threat is an unsolicited connection, message or call from someone the user has not chosen. Controls:
+
+- **Friends only is on by default.** Only a contact marked `isFriend` or admitted through an active invite (`invited`) may start a chat or call; blocked always wins. Existing contacts load as friends on upgrade so upgrades are not cut off. Discovery switches only make a user findable and never bypass Friends only.
+- **Invite links** carry a random 128-bit token and a 7-day expiry, stored encrypted in the vault. `Revoke & create new invite` revokes all active grants and issues a new token. Expired, revoked and malformed token links must be rejected; in this preview the app rejects expired/malformed links locally.
+- **UI enforcement:** non-friends trigger an Add friend prompt before a chat or call; an existing conversation becomes read-only with an Add friend action; contact rows show Friend, Invited or "Friends only · can't connect"; the Settings switch and Contact settings Friend toggle control the policy.
+- **Limitations:** this build has no relay/network, so the policy is enforced only on-device and by the app UI. A modified client could bypass local UI checks. The future directory/relay must enforce Friends only, friend status and invite expiry server-side before accepting registration/lookup/delivery, and must not treat possession of a handle as permission to connect. An active invite link is a bearer token: anyone who obtains it before expiry can use it, so share it privately and revoke/replace it if leaked.
 
 **Comsend mixed chats (opt-in):** Secret Squirrel ↔ Secret Squirrel remains end-to-end encrypted with no records. Mixed chats with Comsend are different and are opt-in only:
 
