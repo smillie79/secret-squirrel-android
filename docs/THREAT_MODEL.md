@@ -1,6 +1,6 @@
 # Secret Squirrel — threat model
 
-**Status:** draft for the 0.2.6 local-first preview (relay, directory and transport are not implemented yet).
+**Status:** draft for the 0.2.7 local-first preview (directory search is live; the message relay and transport are not implemented yet).
 
 **Friends only and invite links (0.2.5):** the threat is an unsolicited connection, message or call from someone the user has not chosen. Controls:
 
@@ -9,7 +9,15 @@
 - **UI enforcement:** non-friends trigger an Add friend prompt before a chat or call; an existing conversation becomes read-only with an Add friend action; contact rows show Friend, Invited or "Friends only · can't connect"; the Settings switch and Contact settings Friend toggle control the policy.
 - **Limitations:** this build has no relay/network, so the policy is enforced only on-device and by the app UI. A modified client could bypass local UI checks. The future directory/relay must enforce Friends only, friend status and invite expiry server-side before accepting registration/lookup/delivery, and must not treat possession of a handle as permission to connect. An active invite link is a bearer token: anyone who obtains it before expiry can use it, so share it privately and revoke/replace it if leaked.
 
-**Transport pinning (0.2.6):** the app has no network access in this preview. `res/xml/network_security_config.xml` and `CertificatePinner.kt` pin `white-rabbit.com.au` and `comsend.com.au` (including subdomains) to SHA-256 SPKI hashes of the Let's Encrypt ISRG Root X2 (primary) and ISRG Root X1 (backup) roots, with cleartext traffic disabled and a pin-set expiry of 2027-12-31. Root pinning is CA-set pinning until a relay endpoint exists; the relay deployment must add a leaf or intermediate SPKI pin and keep a backup pin, per the `SECURITY.md` rotation plan. Pinning limits the damage of a mis-issued certificate from another CA but does not protect a compromised device or a compromised Let's Encrypt account.
+**Directory and nearby search (0.2.7):** the Secret Squirrel directory at `https://comsend.com.au/secret-squirrel/api/` is connected for people search only.
+
+- **Enumeration and scraping:** exact `#handle` lookup is always available; display-name search requires the profile's Discoverable by name switch and at least two characters, returns at most 20 results, and is rate-limited (30 searches/minute per IP, in memory). Phone and email are exact-match only and only for profiles that opted in. There is no bulk listing, no contact upload and no search log or stored client IP.
+- **Impersonation and handle takeover:** registration and updates are signed by the Android Keystore ECDSA P-256 identity key, and the server checks that the fingerprint matches the submitted public key. A different key cannot overwrite an existing handle. Display names remain non-unique; safety-number verification is the trust anchor.
+- **Directory data minimisation:** the directory stores handle, public key, fingerprint, optional mascot avatar key, discovery flags, the display name only when name discovery is on, and HMAC-SHA256 phone/email hashes only when that discovery is on. Raw phone/email values are not stored or logged. A compromised directory cannot read chats or decrypt message content.
+- **Nearby discovery:** opt-in and off by default; UDP replies on the local network expose handle, display name, fingerprint and mascot avatar key while the app is open. A device on the same network can probe and spoof replies; first-contact confirmation and safety-number verification mitigate impersonation. Same-network client isolation blocks discovery; nothing leaves the local network. No location permission is used.
+- **Limitations:** the directory is a search service, not a relay; enforcement of Friends only and blocks remains for the message relay. IP rate limiting is best-effort behind NAT/CGNAT.
+
+**Transport pinning (0.2.6):** `res/xml/network_security_config.xml` and `CertificatePinner.kt` pin `white-rabbit.com.au` and `comsend.com.au` (including subdomains) to SHA-256 SPKI hashes of the Let's Encrypt ISRG Root X2 (primary) and ISRG Root X1 (backup) roots, with cleartext traffic disabled and a pin-set expiry of 2027-12-31. Android enforces those pins on the HTTPS directory connection. Root pinning is CA-set pinning until a relay endpoint exists; the relay deployment must add a leaf or intermediate SPKI pin and keep a backup pin, per the `SECURITY.md` rotation plan. Pinning limits the damage of a mis-issued certificate from another CA but does not protect a compromised device or a compromised Let's Encrypt account.
 
 **Comsend mixed chats (opt-in):** Secret Squirrel ↔ Secret Squirrel remains end-to-end encrypted with no records. Mixed chats with Comsend are different and are opt-in only:
 
@@ -17,7 +25,7 @@
 - **What Secret Squirrel withholds:** Secret Squirrel does not send Comsend the user's own phone number, email address or other Secret Squirrel chats. Do not claim or promise anonymity: what a user sends can identify them by content, the `#handle` links their mixed chats to the same account, profile details shared in a mixed chat (display name, photo) can identify them, and the Comsend bridge will see network details such as IP addresses needed to deliver messages.
 - **UI controls:** before adding a Comsend contact or accepting a mixed chat the app shows a plain warning ("Chats with Comsend users are not end-to-end encrypted. Comsend keeps a record of everything you send."); an active mixed chat shows **"Not private · recorded by Comsend"** in the header and contact screens; the Comsend discovery switch is off by default and repeats the warning; adding the contact or toggling discovery on requires confirming the warning.
 - **Operator and records:** Comsend and Secret Squirrel are operated by White Rabbit Project (trading as Comsend), so mixed-chat records are held by the same operator. The Terms & conditions and published policy pages state this plainly. Legal/consumer-law review is recommended before launch; do not rely on Terms-only disclosure for mixed chats.
-- **Bridge not connected:** this build has no internet permission or Comsend bridge. Any future bridge must implement Comsend-side recording, withhold only the data listed above, and preserve these UI warnings.
+- **Bridge not connected:** this build has no Comsend bridge (internet access is used for the people-search directory and opt-in local nearby discovery only). Any future bridge must implement Comsend-side recording, withhold only the data listed above, and preserve these UI warnings.
 
 ## 1. Assets
 

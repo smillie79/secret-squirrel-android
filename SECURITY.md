@@ -12,7 +12,7 @@ Please include a clear description, affected version and reproduction steps. Do 
 
 This repository contains the Android client for Secret Squirrel. The relay service, production configuration, signing keys and Play credentials are separate and are not published here.
 
-Secret Squirrel is pre-release: no production service is live, and the relay, directory, Comsend bridge and end-to-end transport are not implemented yet. Local vault encryption and safety-number helpers are present for testing only. Do not test any White Rabbit service without permission.
+Secret Squirrel is pre-release: the Secret Squirrel directory is live at `https://comsend.com.au/secret-squirrel/api/` for people search; the message relay, Comsend bridge and end-to-end transport are not implemented yet. The app requests `INTERNET` for directory lookups and opt-in same-Wi-Fi nearby discovery, and has no location or contacts permission. Do not test any White Rabbit service without permission.
 
 ## Local data and cache
 
@@ -23,10 +23,17 @@ Secret Squirrel is pre-release: no production service is live, and the relay, di
 
 ## Certificate pinning and rotation plan
 
-- This preview requests no `INTERNET` permission and makes no network connections. The pinning policy below is in place for the future relay and directory client.
+- The app requests `INTERNET` permission for HTTPS directory lookups to `comsend.com.au` and for opt-in local-network nearby discovery. The message relay is not connected. Android enforces the pin set below on the directory connection.
 - `app/src/main/res/xml/network_security_config.xml` (referenced from `AndroidManifest.xml`) sets `cleartextTrafficPermitted="false"` and a SHA-256 SPKI `<pin-set>` with expiry **2027-12-31** for `white-rabbit.com.au` and `comsend.com.au` (including subdomains). `CertificatePinner.kt` mirrors the same pin set in code and is shown in Settings → "How Secret Squirrel protects you".
 - The two pins are the Let's Encrypt root SPKI hashes: **ISRG Root X2** (primary) `diGVwiVYbubAI3RW4hB9xU8e/CH2GnkuvVFZE8zmgzI=` and **ISRG Root X1** (backup) `C5+lpZ7tcVwmwQIMcRtPbsQtWLABXhQzejna0wHFr8M=`. This is CA-set root pinning until the relay endpoint exists.
 - **Rotation plan:** review the pin set before the 2027-12-31 expiry. When the relay is deployed, add the relay leaf or intermediate SPKI as an additional primary pin alongside at least one backup pin, and remove a root pin only after the new pins are verified against the live relay chain. Never ship a single-pin set. Update `network_security_config.xml`, `CertificatePinner.kt`, its unit tests and this document together; test the pinned chain for both domains before release.
+
+## People search and Nearby
+
+- Directory registration sends the handle, public key, ECDSA-SHA256 signature, opt-in discovery flags, display name only when name discovery is on, and phone/email only when the matching switch is on. Phone and email are stored only as HMAC-SHA256 lookup hashes with a server-side pepper; raw values are never stored or logged.
+- Search accepts exact `#handle` lookups (always) and exact/partial display-name, phone or email lookups only for profiles that opted in. Results never include phone or email values. The directory stores no search log and no client IP; rate limiting is an in-memory counter.
+- Handle ownership is bound to the identity public key (ECDSA P-256, SHA-256 fingerprint checked against the submitted public key); a different key cannot overwrite an existing handle. Safety-number verification remains the trust anchor.
+- Discoverable nearby is off by default. When on and the app is open, the app answers UDP probes on the local network with the handle, display name, key fingerprint and mascot avatar key. It uses no server and no location permission, and stops when the app is closed or the switch is off.
 
 ## Friends only and invites
 
@@ -45,6 +52,6 @@ Secret Squirrel is pre-release: no production service is live, and the relay, di
 
 ## Status
 
-- Current version: **0.2.6** (local-first preview, unreleased)
+- Current version: **0.2.7** (local-first preview, unreleased)
 - Package: `au.com.whiterabbit.secretsquirrels`
 - All Secret Squirrel policies: <https://comsend.com.au/secret-squirrel/>

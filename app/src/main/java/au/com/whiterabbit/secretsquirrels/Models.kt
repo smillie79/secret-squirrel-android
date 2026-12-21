@@ -91,6 +91,8 @@ data class SettingsState(
     var discoverName: Boolean = false,
     var discoverPhone: Boolean = false,
     var discoverEmail: Boolean = false,
+    /** Opt-in same-Wi-Fi nearby discovery; answers nearby searches while the app is open. */
+    var discoverNearby: Boolean = false,
     var readReceipts: Boolean = false,
     var previews: String = "sender",
     var defaultDisappearing: Int = 0,
@@ -108,6 +110,7 @@ data class SettingsState(
         .put("discoverName", discoverName)
         .put("discoverPhone", discoverPhone)
         .put("discoverEmail", discoverEmail)
+        .put("discoverNearby", discoverNearby)
         .put("readReceipts", readReceipts)
         .put("previews", previews)
         .put("defaultDisappearing", defaultDisappearing)
@@ -125,6 +128,7 @@ data class SettingsState(
             discoverName = o.optBoolean("discoverName"),
             discoverPhone = o.optBoolean("discoverPhone"),
             discoverEmail = o.optBoolean("discoverEmail"),
+            discoverNearby = o.optBoolean("discoverNearby"),
             readReceipts = o.optBoolean("readReceipts"),
             previews = o.optString("previews", "sender"),
             defaultDisappearing = o.optInt("defaultDisappearing"),

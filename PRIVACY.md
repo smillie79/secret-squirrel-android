@@ -5,7 +5,8 @@
 
 Secret Squirrel is a separate, local-first private messaging app from White Rabbit
 Project (trading as Comsend), Cairns, Queensland, Australia. This policy explains what
-the app stores, what it does not collect, and the one place where data leaves Secret
+the app stores, what it does not collect, what the Secret Squirrel directory and
+nearby discovery receive, and the one place where message content can leave Secret
 Squirrel's end-to-end protection: optional mixed chats with Comsend users.
 
 ## 1. Summary
@@ -14,8 +15,9 @@ Squirrel's end-to-end protection: optional mixed chats with Comsend users.
   upload or account registration is required to use Secret Squirrel.
 - **On-device storage.** Your identity, keys, messages, media, contacts and settings are
   encrypted on this phone. There is no cloud backup, server-side chat archive or restore.
-- **No ads, analytics or third-party tracking SDKs.** This build requests no internet
-  permission and the app has no relay connected.
+- **No ads, analytics or third-party tracking SDKs.** The app uses the internet only
+  for Secret Squirrel directory lookups (HTTPS) and, when you turn it on, same-Wi-Fi
+  nearby discovery. The message relay is not connected.
 - **Reports are the only exception.** When the relay is connected, filing an abuse report
   sends the reporter's local conversation with the reported account for review. In this
   preview, reports stay on the phone and are not transmitted.
@@ -43,16 +45,15 @@ Squirrel's end-to-end protection: optional mixed chats with Comsend users.
 - It does not use advertising networks, third-party analytics or tracking SDKs.
 - It does not sell, rent or trade personal information.
 - It does not record calls and the app provides no call recording feature.
-- It does not upload your messages or media to a server in this preview. Searches are not
-  logged.
+- It does not upload your messages or media to a server in this preview. Directory
+  search queries are not logged or stored.
 
 ## 4. Optional profile details and discovery switches
 
 You may optionally add a phone number or email to your profile. They stay encrypted on the
-phone. Discovery switches (display name, phone, email and Comsend discovery) are off by
-default and take effect only when the relay directory is connected; no discovery data is
-uploaded in this preview. When connected, phone and email discovery will use exact-match
-keyed lookup values rather than storing the raw value in the directory.
+phone. Discovery switches (display name, phone, email, nearby and Comsend discovery) are
+off by default. The Secret Squirrel directory is connected for people search; turning a
+discovery switch on shares only that field as described in section 4b.
 
 ## 4a. Friends only and invite links
 
@@ -63,6 +64,33 @@ kept encrypted on this phone with their expiry, expire after 7 days, and can be 
 and replaced at any time. Existing contacts are treated as friends on upgrade. In this
 local preview the policy is enforced on-device; when the relay is connected, the
 directory/relay must enforce the same rule before delivering a connection or message.
+
+## 4b. People search directory and Nearby discovery
+
+**Directory.** To let people find you, the app registers your `#handle`, public key
+fingerprint, optional mascot avatar key and your discovery switch settings with the
+Secret Squirrel directory at `https://comsend.com.au/secret-squirrel/api/v1/` over
+HTTPS. Registration is signed with your on-device identity key. If **Discoverable by
+name** is on, the directory stores your display name; if it is off, no display name is
+stored. If **Discoverable by phone** or **Discoverable by email** is on, the raw value is
+sent over HTTPS to the directory only to compute a keyed HMAC-SHA256 lookup hash; the
+raw phone number and email address are not stored or logged. Search queries are sent
+over HTTPS, are not logged or stored, and results never show a matched phone number or
+email address. The directory processes your IP address in memory for rate limiting only
+and does not store or log it. There is no bulk listing or contact upload. When you turn
+a discovery switch off, your next sync updates the directory and removes the
+corresponding hash.
+
+**Nearby.** **Discoverable nearby** is off by default. While it is on and the app is
+open, the app answers same-Wi-Fi discovery probes on the local network with your
+`#handle`, display name, public key fingerprint and mascot avatar key. Nearby search
+sends a local-network probe and lists replies. No server is involved and no location
+permission is requested; nothing leaves the local network. The responder stops when the
+app is closed or the switch is turned off.
+
+**Permissions.** The app requests `INTERNET` for the directory and local-network search,
+and Wi-Fi state/multicast permissions for nearby discovery. It does not request
+location, contacts or background location access.
 
 ## 5. Comsend mixed chats (not end-to-end encrypted)
 
