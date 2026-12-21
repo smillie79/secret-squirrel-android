@@ -4,7 +4,7 @@ Private, end-to-end encrypted messaging, calls, photos and attachments for Andro
 
 - **App name:** Secret Squirrel
 - **Package:** `au.com.whiterabbit.secretsquirrels`
-- **Status:** 0.2.4 (6) local-first preview. Onboarding, encrypted on-device storage, local chats, photo/file/voice-note messages, contacts, search, first-contact confirmation, reporting flow, save-a-copy and PIN lock are implemented. 0.2.1 made the PIN protect the data key, added lockout after wrong PINs, moved the vault to private files storage and wrote it atomically. 0.2.2 added global disappearing-message cleanup with media deletion, in-memory AAC voice notes, a restricted camera capture folder, duplicate-free handles with a suffix helper, Signal-style 60-digit safety numbers requiring full fingerprints, and the remaining smaller security fixes. 0.2.3 added optional photo avatars for your profile and local contacts and the first Comsend mixed-chat groundwork. 0.2.4 replaces the soft Comsend wording with plain warnings before opting in, a persistent "Not private · recorded by Comsend" chat header, accurate mixed-chat terms and threat model, abandoned onboarding-photo cleanup, and public policies at comsend.com.au. The relay, directory, end-to-end transport protocol, Comsend bridge and peer-to-peer calls are not connected yet.
+- **Status:** 0.2.5 (7) local-first preview. Onboarding, encrypted on-device storage, local chats, photo/file/voice-note messages, contacts, search, first-contact confirmation, reporting flow, save-a-copy and PIN lock are implemented. 0.2.1 made the PIN protect the data key, added lockout after wrong PINs, moved the vault to private files storage and wrote it atomically. 0.2.2 added global disappearing-message cleanup with media deletion, in-memory AAC voice notes, a restricted camera capture folder, duplicate-free handles with a suffix helper, Signal-style 60-digit safety numbers requiring full fingerprints, and the remaining smaller security fixes. 0.2.3 added optional photo avatars for your profile and local contacts and the first Comsend mixed-chat groundwork. 0.2.4 replaced the soft Comsend wording with plain warnings before opting in, a persistent "Not private · recorded by Comsend" chat header, accurate mixed-chat terms and threat model, abandoned onboarding-photo cleanup, and public policies at comsend.com.au. 0.2.5 adds **Friends only** (on by default): only contacts explicitly marked as friends or admitted through an invite can start a chat or call; invite links now carry a random token, expire after 7 days and can be revoked and replaced. The relay, directory, end-to-end transport protocol, Comsend bridge and peer-to-peer calls are not connected yet.
 - **Platform:** Android 10+ (minSdk 29), compile/target SDK 36
 - **Licence:** [MIT](LICENSE)
 - **Source:** https://github.com/smillie79/secret-squirrel-android
@@ -26,7 +26,7 @@ It has its own identity, keys, contact list and local vault, separate from Comse
 |---|---|---|
 | ![Calls screen](docs/screenshots/04-calls.png) | ![Settings and privacy](docs/screenshots/05-settings.png) | ![Comsend mixed-chat warning](docs/screenshots/06-comsend-warning.png) |
 
-## Security baseline in 0.2.4
+## Security baseline in 0.2.5
 
 - The local vault (identity, settings, contacts, chats, call history and reports) is encrypted with AES-256-GCM using a key held in Android Keystore, and stored only in the app's private files directory (removed by "Clear storage" or uninstalling, not by "Clear cache"). Attached media is encrypted with the same Keystore key.
 - Clearing Secret Squirrel's storage in Android settings, or uninstalling the app, deletes the local chat history, media and identity together. There is no server copy, cloud backup or recovery.
@@ -41,13 +41,15 @@ It has its own identity, keys, contact list and local vault, separate from Comse
 - No advertising, analytics or third-party tracking SDKs.
 - A release build embeds provenance naming the clean git commit that produced it.
 - Comsend mixed chats: opt-in only; plain warning before adding a Comsend contact or accepting a mixed chat; persistent red/amber **"Not private · recorded by Comsend"** header; the Comsend discovery switch is off by default and repeats the warning. The UI and terms promise only what is withheld (Secret Squirrel does not send Comsend your own phone number, email or other Secret Squirrel chats), not anonymity.
+- **Friends only (on by default):** only contacts explicitly marked as friends or admitted through an invite link can start a chat or call. Discovery switches only make a user findable; they do not override Friends only. Invite links carry a 128-bit random token, expire after 7 days, and can be revoked and replaced. Existing contacts are treated as friends on upgrade so no existing conversation is cut off. In this local preview the policy is enforced on-device in the UI; the future relay/directory must enforce the same rule server-side before any connection is accepted.
 
-## Implemented in 0.2.4
+## Implemented in 0.2.5
 
 - Onboarding: welcome, optional display name and mascot or uploaded photo avatar, generated two-word `#handle` with reroll, optional 6-digit PIN lock and a one-tap local-only notice.
 - Chats / Calls / Settings navigation using the delivered design assets and light/dark palette.
 - Local encrypted conversations with text, photos from the phone or system camera, files and recorded voice notes (up to 5 minutes); local disappearing-message timers, mute and delete.
 - Optional local contacts and search by name, `#handle`, phone or email, including local contact photos; paste-invite parsing; first-contact confirmation and safety-number screens.
+- Friends-only access control: default-on switch in Settings → Privacy & security; per-contact Friend toggle in Contact settings; "Friend", "Invited" and "Friends only · can't connect" labels; non-friends get a prompt to add as friend before starting a chat or call, and an existing chat becomes read-only with an Add friend action; expiring/revocable invite links with a random token (`Revoke & create new invite`).
 - Opt-in Comsend contact groundwork: add a Comsend contact by email/phone, a plain one-time warning before adding or accepting, a Comsend discovery switch (off by default) that repeats the warning, a **"Not private · recorded by Comsend"** label in the chat header and contact screens, and accurate Terms & conditions, privacy, security and threat-model text. The Comsend bridge and transport are not connected yet.
 - Report abuse flow that builds the local conversation snapshot, records the report on this phone for relay submission and blocks the contact locally (no relay is connected yet, so nothing is transmitted).
 - Save a copy: export chats as text, contacts as vCard and stored media as a ZIP through the Android system file picker; no restore or import.

@@ -54,6 +54,16 @@ default and take effect only when the relay directory is connected; no discovery
 uploaded in this preview. When connected, phone and email discovery will use exact-match
 keyed lookup values rather than storing the raw value in the directory.
 
+## 4a. Friends only and invite links
+
+**Friends only** is on by default. Only contacts you add as friends or people who accept
+your active invite link can start a chat or call with you; discovery switches only make
+you findable and do not let strangers connect. Invite links include a random token, are
+kept encrypted on this phone with their expiry, expire after 7 days, and can be revoked
+and replaced at any time. Existing contacts are treated as friends on upgrade. In this
+local preview the policy is enforced on-device; when the relay is connected, the
+directory/relay must enforce the same rule before delivering a connection or message.
+
 ## 5. Comsend mixed chats (not end-to-end encrypted)
 
 Secret Squirrel users may opt in to mixed chats with Comsend users once the Comsend

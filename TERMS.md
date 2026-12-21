@@ -29,6 +29,10 @@ By installing or using Secret Squirrel you agree to these terms.
 - Your `#handle` is a routing address, not proof of identity. Your display name and
   optional avatar are labels and do not prove who someone is. What you write or send can
   identify you.
+- **Friends only is on by default.** Only contacts you add as friends or people who
+  accept your active invite link can start a chat or call with you. Discovery switches
+  only make you findable and do not override Friends only. Invite links expire after
+  7 days and can be revoked and replaced.
 
 ## 4. End-to-end encryption and Comsend mixed chats
 

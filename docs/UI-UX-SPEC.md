@@ -20,7 +20,10 @@ and media code is written.
 > Comsend discovery requires a plain "not end-to-end encrypted / Comsend keeps a record"
 > confirmation; active mixed chats show **"Not private · recorded by Comsend"** in the
 > header and contact rows. No anonymity promise is made; full notices live at
-> comsend.com.au/secret-squirrel/.
+> comsend.com.au/secret-squirrel/. Friends only is on by default in Settings → Privacy
+> & security; contact rows show Friend / Invited / "Friends only · can't connect";
+> Contact settings has a Friend switch and the Invite screen shows an expiring,
+> revocable invite link with Copy/Share/Revoke controls.
 
 ---
 

@@ -26,6 +26,16 @@ object ComsendDisclosure {
     const val MIXED_CHAT_URL = "https://comsend.com.au/secret-squirrel/comsend-mixed-chats/"
 }
 
+object ConnectionPolicy {
+    /**
+     * Whether a contact is allowed to start a chat or call. Blocked always wins.
+     * In friends-only mode the contact must be an explicit friend or have arrived
+     * through an invite link. Existing contacts default to friends so upgrades keep working.
+     */
+    fun canConnect(friendsOnly: Boolean, isFriend: Boolean, invited: Boolean, blocked: Boolean): Boolean =
+        !blocked && (!friendsOnly || isFriend || invited)
+}
+
 object MsgKind {
     const val TEXT = "TEXT"
     const val PHOTO = "PHOTO"
@@ -76,6 +86,8 @@ data class SettingsState(
     var pinSalt: String = "",
     var pinHash: String = "",
     var screenCaptureProtection: Boolean = true,
+    /** When on (default), only friends or invited contacts can start a chat or call. */
+    var friendsOnly: Boolean = true,
     var discoverName: Boolean = false,
     var discoverPhone: Boolean = false,
     var discoverEmail: Boolean = false,
@@ -92,6 +104,7 @@ data class SettingsState(
         .put("pinSalt", pinSalt)
         .put("pinHash", pinHash)
         .put("screenCaptureProtection", screenCaptureProtection)
+        .put("friendsOnly", friendsOnly)
         .put("discoverName", discoverName)
         .put("discoverPhone", discoverPhone)
         .put("discoverEmail", discoverEmail)
@@ -108,6 +121,7 @@ data class SettingsState(
             pinSalt = o.optString("pinSalt"),
             pinHash = o.optString("pinHash"),
             screenCaptureProtection = o.optBoolean("screenCaptureProtection", true),
+            friendsOnly = o.optBoolean("friendsOnly", true),
             discoverName = o.optBoolean("discoverName"),
             discoverPhone = o.optBoolean("discoverPhone"),
             discoverEmail = o.optBoolean("discoverEmail"),
@@ -138,7 +152,11 @@ data class Contact(
     /** "ss" (Secret Squirrel) or "comsend" (opt-in mixed chat contact). */
     var platform: String = "ss",
     /** True once the user has accepted the plain Comsend recorded-chat warning. */
-    var comsendWarningAcknowledged: Boolean = false
+    var comsendWarningAcknowledged: Boolean = false,
+    /** Explicit friend. Existing contacts default to true so upgrades stay connected. */
+    var isFriend: Boolean = true,
+    /** True when this contact was admitted through an invite link. */
+    var invited: Boolean = false
 ) {
     fun label(): String = displayName.ifBlank { handle.ifBlank { "Secret Squirrel" } }
 
@@ -160,6 +178,8 @@ data class Contact(
         .put("avatarMediaId", avatarMediaId)
         .put("platform", platform)
         .put("comsendWarningAcknowledged", comsendWarningAcknowledged)
+        .put("isFriend", isFriend)
+        .put("invited", invited)
 
     companion object {
         fun fromJson(o: JSONObject): Contact = Contact(
@@ -177,7 +197,9 @@ data class Contact(
             email = o.optString("email"),
             avatarMediaId = o.optString("avatarMediaId"),
             platform = o.optString("platform", "ss").ifBlank { "ss" },
-            comsendWarningAcknowledged = o.optBoolean("comsendWarningAcknowledged")
+            comsendWarningAcknowledged = o.optBoolean("comsendWarningAcknowledged"),
+            isFriend = o.optBoolean("isFriend", true),
+            invited = o.optBoolean("invited")
         )
     }
 }
@@ -335,7 +357,8 @@ data class VaultData(
     var contacts: MutableList<Contact> = mutableListOf(),
     var chats: MutableList<Chat> = mutableListOf(),
     var calls: MutableList<CallEntry> = mutableListOf(),
-    var reports: MutableList<ReportEntry> = mutableListOf()
+    var reports: MutableList<ReportEntry> = mutableListOf(),
+    var invites: MutableList<InviteGrant> = mutableListOf()
 ) {
     fun contactById(id: String): Contact? = contacts.firstOrNull { it.id == id }
     fun chatById(id: String): Chat? = chats.firstOrNull { it.id == id }
@@ -349,6 +372,7 @@ data class VaultData(
         .put("chats", JSONArray().apply { chats.forEach { put(it.toJson()) } })
         .put("calls", JSONArray().apply { calls.forEach { put(it.toJson()) } })
         .put("reports", JSONArray().apply { reports.forEach { put(it.toJson()) } })
+        .put("invites", JSONArray().apply { invites.forEach { put(it.toJson()) } })
 
     companion object {
         fun fromJson(o: JSONObject): VaultData {
@@ -368,19 +392,56 @@ data class VaultData(
             o.optJSONArray("reports")?.let { arr ->
                 for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { reports.add(ReportEntry.fromJson(it)) }
             }
+            val invites = mutableListOf<InviteGrant>()
+            o.optJSONArray("invites")?.let { arr ->
+                for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { invites.add(InviteGrant.fromJson(it)) }
+            }
             return VaultData(
                 identity = o.optJSONObject("identity")?.let { Identity.fromJson(it) } ?: Identity(),
                 settings = o.optJSONObject("settings")?.let { SettingsState.fromJson(it) } ?: SettingsState(),
                 contacts = contacts,
                 chats = chats,
                 calls = calls,
-                reports = reports
+                reports = reports,
+                invites = invites
             )
         }
     }
 }
 
-data class Invite(val handle: String, val fingerprint: String)
+data class InviteGrant(
+    var token: String = "",
+    var createdAt: Long = 0L,
+    var expiresAt: Long = 0L,
+    var revoked: Boolean = false
+) {
+    fun isActive(now: Long = System.currentTimeMillis()): Boolean =
+        token.isNotBlank() && !revoked && expiresAt > now
+
+    fun toJson(): JSONObject = JSONObject()
+        .put("token", token)
+        .put("createdAt", createdAt)
+        .put("expiresAt", expiresAt)
+        .put("revoked", revoked)
+
+    companion object {
+        fun fromJson(o: JSONObject): InviteGrant = InviteGrant(
+            token = o.optString("token"),
+            createdAt = o.optLong("createdAt"),
+            expiresAt = o.optLong("expiresAt"),
+            revoked = o.optBoolean("revoked")
+        )
+    }
+}
+
+data class Invite(
+    val handle: String,
+    val fingerprint: String,
+    val token: String = "",
+    val expiresAt: Long = 0L
+) {
+    fun isExpired(now: Long = System.currentTimeMillis()): Boolean = expiresAt > 0L && now > expiresAt
+}
 
 object Handles {
     /** Must stay free of duplicates (checked by ModelsTest). */
@@ -539,9 +600,19 @@ object Handles {
 }
 
 object Invites {
-    fun encode(handle: String, fingerprint: String): String {
+    private val TOKEN = Regex("^[0-9a-f]{32}$")
+
+    fun newToken(): String {
+        val bytes = ByteArray(16)
+        SecureRandom().nextBytes(bytes)
+        return bytes.joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
+    }
+
+    fun encode(handle: String, fingerprint: String, token: String = "", expiresAt: Long = 0L): String {
         val h = URLEncoder.encode(handle, "UTF-8")
-        return "ss://invite?handle=$h&fp=${fingerprint.lowercase(Locale.US)}"
+        val base = "ss://invite?handle=$h&fp=${fingerprint.lowercase(Locale.US)}"
+        val t = token.lowercase(Locale.US)
+        return if (TOKEN.matches(t) && expiresAt > 0L) "$base&inv=$t&exp=$expiresAt" else base
     }
 
     fun parse(raw: String): Invite? {
@@ -552,6 +623,9 @@ object Invites {
         val query = text.substringAfter("?", "")
         var handle: String? = null
         var fp = ""
+        var token = ""
+        var expiresAt = 0L
+        var hasExpiry = false
         for (part in query.split("&")) {
             val idx = part.indexOf('=')
             if (idx <= 0) continue
@@ -564,12 +638,21 @@ object Invites {
             when (key) {
                 "handle" -> handle = Handles.canonical(value)
                 "fp" -> fp = value.lowercase(Locale.US)
+                "inv" -> token = value.lowercase(Locale.US)
+                "exp" -> {
+                    expiresAt = value.toLongOrNull() ?: return null
+                    hasExpiry = true
+                }
             }
         }
         if (handle == null) return null
         // Only a full SHA-256 key fingerprint is accepted; shorter prefixes are too easy to collide.
         if (fp.isNotEmpty() && !SafetyNumbers.isFullFingerprint(fp)) return null
-        return Invite(handle, fp)
+        if (token.isNotEmpty() || hasExpiry) {
+            // Offers with an invite token must carry both a valid token and an expiry.
+            if (!TOKEN.matches(token) || expiresAt <= 0L) return null
+        }
+        return Invite(handle, fp, token, expiresAt)
     }
 }
 
