@@ -55,16 +55,19 @@ object IdentityDeletion {
         return DeletionDirectoryTarget.CannotConfirm
     }
 
-    fun message(status: DirectoryRemovalStatus): String = when (status) {
+    fun directoryMessage(status: DirectoryRemovalStatus): String = when (status) {
         DirectoryRemovalStatus.REMOVED ->
-            "Local identity deleted. Directory removal confirmed — the directory entry was removed."
+            "Directory removal confirmed — the directory entry was removed."
         DirectoryRemovalStatus.ALREADY_ABSENT ->
-            "Local identity deleted. Directory removal confirmed — the directory entry was already absent."
+            "Directory removal confirmed — the directory entry was already absent."
         DirectoryRemovalStatus.UNCONFIRMED ->
-            "Local identity deleted. Directory removal is unconfirmed — if the directory was not reached, the profile expires automatically within 90 days."
+            "Directory removal is unconfirmed — if the directory was not reached, the profile expires automatically within 90 days."
         DirectoryRemovalStatus.UNAVAILABLE ->
-            "Local identity deleted. The directory service was unavailable, so directory removal was not confirmed; any remaining profile expires automatically within 90 days."
+            "The directory service was unavailable, so directory removal was not confirmed; any remaining profile expires automatically within 90 days."
         DirectoryRemovalStatus.NOT_APPLICABLE ->
-            "Local identity deleted. No directory profile was registered."
+            "No directory profile was registered."
     }
+
+    fun message(status: DirectoryRemovalStatus): String =
+        "Local identity deleted. " + directoryMessage(status)
 }
