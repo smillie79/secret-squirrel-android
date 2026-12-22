@@ -16,7 +16,8 @@ claim is made.
 | Android arm64 runtime | Pending | Build verified; run on a physical ARM64 phone (`scripts/run_android_probe.sh arm64-v8a <serial>`) |
 | Temporary relay and offline recovery | Prototype PASS on host | Two independent Rust peer processes through the temporary HTTP relay: encrypted exchange, offline queue, relay restart recovery, replay rejection, dedup, TTL expiry, plaintext-canary scan = 0 |
 | Two actual devices through the relay | Pending | Emulator + physical phone; physical-device matrix |
-| Official RFC 9420 test-vector adapter | Pending | To be added before any dependency commit |
+| Official RFC 9420 test vectors | PASS | OpenMLS v0.9.2 KAT suite: 13 + 2 tests pass against the pinned IETF `mls-implementations` vectors (commit `66e31c5`), all 16 vector SHA-256 values verified — `evidence/rfc9420-vectors.json` |
+| Cross-implementation live interop | Pending | Not yet run through the IETF `mls-interop` harness against a second implementation |
 | Licensing review | Pending | OpenMLS MIT; UniFFI 0.33.0 is MPL-2.0; transitive dependency/NOTICE review |
 | Production verification | Pending | Independent review and 0.3.0/0.3.1 reliability gates |
 
@@ -47,6 +48,7 @@ spike/openmls/
 - Android SDK platform 36, build-tools 36, NDK r28 or newer (`ndk;28.2.13676358` tested)
 - `cargo-ndk`, `clippy`, `rustfmt`
 - Python 3.10+ (stdlib only) for the relay and harness scripts
+- Git and network access for the pinned OpenMLS source and IETF vector download
 - JDK 17+ and an API 29+ emulator or device for the Android harness
 
 ## Commands
@@ -56,6 +58,15 @@ Host-side checks (Rust tests, clippy, host probe, relay tests, two-process relay
 ```bash
 export PATH="$HOME/.cargo/bin:$PATH"
 spike/openmls/scripts/run_host_checks.sh
+```
+
+Run the official RFC 9420 test vectors through OpenMLS v0.9.2's KAT suite (verifies
+the pinned IETF vector hashes and records evidence; first build takes a few minutes):
+
+```bash
+export PATH="$HOME/.cargo/bin:$PATH"
+python3 spike/openmls/scripts/run_rfc9420_vectors.py \
+  --evidence spike/openmls/evidence/rfc9420-vectors.json
 ```
 
 Build Android artifacts and regenerate Kotlin bindings:

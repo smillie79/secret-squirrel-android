@@ -17,7 +17,7 @@ Android integration, ABI compatibility or protocol interoperability.
 | Library selection | Complete | OpenMLS 0.9.2 (MIT) selected for the 0.3.0 evaluation spike |
 | Licensing review | Pending | OpenMLS MIT and transitive dependency review; UniFFI 0.33.0 is MPL-2.0; NOTICE obligations; no dependency committed yet |
 | Android integration | Pending | `spike/openmls`: arm64-v8a and x86_64 UniFFI builds; x86_64 emulator probe and Kotlin bridge test pass; ARM64 device run pending |
-| Protocol interoperability | Pending | Host round-trip, tamper, replay and identity-binding tests pass; official RFC 9420 vector adapter pending |
+| Protocol interoperability | Pending | Official RFC 9420 vector KATs pass (15/15, pinned IETF vectors); host round-trip, tamper, replay and identity-binding tests pass; live cross-implementation interop pending |
 | Production verification | Pending | Temporary relay two-process offline/recovery pass on host; two-device exchange, physical matrix and independent review pending |
 
 ## Context
