@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Validate Android JVM/instrumentation XML reports for release evidence.
 
-Rejects missing reports, zero tests, failures/errors, suites where no test actually
-passed, unexpected skipped tests, and missing mandatory named test cases. Only the
-explicitly documented optional manual bridge roles may be skipped.
+Rejects missing reports, zero tests, individual failure/error elements regardless of
+summary totals, summary totals that disagree with actual test cases, suites where no
+test actually passed, unexpected skipped tests, and missing mandatory named test cases.
+Only the explicitly documented optional manual bridge roles may be skipped.
 """
 from __future__ import annotations
 
@@ -31,6 +32,7 @@ MANDATORY_CASES = {
         f"{PKG}.LocalWipeTest#successRequiresEveryDeletionCheck",
         f"{PKG}.LocalWipeTest#failedDeletionMessageListsRemainingItemsAndRetryState",
         f"{PKG}.LocalWipeTest#recoveredCleanupMessageReportsCompletionOrIncompleteRetry",
+        f"{PKG}.LocalWipeTest#blockedCleanupMessageExplainsMarkerAndOnboardingState",
         f"{PKG}.NearbyCryptoTest#ephemeralEcdhDerivesSameKeyAndAesGcmAuthenticates",
         f"{PKG}.NearbyCryptoTest#hkdfMatchesRfc5869TestCase1",
         f"{PKG}.NearbyDiscoveryTest#approvedRevealIsEncryptedSignedAndBoundToRequester",
@@ -46,6 +48,8 @@ MANDATORY_CASES = {
         f"{PKG}.LocalWipeInstrumentedTest#wipeRemovesFilesAndKeysAndReportsVerifiedSuccess",
         f"{PKG}.LocalWipeInstrumentedTest#pendingCleanupSurvivesAndRecoveryCompletesWipe",
         f"{PKG}.LocalWipeInstrumentedTest#activityStartupRecoversPendingCleanupBeforeOpeningVault",
+        f"{PKG}.LocalWipeInstrumentedTest#failedCleanupBlocksOnboardingAndRestartPreservesNewIdentity",
+        f"{PKG}.LocalWipeInstrumentedTest#markerPersistenceFailureBlocksAndRetryCompletes",
     },
 }
 
@@ -83,7 +87,7 @@ def validate_report_paths(paths: list[str], kind: str) -> str:
         raise ValidationError(f"{KIND_LABELS[kind]} reports are missing (no XML files).")
 
     tests = failures = errors = skipped = 0
-    case_records: list[tuple[str, bool, bool]] = []
+    case_records: list[tuple[str, str]] = []
     report_count = 0
     for raw_path in sorted(set(paths)):
         path = Path(raw_path)
@@ -109,12 +113,45 @@ def validate_report_paths(paths: list[str], kind: str) -> str:
             classname = tc.attrib.get("classname", "")
             name = _base_name(tc.attrib.get("name", ""))
             key = f"{classname}#{name}"
-            failed = tc.find("failure") is not None or tc.find("error") is not None
-            was_skipped = tc.find("skipped") is not None
-            case_records.append((key, failed, was_skipped))
+            if tc.find("failure") is not None:
+                status = "failure"
+            elif tc.find("error") is not None:
+                status = "error"
+            elif tc.find("skipped") is not None:
+                status = "skip"
+            else:
+                status = "pass"
+            case_records.append((key, status))
 
     if tests <= 0:
         raise ValidationError(f"{KIND_LABELS[kind]} reports contain zero tests.")
+
+    failed_keys = sorted(key for key, status in case_records if status in {"failure", "error"})
+    if failed_keys:
+        raise ValidationError(
+            f"{KIND_LABELS[kind]} reports contain individual failure/error test case(s) "
+            "regardless of summary totals: " + ", ".join(failed_keys)
+        )
+
+    actual_tests = len(case_records)
+    actual_failures = sum(1 for _, status in case_records if status == "failure")
+    actual_errors = sum(1 for _, status in case_records if status == "error")
+    actual_skipped = sum(1 for _, status in case_records if status == "skip")
+    mismatches: list[str] = []
+    if tests != actual_tests:
+        mismatches.append(f"tests={tests} vs actual={actual_tests}")
+    if failures != actual_failures:
+        mismatches.append(f"failures={failures} vs actual={actual_failures}")
+    if errors != actual_errors:
+        mismatches.append(f"errors={errors} vs actual={actual_errors}")
+    if skipped != actual_skipped:
+        mismatches.append(f"skipped={skipped} vs actual={actual_skipped}")
+    if mismatches:
+        raise ValidationError(
+            f"{KIND_LABELS[kind]} summary totals do not match actual test cases: "
+            + "; ".join(mismatches)
+        )
+
     if failures or errors:
         raise ValidationError(
             f"{KIND_LABELS[kind]} reports contain failures={failures}, errors={errors}."
@@ -126,7 +163,7 @@ def validate_report_paths(paths: list[str], kind: str) -> str:
             f"(tests={tests}, skipped={skipped})."
         )
 
-    skipped_keys = [key for key, _failed, was_skipped in case_records if was_skipped]
+    skipped_keys = [key for key, status in case_records if status == "skip"]
     unexpected_skips = sorted(set(skipped_keys) - OPTIONAL_SKIPS[kind])
     if unexpected_skips:
         raise ValidationError(
@@ -139,11 +176,7 @@ def validate_report_paths(paths: list[str], kind: str) -> str:
             "test case(s) are present with an approved optional-skip entry."
         )
 
-    passed_keys = {
-        key
-        for key, failed, was_skipped in case_records
-        if not failed and not was_skipped
-    }
+    passed_keys = {key for key, status in case_records if status == "pass"}
     missing_mandatory = sorted(MANDATORY_CASES[kind] - passed_keys)
     if missing_mandatory:
         raise ValidationError(
@@ -166,18 +199,29 @@ def validate_kind(kind: str, root: str = ".") -> str:
     return validate_report_paths(paths, kind)
 
 
-def _write_suite(path: Path, testcases: list[tuple[str, str, str]]) -> None:
-    """testcases: (classname, name, status) where status is pass/fail/skip."""
+def _write_suite(
+    path: Path,
+    testcases: list[tuple[str, str, str]],
+    summary: tuple[int, int, int, int] | None = None,
+) -> None:
+    """testcases: (classname, name, status) where status is pass/fail/error/skip.
+
+    summary overrides (tests, failures, errors, skipped) so self-tests can create the
+    inconsistent summary totals that must be rejected.
+    """
     tests = len(testcases)
     failures = sum(1 for _, _, status in testcases if status == "fail")
+    errors = sum(1 for _, _, status in testcases if status == "error")
     skipped = sum(1 for _, _, status in testcases if status == "skip")
+    if summary is not None:
+        tests, failures, errors, skipped = summary
     suite = ET.Element(
         "testsuite",
         {
             "name": path.stem,
             "tests": str(tests),
             "failures": str(failures),
-            "errors": "0",
+            "errors": str(errors),
             "skipped": str(skipped),
         },
     )
@@ -185,6 +229,8 @@ def _write_suite(path: Path, testcases: list[tuple[str, str, str]]) -> None:
         tc = ET.SubElement(suite, "testcase", {"classname": classname, "name": name})
         if status == "fail":
             ET.SubElement(tc, "failure", {"message": "synthetic failure"})
+        elif status == "error":
+            ET.SubElement(tc, "error", {"message": "synthetic error"})
         elif status == "skip":
             ET.SubElement(tc, "skipped")
     ET.ElementTree(suite).write(path, encoding="utf-8", xml_declaration=True)
@@ -246,6 +292,61 @@ def run_self_test() -> str:
         )
         expect_fail("instrumentation", [str(unexpected_skip)], "unexpected skipped instrumentation test")
 
+        # F10: a failed testcase must be rejected even when XML summary claims 0 failures.
+        unit_hidden_failure = root / "unit-hidden-failure.xml"
+        _write_suite(
+            unit_hidden_failure,
+            unit_pass_cases + [(f"{PKG}.OtherTest", "failedButSummarySaysPass", "fail")],
+            summary=(len(unit_pass_cases) + 1, 0, 0, 0),
+        )
+        expect_fail("unit", [str(unit_hidden_failure)], "hidden failing JVM testcase in 20/20 summary")
+
+        inst_hidden_failure = root / "inst-hidden-failure.xml"
+        inst_optional_failed = [
+            (*_split_case(f"{PKG}.NearbyTwoDeviceBridgeTest#responderRole"), "fail"),
+            (*_split_case(f"{PKG}.NearbyTwoDeviceBridgeTest#requesterRole"), "pass"),
+        ]
+        _write_suite(
+            inst_hidden_failure,
+            inst_pass_cases + inst_optional_failed,
+            summary=(len(inst_pass_cases) + 2, 0, 0, 0),
+        )
+        expect_fail(
+            "instrumentation",
+            [str(inst_hidden_failure)],
+            "hidden failing optional instrumentation testcase in 8/8 summary",
+        )
+
+        # F10: an error element must be rejected even when its summary total is zero.
+        unit_hidden_error = root / "unit-hidden-error.xml"
+        _write_suite(
+            unit_hidden_error,
+            unit_pass_cases + [(f"{PKG}.OtherTest", "erroredButSummarySaysPass", "error")],
+            summary=(len(unit_pass_cases) + 1, 0, 0, 0),
+        )
+        expect_fail("unit", [str(unit_hidden_error)], "hidden errored JVM testcase with zero summary errors")
+
+        # F10: summary totals must reconcile with actual testcase elements.
+        unit_summary_mismatch = root / "unit-summary-mismatch.xml"
+        _write_suite(
+            unit_summary_mismatch,
+            unit_pass_cases,
+            summary=(len(unit_pass_cases), 1, 0, 0),
+        )
+        expect_fail(
+            "unit",
+            [str(unit_summary_mismatch)],
+            "summary failure total with no failure element",
+        )
+
+        unit_count_mismatch = root / "unit-count-mismatch.xml"
+        _write_suite(
+            unit_count_mismatch,
+            unit_pass_cases,
+            summary=(len(unit_pass_cases) + 1, 0, 0, 0),
+        )
+        expect_fail("unit", [str(unit_count_mismatch)], "summary test total with wrong testcase count")
+
         # Valid reports: all mandatory pass; only documented bridge roles may skip.
         unit_valid = root / "unit-valid.xml"
         _write_suite(unit_valid, unit_pass_cases)
@@ -255,7 +356,7 @@ def run_self_test() -> str:
         _write_suite(inst_valid, inst_pass_cases + inst_optional)
         validate_report_paths([str(inst_valid)], "instrumentation")
 
-    return "report validator self-test passed (6 rejection cases + 2 valid cases)"
+    return "report validator self-test passed (11 rejection cases + 2 valid cases)"
 
 
 def main() -> int:

@@ -1,5 +1,8 @@
 package au.com.whiterabbit.secretsquirrels
 
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -20,6 +23,8 @@ class LocalWipeInstrumentedTest {
 
     @Before
     fun setUp() {
+        VaultStore.failNextWipeForTest = false
+        VaultStore.failNextMarkerWriteForTest = false
         context = InstrumentationRegistry.getInstrumentation().targetContext
         store = VaultStore(context)
         store.wipe()
@@ -28,8 +33,61 @@ class LocalWipeInstrumentedTest {
 
     @After
     fun tearDown() {
+        VaultStore.failNextWipeForTest = false
+        VaultStore.failNextMarkerWriteForTest = false
         store.wipe()
         IdentityKeyStore.deleteKey()
+    }
+
+    private fun visibleTexts(activity: MainActivity): List<String> {
+        val texts = mutableListOf<String>()
+        fun walk(view: View?) {
+            if (view == null) return
+            if (view is TextView) {
+                val value = view.text?.toString().orEmpty()
+                if (value.isNotBlank()) texts.add(value)
+            }
+            if (view is ViewGroup) {
+                for (index in 0 until view.childCount) walk(view.getChildAt(index))
+            }
+        }
+        walk(activity.window.decorView)
+        return texts
+    }
+
+    private fun waitForScreen(
+        scenario: ActivityScenario<MainActivity>,
+        predicate: (List<String>) -> Boolean,
+    ): List<String> {
+        val deadline = System.currentTimeMillis() + 10_000L
+        var snapshot: List<String> = emptyList()
+        while (System.currentTimeMillis() < deadline) {
+            scenario.onActivity { snapshot = visibleTexts(it) }
+            if (predicate(snapshot)) return snapshot
+            Thread.sleep(100)
+        }
+        throw AssertionError("Timed out waiting for screen. Visible text: $snapshot")
+    }
+
+    private fun clickText(scenario: ActivityScenario<MainActivity>, label: String) {
+        scenario.onActivity { activity ->
+            fun find(view: View?): View? {
+                if (view == null) return null
+                if (view is TextView && view.text?.toString() == label && view.hasOnClickListeners()) {
+                    return view
+                }
+                if (view is ViewGroup) {
+                    for (index in 0 until view.childCount) {
+                        val match = find(view.getChildAt(index))
+                        if (match != null) return match
+                    }
+                }
+                return null
+            }
+            val button = find(activity.window.decorView)
+            assertTrue("button '$label' not found", button != null)
+            button!!.performClick()
+        }
     }
 
     private fun prepareSensitiveState() {
@@ -115,6 +173,97 @@ class LocalWipeInstrumentedTest {
             assertFalse(IdentityKeyStore.hasKey())
             assertFalse(File(context.filesDir, "ss_vault.bin").exists())
             assertFalse(File(context.filesDir, "ss_media").exists())
+            assertFalse(keystore().containsAlias("ss_vault_key"))
+        }
+    }
+
+    @Test
+    fun failedCleanupBlocksOnboardingAndRestartPreservesNewIdentity() {
+        prepareSensitiveState()
+        assertTrue(store.markCleanupPending(DirectoryRemovalStatus.UNCONFIRMED.name))
+        VaultStore.failNextWipeForTest = true
+
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val blocked = waitForScreen(scenario) { texts ->
+                texts.any { it == "Deletion incomplete" } &&
+                    texts.any { it == "Retry cleanup" } &&
+                    texts.any { it.contains("New identity creation is blocked") }
+            }
+            assertFalse(
+                "onboarding must stay blocked while cleanup is pending",
+                blocked.any { it == "Get started" || it == "I have an invite" },
+            )
+            assertTrue("failed wipe should have left the old vault intact", File(context.filesDir, "ss_vault.bin").exists())
+            assertTrue(store.hasPendingCleanup())
+        }
+
+        // Restart while the marker is pending: recovery completes before onboarding opens.
+        ActivityScenario.launch(MainActivity::class.java).use { recovered ->
+            waitForScreen(recovered) { texts ->
+                texts.any { it == "Get started" } && !store.hasPendingCleanup()
+            }
+            assertFalse(store.hasPendingCleanup())
+            assertFalse(File(context.filesDir, "ss_vault.bin").exists())
+            assertFalse(File(context.filesDir, "ss_media").exists())
+            assertFalse(IdentityKeyStore.hasKey())
+            assertFalse(keystore().containsAlias("ss_vault_key"))
+        }
+
+        // Simulate creating a new identity after cleanup, then restart the activity.
+        val newFingerprint = IdentityKeyStore.createFresh()
+        val newStore = VaultStore(context)
+        newStore.save(
+            VaultData(
+                identity = Identity(
+                    handle = "#newidentity",
+                    displayName = "New identity",
+                    fingerprint = newFingerprint,
+                )
+            )
+        )
+        ActivityScenario.launch(MainActivity::class.java).use { restarted ->
+            waitForScreen(restarted) { texts -> texts.none { it.contains("Deletion") } }
+            restarted.onActivity { assertFalse(it.isFinishing) }
+            assertFalse(newStore.hasPendingCleanup())
+        }
+        val opened = VaultStore(context).open()
+        assertTrue("new identity vault must survive restart", opened is VaultStore.OpenResult.Ready)
+        assertEquals(
+            "#newidentity",
+            (opened as VaultStore.OpenResult.Ready).data.identity.handle,
+        )
+        assertTrue(IdentityKeyStore.hasKey())
+    }
+
+    @Test
+    fun markerPersistenceFailureBlocksAndRetryCompletes() {
+        prepareSensitiveState()
+
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            waitForScreen(scenario) { texts -> texts.any { it == "Get started" } }
+            VaultStore.failNextMarkerWriteForTest = true
+            scenario.onActivity { activity -> activity.beginIdentityDeletion { } }
+
+            val blocked = waitForScreen(scenario) { texts ->
+                texts.any { it == "Deletion could not start" } &&
+                    texts.any { it == "Retry cleanup" } &&
+                    texts.any { it.contains("cleanup marker could not be saved") } &&
+                    texts.any { it.contains("New identity creation is blocked") }
+            }
+            assertFalse(
+                "onboarding must stay blocked when the cleanup marker cannot be persisted",
+                blocked.any { it == "Get started" || it == "I have an invite" },
+            )
+            assertTrue("local data must be untouched when marker persistence fails", File(context.filesDir, "ss_vault.bin").exists())
+            assertFalse(store.hasPendingCleanup())
+
+            clickText(scenario, "Retry cleanup")
+            waitForScreen(scenario) { texts ->
+                texts.any { it == "Get started" } && !store.hasPendingCleanup()
+            }
+            assertFalse(File(context.filesDir, "ss_vault.bin").exists())
+            assertFalse(File(context.filesDir, "ss_media").exists())
+            assertFalse(IdentityKeyStore.hasKey())
             assertFalse(keystore().containsAlias("ss_vault_key"))
         }
     }

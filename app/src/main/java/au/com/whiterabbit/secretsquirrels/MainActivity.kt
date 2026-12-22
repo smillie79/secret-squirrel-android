@@ -113,6 +113,8 @@ class MainActivity : AppCompatActivity() {
     private var directorySyncRetryScheduled = false
     private var directoryHandleRetryCount = 0
     private var identityDeletionInProgress = false
+    /** Non-null while failed/interrupted deletion blocks all onboarding until retried. */
+    private var cleanupBlocked: CleanupBlockState? = null
     @Volatile
     private var nearbyRevealInFlight = false
     private var nearbyFlowGeneration = 0
@@ -370,7 +372,7 @@ class MainActivity : AppCompatActivity() {
         super.onStart()
         uiHandler.removeCallbacks(expiryTicker)
         uiHandler.post(expiryTicker)
-        if (data.settings.onboardingDone && data.settings.appLockEnabled && !sessionUnlocked &&
+        if (cleanupBlocked == null && data.settings.onboardingDone && data.settings.appLockEnabled && !sessionUnlocked &&
             current != Dest.Unlock && current !is Dest.SetPin && current != Dest.LockSetup
         ) {
             backStack.clear()
@@ -378,7 +380,7 @@ class MainActivity : AppCompatActivity() {
             render()
         }
         updateNearbyDiscovery()
-        if (data.settings.onboardingDone && hasIdentity && sessionUnlocked && data.settings.directorySyncPending) {
+        if (cleanupBlocked == null && data.settings.onboardingDone && hasIdentity && sessionUnlocked && data.settings.directorySyncPending) {
             syncDirectoryProfile()
         }
     }
@@ -432,7 +434,10 @@ class MainActivity : AppCompatActivity() {
             view.setPadding(0, bars.top, 0, maxOf(bars.bottom, ime.bottom))
             insets
         }
-        val view: View = when (val dest = current) {
+        val blocked = cleanupBlocked
+        val view: View = if (blocked != null) {
+            renderCleanupBlocked(blocked)
+        } else when (val dest = current) {
             Dest.Welcome -> renderWelcome()
             Dest.CreateIdentity -> renderCreateIdentity()
             Dest.LockSetup -> renderPinSetup(onboarding = true, returnTo = Dest.LocalOnlyNotice)
@@ -478,6 +483,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleBack() {
+        if (cleanupBlocked != null) {
+            moveTaskToBack(true)
+            return
+        }
         when (current) {
             is Dest.VoiceRecorder -> {
                 stopRecording(send = false)
@@ -1049,9 +1058,10 @@ class MainActivity : AppCompatActivity() {
      * timeout, then destroy local data and keys on an IO dispatcher only after that
      * attempt completes or times out. UI state changes stay on the main thread.
      */
-    private fun beginIdentityDeletion(onComplete: (LocalDeletionOutcome) -> Unit) {
+    internal fun beginIdentityDeletion(onComplete: (LocalDeletionOutcome) -> Unit) {
         if (identityDeletionInProgress) return
         identityDeletionInProgress = true
+        cleanupBlocked = null
         val unlockedSnapshot = sessionUnlocked
         val hadIdentitySnapshot = hasIdentity
         val handleSnapshot = data.identity.handle
@@ -1060,6 +1070,10 @@ class MainActivity : AppCompatActivity() {
         directorySync.invalidateIdentity()
         directorySyncRetryScheduled = false
         nearbyRevealInFlight = false
+        nearbyFlowGeneration++
+        NearbyDiscovery.stopResponder()
+        NearbyDiscovery.onRevealRequested = null
+        NearbyDiscovery.localProfile = null
         stopPlayback()
         abortRecordingSilently()
         val pending = showDeletionPendingDialog()
@@ -1067,8 +1081,10 @@ class MainActivity : AppCompatActivity() {
             var removal = DirectoryRemovalStatus.UNCONFIRMED
             var wipe: LocalWipeResult? = null
             var cleanupPendingSaved = false
+            var markerSaved = false
+            var markerFailure = false
             try {
-                val target = withContext(Dispatchers.IO) {
+                val prepared = withContext(Dispatchers.IO) {
                     val resolved = IdentityDeletion.targetFor(
                         sessionUnlocked = unlockedSnapshot,
                         hasIdentity = hadIdentitySnapshot,
@@ -1077,66 +1093,106 @@ class MainActivity : AppCompatActivity() {
                         keystoreFingerprint = IdentityKeyStore.publicFingerprint(),
                         keystoreHasKey = IdentityKeyStore.hasKey(),
                     )
-                    // Persist deletion intent before touching network, files or keys so a
-                    // process interruption resumes cleanup on the next launch.
-                    store.markCleanupPending(DirectoryRemovalStatus.UNCONFIRMED.name)
-                    resolved
+                    // Persist deletion intent before touching network, files or keys. If the
+                    // marker cannot be saved, abort before any deletion so a later startup
+                    // cannot erase an identity created while cleanup was pending.
+                    val marked = store.markCleanupPending(DirectoryRemovalStatus.UNCONFIRMED.name)
+                    resolved to marked
                 }
-                removal = when (target) {
-                    DeletionDirectoryTarget.NeverRegistered -> DirectoryRemovalStatus.NOT_APPLICABLE
-                    DeletionDirectoryTarget.CannotConfirm -> DirectoryRemovalStatus.UNCONFIRMED
-                    is DeletionDirectoryTarget.Remove -> withTimeoutOrNull(DELETION_TIMEOUT_MS) {
-                        suspendCancellableCoroutine { cont ->
-                            // Queue on the single-thread io executor so any in-flight
-                            // registration and its stale-row cleanup finish first.
-                            io.execute {
-                                val result = try {
-                                    DirectoryClient.unregister(target.handle, target.fingerprint)
-                                } catch (_: Exception) {
-                                    DirectoryUnregisterResult.UNAVAILABLE
-                                }
-                                if (cont.isActive) cont.resume(result)
-                            }
-                        }
-                    }?.toRemovalStatus() ?: DirectoryRemovalStatus.UNAVAILABLE
-                }
-                val local = withContext(Dispatchers.IO) {
-                    store.updatePendingCleanup(removal.name)
-                    val result = store.wipe()
-                    val saved = if (!result.success) store.markCleanupPending(removal.name) else false
-                    result to saved
-                }
-                wipe = local.first
-                cleanupPendingSaved = local.second
-            } finally {
-                val completedWipe: LocalWipeResult
-                val existingWipe = wipe
-                if (existingWipe != null) {
-                    completedWipe = existingWipe
+                val target = prepared.first
+                markerSaved = prepared.second
+                if (!markerSaved) {
+                    markerFailure = true
                 } else {
-                    // Cancellation or an unexpected error before local wiping: finish the
-                    // wipe off the UI thread and preserve the cleanup marker on failure.
-                    completedWipe = withContext(NonCancellable + Dispatchers.IO) {
-                        store.markCleanupPending(removal.name)
+                    removal = when (target) {
+                        DeletionDirectoryTarget.NeverRegistered -> DirectoryRemovalStatus.NOT_APPLICABLE
+                        DeletionDirectoryTarget.CannotConfirm -> DirectoryRemovalStatus.UNCONFIRMED
+                        is DeletionDirectoryTarget.Remove -> withTimeoutOrNull(DELETION_TIMEOUT_MS) {
+                            suspendCancellableCoroutine { cont ->
+                                // Queue on the single-thread io executor so any in-flight
+                                // registration and its stale-row cleanup finish first.
+                                io.execute {
+                                    val result = try {
+                                        DirectoryClient.unregister(target.handle, target.fingerprint)
+                                    } catch (_: Exception) {
+                                        DirectoryUnregisterResult.UNAVAILABLE
+                                    }
+                                    if (cont.isActive) cont.resume(result)
+                                }
+                            }
+                        }?.toRemovalStatus() ?: DirectoryRemovalStatus.UNAVAILABLE
+                    }
+                    val local = withContext(Dispatchers.IO) {
+                        store.updatePendingCleanup(removal.name)
                         val result = store.wipe()
-                        cleanupPendingSaved = if (!result.success) {
-                            store.markCleanupPending(removal.name)
+                        val saved = if (!result.success) {
+                            store.markCleanupPending(removal.name) || store.hasPendingCleanup()
                         } else {
                             false
                         }
-                        result
+                        result to saved
+                    }
+                    wipe = local.first
+                    cleanupPendingSaved = local.second
+                }
+            } finally {
+                var completedWipe: LocalWipeResult? = wipe
+                if (completedWipe == null && !markerFailure) {
+                    // Cancellation or an unexpected error before the marker/wipe completed:
+                    // finish cleanup off the UI thread. If the marker cannot be saved, do
+                    // not touch local data; keep onboarding blocked in the live process.
+                    val fallback = withContext(NonCancellable + Dispatchers.IO) {
+                        val marked = if (markerSaved || store.hasPendingCleanup()) {
+                            true
+                        } else {
+                            store.markCleanupPending(removal.name)
+                        }
+                        if (!marked) {
+                            false to null
+                        } else {
+                            markerSaved = true
+                            val result = store.wipe()
+                            cleanupPendingSaved = if (!result.success) {
+                                store.markCleanupPending(removal.name) || store.hasPendingCleanup()
+                            } else {
+                                false
+                            }
+                            true to result
+                        }
+                    }
+                    if (!fallback.first) {
+                        markerFailure = true
+                    } else {
+                        completedWipe = fallback.second
                     }
                 }
                 withContext(NonCancellable) {
                     uiHandler.removeCallbacksAndMessages(null)
-                    finalizeLocalWipeUi()
                     try {
                         pending.dismiss()
                     } catch (_: Exception) {
                     }
                     identityDeletionInProgress = false
-                    if (!isFinishing && !isDestroyed) {
-                        onComplete(LocalDeletionOutcome(removal, completedWipe, cleanupPendingSaved))
+                    val finalWipe = completedWipe
+                    if (markerFailure || finalWipe == null) {
+                        val block = CleanupBlockState(removal, wipe = null, markerSaved = false)
+                        cleanupBlocked = block
+                        if (!isFinishing && !isDestroyed) {
+                            render()
+                            Ui.alert(this@MainActivity, "Deletion could not start", LocalDeletionMessages.blocked(block))
+                        }
+                    } else if (finalWipe.success) {
+                        cleanupBlocked = null
+                        finalizeLocalWipeUi()
+                        if (!isFinishing && !isDestroyed) {
+                            onComplete(LocalDeletionOutcome(removal, finalWipe, cleanupPendingSaved))
+                        }
+                    } else {
+                        cleanupBlocked = CleanupBlockState(removal, finalWipe, cleanupPendingSaved)
+                        finalizeLocalWipeUi()
+                        if (!isFinishing && !isDestroyed) {
+                            onComplete(LocalDeletionOutcome(removal, finalWipe, cleanupPendingSaved))
+                        }
                     }
                 }
             }
@@ -1145,7 +1201,8 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * Startup recovery for an interrupted or previously failed local wipe. The marker is
-     * checked before store.open(), so residual vault data is never opened.
+     * checked before store.open(), so residual vault data is never opened. A failed
+     * recovery stays on the blocking retry screen and never releases onboarding.
      */
     private fun resumePendingCleanup() {
         if (identityDeletionInProgress) return
@@ -1158,12 +1215,14 @@ class MainActivity : AppCompatActivity() {
             var record: CleanupPendingRecord? = null
             var wipe: LocalWipeResult? = null
             var cleanupPendingSaved = true
+            var markerFailure = false
             try {
                 val recovered = withContext(Dispatchers.IO) {
                     val found = store.readPendingCleanup()
+                    val status = found?.directoryStatus ?: DirectoryRemovalStatus.UNCONFIRMED.name
                     val result = store.wipe()
                     val saved = if (!result.success) {
-                        store.markCleanupPending(found?.directoryStatus ?: DirectoryRemovalStatus.UNCONFIRMED.name)
+                        store.markCleanupPending(status) || store.hasPendingCleanup()
                     } else {
                         false
                     }
@@ -1173,43 +1232,116 @@ class MainActivity : AppCompatActivity() {
                 wipe = recovered.second
                 cleanupPendingSaved = recovered.third
             } finally {
-                val completedWipe: LocalWipeResult
-                val existingWipe = wipe
-                if (existingWipe != null) {
-                    completedWipe = existingWipe
-                } else {
-                    completedWipe = withContext(NonCancellable + Dispatchers.IO) {
-                        val found = record ?: store.readPendingCleanup().also { record = it }
-                        val status = found?.directoryStatus ?: DirectoryRemovalStatus.UNCONFIRMED.name
-                        if (!store.hasPendingCleanup()) store.markCleanupPending(status)
+                val completedWipe = wipe ?: withContext(NonCancellable + Dispatchers.IO) {
+                    val found = record ?: store.readPendingCleanup().also { record = it }
+                    val status = found?.directoryStatus ?: DirectoryRemovalStatus.UNCONFIRMED.name
+                    val marked = store.hasPendingCleanup() || store.markCleanupPending(status)
+                    if (!marked) {
+                        markerFailure = true
+                        null
+                    } else {
                         val result = store.wipe()
-                        cleanupPendingSaved = if (!result.success) store.markCleanupPending(status) else false
+                        cleanupPendingSaved = if (!result.success) {
+                            store.markCleanupPending(status) || store.hasPendingCleanup()
+                        } else {
+                            false
+                        }
                         result
                     }
                 }
                 val finalRecord = record ?: withContext(NonCancellable + Dispatchers.IO) {
                     store.readPendingCleanup()
                 }
+                val status = LocalDeletionMessages.parseDirectoryStatus(finalRecord?.directoryStatus)
                 withContext(NonCancellable) {
                     uiHandler.removeCallbacksAndMessages(null)
-                    finalizeLocalWipeUi()
                     try {
                         pending.dismiss()
                     } catch (_: Exception) {
                     }
                     identityDeletionInProgress = false
-                    if (!isFinishing && !isDestroyed) {
-                        val status = LocalDeletionMessages.parseDirectoryStatus(finalRecord?.directoryStatus)
-                        Ui.alert(
-                            this@MainActivity,
-                            if (completedWipe.success) "Deletion completed" else "Deletion incomplete",
-                            LocalDeletionMessages.recovered(
-                                LocalDeletionOutcome(status, completedWipe, cleanupPendingSaved)
+                    val finalWipe = completedWipe
+                    if (markerFailure || finalWipe == null) {
+                        val block = CleanupBlockState(status, wipe = null, markerSaved = false)
+                        cleanupBlocked = block
+                        finalizeLocalWipeUi()
+                        if (!isFinishing && !isDestroyed) {
+                            Ui.alert(this@MainActivity, "Deletion incomplete", LocalDeletionMessages.blocked(block))
+                        }
+                    } else if (finalWipe.success) {
+                        cleanupBlocked = null
+                        finalizeLocalWipeUi()
+                        if (!isFinishing && !isDestroyed) {
+                            Ui.alert(
+                                this@MainActivity,
+                                "Deletion completed",
+                                LocalDeletionMessages.recovered(
+                                    LocalDeletionOutcome(status, finalWipe, cleanupPendingSaved)
+                                )
                             )
-                        )
+                        }
+                    } else {
+                        val block = CleanupBlockState(status, finalWipe, cleanupPendingSaved)
+                        cleanupBlocked = block
+                        finalizeLocalWipeUi()
+                        if (!isFinishing && !isDestroyed) {
+                            Ui.alert(this@MainActivity, "Deletion incomplete", LocalDeletionMessages.blocked(block))
+                        }
                     }
                 }
             }
+        }
+    }
+
+    private fun retryCleanup() {
+        if (identityDeletionInProgress) return
+        val block = cleanupBlocked
+        if (block?.wipe != null || store.hasPendingCleanup()) {
+            resumePendingCleanup()
+        } else {
+            beginIdentityDeletion { outcome ->
+                Ui.alert(
+                    this@MainActivity,
+                    if (outcome.wipe.success) "Identity deleted" else "Deletion incomplete",
+                    LocalDeletionMessages.complete(outcome)
+                )
+            }
+        }
+    }
+
+    private fun renderCleanupBlocked(state: CleanupBlockState): LinearLayout {
+        return centeredScroll { col ->
+            val mark = ImageView(this).apply {
+                setImageResource(R.drawable.ss_shield)
+                contentDescription = getString(R.string.mascot_content_description)
+                adjustViewBounds = true
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                layoutParams = LinearLayout.LayoutParams(dp(96), dp(96)).apply { gravity = Gravity.CENTER_HORIZONTAL }
+            }
+            col.addView(mark)
+            col.addView(
+                Ui.text(
+                    this,
+                    if (state.wipe == null) "Deletion could not start" else "Deletion incomplete",
+                    26f,
+                    Ui.color(this, R.color.ss_text),
+                    bold = true
+                ).apply { gravity = Gravity.CENTER_HORIZONTAL }
+            )
+            col.addView(Ui.spacer(this, 12))
+            col.addView(Ui.body(this, LocalDeletionMessages.blocked(state), 15f).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+            })
+            col.addView(Ui.spacer(this, 16))
+            col.addView(Ui.primaryButton(this, "Retry cleanup") { retryCleanup() })
+            col.addView(Ui.spacer(this, 8))
+            col.addView(
+                Ui.muted(
+                    this,
+                    "Onboarding is blocked until local cleanup completes successfully.",
+                    12f
+                ).apply { gravity = Gravity.CENTER_HORIZONTAL }
+            )
         }
     }
 
@@ -1240,6 +1372,7 @@ class MainActivity : AppCompatActivity() {
         pinError = ""
         backStack.clear()
         current = Dest.Welcome
+        updateNearbyDiscovery()
         if (!isFinishing && !isDestroyed) render()
     }
 
@@ -2880,6 +3013,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateNearbyDiscovery() {
+        if (cleanupBlocked != null) {
+            NearbyDiscovery.localProfile = null
+            NearbyDiscovery.stopResponder()
+            NearbyDiscovery.onRevealRequested = null
+            return
+        }
         val peer = if (hasIdentity && data.identity.handle.isNotBlank() && data.identity.fingerprint.isNotBlank()) {
             val showName = data.settings.discoverName && data.identity.displayName.isNotBlank()
             NearbyPeer(

@@ -97,6 +97,44 @@ class LocalWipeTest {
     }
 
     @Test
+    fun blockedCleanupMessageExplainsMarkerAndOnboardingState() {
+        val markerFailure = LocalDeletionMessages.blocked(
+            CleanupBlockState(
+                directoryStatus = DirectoryRemovalStatus.UNCONFIRMED,
+                wipe = null,
+                markerSaved = false,
+            )
+        )
+        assertTrue(markerFailure.contains("did not start"))
+        assertTrue(markerFailure.contains("left untouched"))
+        assertTrue(markerFailure.contains("cleanup marker could not be saved"))
+        assertTrue(markerFailure.contains("New identity creation is blocked"))
+
+        val failedSaved = LocalDeletionMessages.blocked(
+            CleanupBlockState(
+                directoryStatus = DirectoryRemovalStatus.REMOVED,
+                wipe = completeWipe().copy(mediaRemoved = false),
+                markerSaved = true,
+            )
+        )
+        assertTrue(failedSaved.contains("Local deletion is incomplete"))
+        assertTrue(failedSaved.contains("media files"))
+        assertTrue(failedSaved.contains("Cleanup retry is saved"))
+        assertTrue(failedSaved.contains("New identity creation is blocked"))
+
+        val failedUnsaved = LocalDeletionMessages.blocked(
+            CleanupBlockState(
+                directoryStatus = DirectoryRemovalStatus.UNAVAILABLE,
+                wipe = completeWipe().copy(vaultFilesRemoved = false),
+                markerSaved = false,
+            )
+        )
+        assertTrue(failedUnsaved.contains("could not be saved"))
+        assertTrue(failedUnsaved.contains("New identity creation is blocked"))
+        assertTrue(failedUnsaved.contains("directory service was unavailable"))
+    }
+
+    @Test
     fun cleanupPendingRecordRoundTripsAndDefaultsSafely() {
         val record = CleanupPendingRecord(DirectoryRemovalStatus.REMOVED.name, 123456L)
         val parsed = CleanupPendingRecord.fromJson(JSONObject(record.toJson().toString()))

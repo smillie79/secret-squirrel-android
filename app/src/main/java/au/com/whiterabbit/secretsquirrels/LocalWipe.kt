@@ -65,6 +65,18 @@ data class LocalDeletionOutcome(
     val cleanupPendingSaved: Boolean,
 )
 
+/**
+ * Blocking state shown when local deletion cannot start or finish. Onboarding remains
+ * locked until a retry produces a fully verified wipe, so a later startup recovery
+ * cannot erase an identity created in the meantime.
+ */
+data class CleanupBlockState(
+    val directoryStatus: DirectoryRemovalStatus,
+    /** Null when the cleanup marker could not be persisted and deletion did not start. */
+    val wipe: LocalWipeResult?,
+    val markerSaved: Boolean,
+)
+
 object LocalDeletionMessages {
     fun complete(outcome: LocalDeletionOutcome): String {
         val directory = IdentityDeletion.directoryMessage(outcome.directoryStatus)
@@ -75,9 +87,9 @@ object LocalDeletionMessages {
         val retry = if (outcome.cleanupPendingSaved) {
             "Cleanup retry is saved and will run the next time Secret Squirrel starts."
         } else {
-            "Automatic cleanup retry could not be saved; clear Secret Squirrel's storage in Android settings or try deleting again."
+            "Automatic cleanup retry could not be saved; keep the app open and retry, or clear Secret Squirrel's storage in Android settings."
         }
-        return "Local deletion is incomplete. Remaining items: $remaining. $retry $directory"
+        return "Local deletion is incomplete. Remaining items: $remaining. $retry New identity creation is blocked until cleanup finishes. $directory"
     }
 
     fun recovered(outcome: LocalDeletionOutcome): String {
@@ -89,9 +101,27 @@ object LocalDeletionMessages {
         val retry = if (outcome.cleanupPendingSaved) {
             "Cleanup retry remains saved and will run the next time Secret Squirrel starts."
         } else {
-            "The cleanup retry marker could not be saved; clear Secret Squirrel's storage in Android settings."
+            "The cleanup retry marker could not be saved; keep the app open and retry, or clear Secret Squirrel's storage in Android settings."
         }
-        return "Previous deletion cleanup is still incomplete. Remaining items: $remaining. $retry $directory"
+        return "Previous deletion cleanup is still incomplete. Remaining items: $remaining. $retry New identity creation is blocked until cleanup finishes. $directory"
+    }
+
+    fun blocked(state: CleanupBlockState): String {
+        val directory = IdentityDeletion.directoryMessage(state.directoryStatus)
+        val wipe = state.wipe
+        if (wipe == null) {
+            return "Local deletion did not start because the cleanup marker could not be saved. " +
+                "Your existing local identity and chats were left untouched. " +
+                "Check available storage, then retry. New identity creation is blocked until cleanup finishes. $directory"
+        }
+        val remaining = wipe.failedItems.joinToString(", ")
+        val retry = if (state.markerSaved) {
+            "Cleanup retry is saved and will run on the next start if you close the app."
+        } else {
+            "The cleanup retry marker could not be saved; keep the app open and retry, or clear Secret Squirrel's storage in Android settings."
+        }
+        return "Local deletion is incomplete. Remaining items: $remaining. $retry " +
+            "New identity creation is blocked until cleanup finishes. $directory"
     }
 
     fun parseDirectoryStatus(name: String?): DirectoryRemovalStatus =
