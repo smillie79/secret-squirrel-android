@@ -1,5 +1,5 @@
 """Host unit tests for Tor lab CI helper scripts."""
-import io, json, sys, tempfile, textwrap, unittest
+import io, json, re, subprocess, sys, tempfile, textwrap, unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -117,6 +117,32 @@ class ApkPolicyTests(unittest.TestCase):
         bad = self.lab_info()
         bad["launchable_activities"] = [verify_apk.MAIN_ACTIVITY]
         self.assertTrue(verify_apk.check_lab(Path("unused.apk"), bad, zipalign=False))
+
+
+class DeployScriptTests(unittest.TestCase):
+    def test_bootstrap_pair_creates_distinct_files_and_refuses_overwrite(self):
+        script = HERE.parent / "deploy" / "bootstrap_pair.sh"
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "pair"
+            first = subprocess.run(
+                ["bash", str(script), str(out)],
+                capture_output=True, text=True, check=True
+            )
+            names = ["tor-a", "tor-b", "direct-a", "direct-b"]
+            values = []
+            for name in names:
+                path = out / name
+                value = path.read_text().strip()
+                self.assertRegex(value, r"^[a-f0-9]{64}$")
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+                values.append(value)
+                self.assertNotIn(value, first.stdout)
+            self.assertEqual(len(set(values)), 4)
+            second = subprocess.run(
+                ["bash", str(script), str(out)],
+                capture_output=True, text=True
+            )
+            self.assertNotEqual(second.returncode, 0)
 
 
 if __name__ == "__main__":

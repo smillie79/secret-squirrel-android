@@ -26,10 +26,12 @@ test performs 100 consecutive failure/recovery cycles on API 34 emulator using r
 Keystore-sealed MLS state and queues. No plaintext or tokens are printed or retained in
 evidence.
 
-**Inbound boundary note:** if a crash occurs after MLS decryption state is committed but before
-the UI receives plaintext, recovery intentionally produces no duplicate plaintext and may drop
-that presentation (at-most-once presentation). This is documented in the lab README; a durable
-transcript/delivery guarantee is not claimed.
+**Inbound boundary note (superseded by 6E):** the original 6A implementation intentionally
+produced no duplicate plaintext and could drop an undisplayed presentation. 6E replaces that with
+an encrypted durable message ledger committed in the same journal transaction before remote ACK;
+the 6A inbound scenario now verifies the undisplayed message is recovered exactly once and
+transitions to READ. See `docs/verification/2026-12-22-journal-resilience-delivery-crossroute.md`;
+a durable production transcript/delivery guarantee is still not claimed.
 
 **Local run (API 34 emulator):** 9 tests, 0 failures, 43.368 s total:
 - `beforeMlsStateSaveKeepsOriginalStateRecoverable` 5.648 s

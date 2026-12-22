@@ -31,15 +31,19 @@ class MlsDevCrashRecoveryInstrumentedTest {
     private val aliceOut = "ss_mls_crash_alice_out_$suffix.bin"
     private val aliceIn = "ss_mls_crash_alice_in_$suffix.bin"
     private val aliceJournal = "$aliceState.journal"
+    private val aliceMessages = "$aliceState.messages"
+    private val aliceWipeMarker = MlsDevMessaging.wipeMarkerName(aliceState)
 
     private val bobState = "ss_mls_crash_bob_state_$suffix.bin"
     private val bobOut = "ss_mls_crash_bob_out_$suffix.bin"
     private val bobIn = "ss_mls_crash_bob_in_$suffix.bin"
     private val bobJournal = "$bobState.journal"
+    private val bobMessages = "$bobState.messages"
+    private val bobWipeMarker = MlsDevMessaging.wipeMarkerName(bobState)
 
     private val allFiles = listOf(
-        aliceState, aliceOut, aliceIn, aliceJournal,
-        bobState, bobOut, bobIn, bobJournal
+        aliceState, aliceOut, aliceIn, aliceJournal, aliceMessages, aliceWipeMarker,
+        bobState, bobOut, bobIn, bobJournal, bobMessages, bobWipeMarker
     )
 
     private companion object {
@@ -335,6 +339,16 @@ class MlsDevCrashRecoveryInstrumentedTest {
                 assertTrue(recovered.messages.isEmpty())
                 assertTrue(recovered.rejected.isEmpty())
                 assertFalse(File(context.filesDir, bobJournal).exists())
+                // 6E: the decrypted message is durably recovered as undisplayed
+                // exactly once, then transitions to READ without duplication.
+                val pending = bob.pendingInbound()
+                assertEquals(1, pending.size)
+                assertEquals(envelope.id, pending.single().envelopeId)
+                assertPlaintext(message, pending.single())
+                assertEquals(MlsDevDeliveryState.DELIVERED, bob.messageState(envelope.id))
+                assertTrue(bob.markRead(envelope.id))
+                assertEquals(MlsDevDeliveryState.READ, bob.messageState(envelope.id))
+                assertTrue(bob.pendingInbound().isEmpty())
 
                 val fresh = "recovery-after-decrypt-probe-$cycle".toByteArray()
                 val freshEnvelope = alice.encryptAndQueue(BOB, fresh, "TOR")
@@ -344,6 +358,7 @@ class MlsDevCrashRecoveryInstrumentedTest {
                 assertEquals(1, drained.messages.size)
                 assertPlaintext(fresh, drained.messages.single())
                 assertTrue(drained.rejected.isEmpty())
+                assertTrue(bob.markRead(freshEnvelope.id))
                 fresh.fill(0)
                 message.fill(0)
             }

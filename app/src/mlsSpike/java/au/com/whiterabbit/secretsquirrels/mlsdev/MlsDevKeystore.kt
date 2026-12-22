@@ -1,12 +1,19 @@
 package au.com.whiterabbit.secretsquirrels.mlsdev
 
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
+import java.security.GeneralSecurityException
 import java.security.KeyStore
+import java.security.UnrecoverableKeyException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+
+/** Raised when the Keystore key is missing or has been invalidated. */
+class MlsDevKeystoreUnavailableException(message: String, cause: Throwable? = null) :
+    IllegalStateException(message, cause)
 
 /**
  * Development-only Android Keystore AES-256-GCM wrapper for MLS state blobs.
@@ -48,6 +55,25 @@ internal class MlsDevKeystore(
         return generator.generateKey()
     }
 
+    /**
+     * Opens with an existing key only. If the key was deleted or permanently
+     * invalidated, fail closed and do not silently create a replacement key.
+     */
+    private fun getExistingKey(): SecretKey {
+        val existing = try {
+            keyStore().getKey(alias, null) as? SecretKey
+        } catch (error: KeyPermanentlyInvalidatedException) {
+            throw MlsDevKeystoreUnavailableException("Keystore key invalidated", error)
+        } catch (error: UnrecoverableKeyException) {
+            throw MlsDevKeystoreUnavailableException("Keystore key unrecoverable", error)
+        } catch (error: GeneralSecurityException) {
+            throw MlsDevKeystoreUnavailableException("Keystore key unavailable", error)
+        }
+        return existing ?: throw MlsDevKeystoreUnavailableException(
+            "Keystore key missing or invalidated; identity data remains sealed and unusable"
+        )
+    }
+
     /** Returns [version][ivLen][iv][ciphertext+tag]. */
     fun seal(plain: ByteArray, aad: ByteArray): ByteArray {
         require(plain.isNotEmpty() && plain.size <= MAX_PLAINTEXT_BYTES) {
@@ -67,18 +93,25 @@ internal class MlsDevKeystore(
         }
     }
 
-    /** Throws AEADBadTagException on tampering, wrong AAD or a different Keystore key. */
+    /** Throws AEADBadTagException on tampering/wrong AAD; fails closed if key is missing/invalidated. */
     fun open(blob: ByteArray, aad: ByteArray): ByteArray {
         require(blob.size >= 2 + IV_BYTES + TAG_BITS / 8) { "sealed MLS state too short" }
         require(blob[0] == VERSION) { "unsupported MLS state version" }
         val ivLength = blob[1].toInt() and 0xFF
         require(ivLength == IV_BYTES) { "bad MLS state IV length" }
+        val key = getExistingKey()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(
-            Cipher.DECRYPT_MODE,
-            getOrCreateKey(),
-            GCMParameterSpec(TAG_BITS, blob, 2, ivLength)
-        )
+        try {
+            cipher.init(
+                Cipher.DECRYPT_MODE,
+                key,
+                GCMParameterSpec(TAG_BITS, blob, 2, ivLength)
+            )
+        } catch (error: KeyPermanentlyInvalidatedException) {
+            throw MlsDevKeystoreUnavailableException("Keystore key invalidated", error)
+        } catch (error: GeneralSecurityException) {
+            throw MlsDevKeystoreUnavailableException("Keystore key unusable", error)
+        }
         cipher.updateAAD(aad)
         val plain = cipher.doFinal(blob, 2 + ivLength, blob.size - 2 - ivLength)
         require(plain.isNotEmpty() && plain.size <= MAX_PLAINTEXT_BYTES) {

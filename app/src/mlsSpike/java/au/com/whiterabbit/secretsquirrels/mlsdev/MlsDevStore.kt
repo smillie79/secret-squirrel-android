@@ -22,7 +22,8 @@ class MlsDevStore(
     context: Context,
     val handle: String,
     fileName: String = DEFAULT_FILE_NAME,
-    keyAlias: String = MlsDevKeystore.DEFAULT_ALIAS
+    keyAlias: String = MlsDevKeystore.DEFAULT_ALIAS,
+    private val faults: MlsDevFaults? = null
 ) {
     companion object {
         const val DEFAULT_FILE_NAME = "ss_mls_dev_state.bin"
@@ -87,6 +88,7 @@ class MlsDevStore(
         val stream = atomicFile.startWrite()
         try {
             stream.write(sealed)
+            faults?.hitStorage(MlsDevStoragePoint.COMMIT_STATE_WRITE)
             atomicFile.finishWrite(stream)
         } catch (error: Exception) {
             atomicFile.failWrite(stream)
@@ -101,10 +103,14 @@ class MlsDevStore(
     }
 
     @Synchronized
-    fun deleteState() {
-        if (file.exists()) file.delete()
-        val backup = File(file.path + ".bak")
-        if (backup.exists()) backup.delete()
+    fun deleteState() = deleteFiles()
+
+    @Synchronized
+    fun deleteFiles() {
+        atomicFile.delete()
+        listOf(file, File(file.path + ".bak"), File(file.path + ".new")).forEach {
+            if (it.exists()) it.delete()
+        }
     }
 
     fun hasKeystoreKey(): Boolean = keystore.hasKey()

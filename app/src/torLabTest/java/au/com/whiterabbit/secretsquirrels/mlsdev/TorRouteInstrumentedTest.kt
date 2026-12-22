@@ -8,7 +8,11 @@ class TorRouteInstrumentedTest {
     @Test fun queueKeepsRouteAcrossReopen() {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val key = "route_test_" + java.util.UUID.randomUUID().toString()
-        val names = listOf(key+"state", key+"out", key+"in")
+        val names = listOf(
+            key+"state", key+"out", key+"in",
+            key+"state.journal", key+"state.messages",
+            MlsDevMessaging.wipeMarkerName(key+"state")
+        )
         fun open() = MlsDevMessaging(ctx, "#lab-a", 101L, key, names[0], names[1], names[2])
         val data = byteArrayOf(1,2,3)
         assertTrue(LabConfig.TOR_EPOCH != LabConfig.DIRECT_EPOCH)

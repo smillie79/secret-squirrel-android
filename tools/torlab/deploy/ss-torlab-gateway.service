@@ -1,0 +1,42 @@
+[Unit]
+Description=Secret Squirrel Tor text lab gateway (development only)
+Documentation=file:/opt/secret-squirrel-lab/tools/torlab/deploy/README.md
+After=network-online.target tor.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ssgateway
+Group=ssgateway
+WorkingDirectory=/opt/secret-squirrel-lab
+ExecStart=/opt/secret-squirrel-lab/venv/bin/python /opt/secret-squirrel-lab/tools/torlab/gateway.py \
+  --tor-epoch 303 --direct-epoch 404 --ttl 3600 --port 9443 \
+  --cert /etc/ss-torlab/fullchain.pem --key /etc/ss-torlab/key.pem \
+  --token-a /etc/ss-torlab/tokens/tor-a --token-b /etc/ss-torlab/tokens/tor-b \
+  --direct-token-a /etc/ss-torlab/tokens/direct-a --direct-token-b /etc/ss-torlab/tokens/direct-b \
+  --db /var/lib/ss-torlab/mail
+Restart=on-failure
+RestartSec=5
+UMask=0077
+TimeoutStopSec=10
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+ReadWritePaths=/var/lib/ss-torlab
+
+[Install]
+WantedBy=multi-user.target

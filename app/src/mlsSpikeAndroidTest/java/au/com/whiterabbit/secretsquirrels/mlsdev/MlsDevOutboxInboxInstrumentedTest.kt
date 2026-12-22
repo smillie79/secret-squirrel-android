@@ -25,9 +25,15 @@ class MlsDevOutboxInboxInstrumentedTest {
     private val bobState = "ss_mls_dev_q_bob_state_$suffix.bin"
     private val bobOutbox = "ss_mls_dev_q_bob_out_$suffix.bin"
     private val bobInbox = "ss_mls_dev_q_bob_in_$suffix.bin"
+    private val aliceJournal = "$aliceState.journal"
+    private val aliceMessages = "$aliceState.messages"
+    private val bobJournal = "$bobState.journal"
+    private val bobMessages = "$bobState.messages"
     private val allFiles = listOf(
-        aliceState, aliceOutbox, aliceInbox,
-        bobState, bobOutbox, bobInbox
+        aliceState, aliceOutbox, aliceInbox, aliceJournal, aliceMessages,
+        MlsDevMessaging.wipeMarkerName(aliceState),
+        bobState, bobOutbox, bobInbox, bobJournal, bobMessages,
+        MlsDevMessaging.wipeMarkerName(bobState)
     )
 
     private companion object {
@@ -155,8 +161,9 @@ class MlsDevOutboxInboxInstrumentedTest {
             assertEquals(1, bob3.receive(listOf(e1)))
             val replayDrain = bob3.drainInbox()
             assertTrue(replayDrain.messages.isEmpty())
-            assertEquals(1, replayDrain.rejected.size)
-            assertTrue(replayDrain.rejected.single().reason.contains("MLS rejected"))
+            assertTrue(replayDrain.rejected.isEmpty())
+            assertEquals(listOf(e1.id), replayDrain.alreadyDelivered)
+            assertEquals(MlsDevDeliveryState.DELIVERED, bob3.messageState(e1.id))
 
             val m3 = "after replay $CANARY".toByteArray()
             val e3 = alice3.encryptAndQueue(BOB, m3)
@@ -182,7 +189,7 @@ class MlsDevOutboxInboxInstrumentedTest {
         }
 
         // Verify the queue files stayed sealed at rest.
-        listOf(aliceOutbox, aliceInbox, bobOutbox, bobInbox).forEach { name ->
+        listOf(aliceOutbox, aliceInbox, bobOutbox, bobInbox, aliceMessages, bobMessages).forEach { name ->
             val file = File(context.filesDir, name)
             if (file.exists()) {
                 val raw = String(file.readBytes(), Charsets.ISO_8859_1)
