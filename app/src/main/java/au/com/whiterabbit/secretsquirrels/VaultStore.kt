@@ -412,6 +412,10 @@ class VaultStore(context: Context) {
      */
     @Synchronized
     fun markCleanupPending(directoryStatus: String): Boolean {
+        if (failNextMarkerWriteForTest) {
+            failNextMarkerWriteForTest = false
+            return false
+        }
         val startedAt = readPendingCleanup()?.startedAt ?: System.currentTimeMillis()
         return try {
             writeAtomic(
@@ -442,6 +446,23 @@ class VaultStore(context: Context) {
      */
     @Synchronized
     fun wipe(): LocalWipeResult {
+        if (failNextWipeForTest) {
+            failNextWipeForTest = false
+            // Deterministic instrumentation failure: leave all artifacts intact so
+            // tests can verify deletion blocking, retry and startup recovery.
+            return LocalWipeResult(
+                vaultFilesRemoved = false,
+                mediaRemoved = false,
+                unreadableVaultRemoved = false,
+                unreadableMediaRemoved = false,
+                pinAttemptsRemoved = false,
+                lockPrefsRemoved = false,
+                tempRemoved = false,
+                identityKeyAbsent = false,
+                vaultKeyAbsent = false,
+                pendingMarkerCleared = false,
+            )
+        }
         runCatching { atomicVault.delete() }
         val vaultBase = vaultFile.path
         val vaultCandidates = listOf(vaultFile, File("$vaultBase.bak"), File("$vaultBase.new"))
@@ -643,6 +664,14 @@ class VaultStore(context: Context) {
         /** The only folder the FileProvider exposes: camera captures awaiting encryption. */
         fun captureDir(context: Context): File = File(context.cacheDir, CAPTURE_DIR)
         private val MEDIA_ID = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+        /** Deterministic failure injection for instrumentation cleanup tests only. */
+        @Volatile
+        internal var failNextWipeForTest: Boolean = false
+
+        /** Deterministic marker-write failure injection for instrumentation tests only. */
+        @Volatile
+        internal var failNextMarkerWriteForTest: Boolean = false
     }
 }
 
