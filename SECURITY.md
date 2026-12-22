@@ -23,17 +23,19 @@ Secret Squirrel is pre-release: the Secret Squirrel directory is live at `https:
 
 ## Certificate pinning and rotation plan
 
-- The app requests `INTERNET` permission for HTTPS directory lookups to `comsend.com.au` and for opt-in local-network nearby discovery. The message relay is not connected. Android enforces the pin set below on the directory connection.
+- The app requests `INTERNET` permission for HTTPS directory lookups to `comsend.com.au` and for opt-in local-network nearby discovery. The message relay is not connected. Android applies the platform pin set below, and `CertificatePinner.pinnedSocketFactory()` additionally enforces the same pins fail-closed on the directory connection.
 - `app/src/main/res/xml/network_security_config.xml` (referenced from `AndroidManifest.xml`) sets `cleartextTrafficPermitted="false"` and a SHA-256 SPKI `<pin-set>` with expiry **2027-12-31** for `white-rabbit.com.au` and `comsend.com.au` (including subdomains). `CertificatePinner.kt` mirrors the same pin set in code and is shown in Settings → "How Secret Squirrel protects you".
-- The two pins are the Let's Encrypt root SPKI hashes: **ISRG Root X2** (primary) `diGVwiVYbubAI3RW4hB9xU8e/CH2GnkuvVFZE8zmgzI=` and **ISRG Root X1** (backup) `C5+lpZ7tcVwmwQIMcRtPbsQtWLABXhQzejna0wHFr8M=`. This is CA-set root pinning until the relay endpoint exists.
-- **Rotation plan:** review the pin set before the 2027-12-31 expiry. When the relay is deployed, add the relay leaf or intermediate SPKI as an additional primary pin alongside at least one backup pin, and remove a root pin only after the new pins are verified against the live relay chain. Never ship a single-pin set. Update `network_security_config.xml`, `CertificatePinner.kt`, its unit tests and this document together; test the pinned chain for both domains before release.
+- The two pins are the Let's Encrypt root SPKI hashes: **ISRG Root X2** (primary) `diGVwiVYbubAI3RW4hB9xU8e/CH2GnkuvVFZE8zmgzI=` and **ISRG Root X1** (backup) `C5+lpZ7tcVwmwQIMcRtPbsQtWLABXhQzejna0wHFr8M=`. This is CA-set root pinning until a dedicated relay endpoint exists; a root pin limits trust to the Let's Encrypt hierarchies but is broader than a service-specific leaf or intermediate pin.
+- **Fail-closed expiry:** Android's platform pin-set stops enforcing after its expiration date. The app's own trust manager checks the validated chain (including the trust anchor) and **refuses** a pin mismatch or any pinned connection after `2027-12-31T00:00:00Z` until an app update rotates the pin set.
+- **Rotation plan:** review the pin set before the 2027-12-31 expiry. When the relay is deployed on a dedicated domain, add its leaf or intermediate SPKI as an additional primary pin alongside at least one backup pin, and remove a root pin only after the new pins are verified against the live relay chain. Never ship a single-pin set. Update `network_security_config.xml`, `CertificatePinner.kt`, its unit tests and this document together; test the pinned chain for both domains before release.
 
 ## People search and Nearby
 
-- Directory registration sends the handle, public key, ECDSA-SHA256 signature, opt-in discovery flags, display name only when name discovery is on, and phone/email only when the matching switch is on. Phone and email are stored only as HMAC-SHA256 lookup hashes with a server-side pepper; raw values are never stored or logged.
-- Search accepts exact `#handle` lookups (always) and exact/partial display-name, phone or email lookups only for profiles that opted in. Results never include phone or email values. The directory stores no search log and no client IP; rate limiting is an in-memory counter.
-- Handle ownership is bound to the identity public key (ECDSA P-256, SHA-256 fingerprint checked against the submitted public key); a different key cannot overwrite an existing handle. Safety-number verification remains the trust anchor.
-- Discoverable nearby is off by default. When on and the app is open, the app answers UDP probes on the local network with the handle, display name, key fingerprint and mascot avatar key. It uses no server and no location permission, and stops when the app is closed or the switch is off.
+- Directory registration sends the handle, public key, ECDSA-SHA256 profile signature, a self-signed public identity card signature, opt-in discovery flags, display name only when name discovery is on, and phone/email only when the matching switch is on. Phone and email are stored only as HMAC-SHA256 lookup hashes with a server-side pepper; raw values are never stored or logged. The edge and web proxies exclude the API from normal request logging and CrowdSec/ModSecurity WAF body inspection.
+- Profiles expire automatically after 90 days without a signed refresh and are purged by the service. An explicit identity deletion attempts signed removal immediately; the TTL is the backstop if the phone is offline or the app is uninstalled. The client persists a pending-sync flag for discovery/profile changes and retries from app launch, after unlock and while open.
+- Search accepts exact `#handle` lookups (always) and exact/partial display-name, phone or email lookups only for profiles that opted in. Results include the stored public key and public card signature; the client verifies the card and rejects invalid signatures, while legacy unsigned entries are labelled unverified. Search results never include phone or email values. The directory service stores no search log and no client IP; rate limiting combines per-IP (30/min), per-/24 or /64 prefix (120/min) and global (600/min) in-memory windows.
+- Handle ownership is bound to the identity public key (ECDSA P-256, SHA-256 fingerprint checked against the submitted public key); a different key cannot overwrite an existing handle. Safety-number verification remains the trust anchor, and a changed key on an existing saved contact requires explicit confirmation before replacing the saved fingerprint.
+- Discoverable nearby is off by default. When on and the app is open, probes receive only a one-time random discovery ID and challenge; the app sends the handle, display name, key fingerprint and mascot avatar key only after the discoverable user explicitly approves a reveal request. Challenges are single-use and expire after 60 seconds, pending requests expire after 45 seconds, replies are rate-limited, and no persistent identifier is broadcast. It uses no server and no location permission, and stops when the app is closed, backgrounded or the switch is off.
 
 ## Friends only and invites
 
@@ -52,6 +54,6 @@ Secret Squirrel is pre-release: the Secret Squirrel directory is live at `https:
 
 ## Status
 
-- Current version: **0.2.7** (local-first preview, unreleased)
+- Current version: **0.2.8** (local-first preview; directory live, message relay not connected)
 - Package: `au.com.whiterabbit.secretsquirrels`
 - All Secret Squirrel policies: <https://comsend.com.au/secret-squirrel/>

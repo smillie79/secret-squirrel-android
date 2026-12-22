@@ -1,18 +1,27 @@
 package au.com.whiterabbit.secretsquirrels
 
+import android.net.http.X509TrustManagerExtensions
+import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.PublicKey
+import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import java.util.Base64
 import java.util.Locale
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocketFactory
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509TrustManager
 
 /**
  * Certificate and public-key pinning policy for Secret Squirrel relay and directory
  * connections.
  *
- * This build has no INTERNET permission and makes no network requests. These pins are
- * the single source of truth for the future relay/directory client and mirror
- * `res/xml/network_security_config.xml` and `SECURITY.md`.
+ * The directory connection is covered by `res/xml/network_security_config.xml` and
+ * additionally enforced by [pinnedSocketFactory], which validates the full chain and
+ * fails closed on a pin mismatch or an expired pin-set. Android's platform pin-set
+ * alone stops enforcing after its expiration date; the app refuses those connections
+ * instead until the pin set is rotated.
  *
  * Pins are SHA-256 hashes of the SubjectPublicKeyInfo (SPKI) of the Let's Encrypt roots
  * used by white-rabbit.com.au and comsend.com.au:
@@ -20,10 +29,12 @@ import java.util.Locale
  *  - ISRG Root X2 (ECDSA hierarchy, primary; valid to 2040-09-17)
  *  - ISRG Root X1 (RSA/cross-signed hierarchy, backup; valid to 2035-06-04)
  *
+ * This is CA-set root pinning until a service-specific relay endpoint exists. It limits
+ * trust to the Let's Encrypt hierarchies but is broader than a leaf/intermediate pin.
  * Rotation plan: review before [RELAY_PIN_SET_EXPIRY_MILLIS] (2027-12-31T00:00:00Z).
- * When the relay is deployed, add the relay leaf or intermediate SPKI as an additional
- * primary pin alongside the roots, and replace pins before any CA change. Never ship a
- * pin set with only one pin.
+ * When the relay is deployed on a dedicated domain, add its leaf or intermediate SPKI as
+ * an additional primary pin alongside at least one backup pin. Never ship a single-pin
+ * set.
  */
 object CertificatePinner {
     const val ALGORITHM_SHA256 = "SHA-256"
@@ -58,8 +69,10 @@ object CertificatePinner {
         /** The host is not covered by the pin set; normal platform validation applies. */
         NOT_APPLICABLE,
 
-        /** The pin set has passed its rotation deadline; pins are no longer enforced. */
-        PIN_SET_EXPIRED,
+        /** The pin set has passed its rotation deadline; reject until it is rotated. */
+        PIN_SET_EXPIRED;
+
+        fun isAllowed(): Boolean = this == MATCH || this == NOT_APPLICABLE
     }
 
     val RELAY_PIN_SET = PinSet(
@@ -114,4 +127,41 @@ object CertificatePinner {
         nowMillis: Long,
         pinSet: PinSet = RELAY_PIN_SET,
     ): Result = checkSpkiPins(host, chain.map { spkiSha256(it) }, nowMillis, pinSet)
+
+    /**
+     * Fail-closed socket factory for [host]. The platform trust manager validates the
+     * chain and hostname; the returned validated chain (including the trust anchor) is
+     * then checked against the pin set and its expiry.
+     */
+    fun pinnedSocketFactory(
+        host: String,
+        nowMillis: () -> Long = { System.currentTimeMillis() },
+        pinSet: PinSet = RELAY_PIN_SET,
+    ): SSLSocketFactory {
+        val defaultFactory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+        defaultFactory.init(null as KeyStore?)
+        val defaultTm = defaultFactory.trustManagers.filterIsInstance<X509TrustManager>().firstOrNull()
+            ?: throw IllegalStateException("No default X509TrustManager")
+        val extensions = X509TrustManagerExtensions(defaultTm)
+        val trustManager = object : X509TrustManager {
+            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+                throw CertificateException("Client certificates are not supported")
+            }
+
+            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+                val certs = chain?.filterNotNull()?.toTypedArray() ?: emptyArray()
+                if (certs.isEmpty()) throw CertificateException("Empty certificate chain")
+                val validated = extensions.checkServerTrusted(certs, authType ?: "", host)
+                val result = checkChain(host, validated, nowMillis(), pinSet)
+                if (!result.isAllowed()) {
+                    throw CertificateException("Certificate pin check failed: $result")
+                }
+            }
+
+            override fun getAcceptedIssuers(): Array<X509Certificate> = defaultTm.acceptedIssuers
+        }
+        val context = SSLContext.getInstance("TLS")
+        context.init(null, arrayOf(trustManager), null)
+        return context.socketFactory
+    }
 }

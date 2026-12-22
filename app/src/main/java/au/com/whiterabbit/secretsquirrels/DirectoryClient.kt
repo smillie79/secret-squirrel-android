@@ -1,10 +1,15 @@
 package au.com.whiterabbit.secretsquirrels
 
 import org.json.JSONObject
-import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.security.KeyFactory
+import java.security.MessageDigest
+import java.security.Signature
+import java.security.spec.X509EncodedKeySpec
+import java.util.Base64
 import java.util.Locale
+import javax.net.ssl.HttpsURLConnection
 
 /** A single person returned by the Secret Squirrel directory search. */
 data class DirectoryResult(
@@ -13,6 +18,13 @@ data class DirectoryResult(
     val fingerprint: String,
     val avatar: String,
     val match: String,
+    val publicKey: String = "",
+    val publicSignature: String = "",
+    /**
+     * True when the directory returned a valid self-signed public card from the
+     * identity key. Legacy 0.2.7 entries have no card and are shown as unverified.
+     */
+    val cardVerified: Boolean = false,
 ) {
     fun label(): String = displayName.ifBlank { handle }
     fun safeAvatar(): String = if (AVATAR_RE.matches(avatar)) avatar else "ss_pip"
@@ -26,13 +38,15 @@ data class DirectoryResult(
  * HTTPS client for the Secret Squirrel directory (search only; no message relay).
  *
  * The directory is served at comsend.com.au, which is covered by the certificate pin set
- * in res/xml/network_security_config.xml (Android enforces it for this connection).
- * Registration is authenticated with an ECDSA P-256 signature from the Android Keystore
+ * in res/xml/network_security_config.xml and enforced fail-closed by CertificatePinner
+ * (including after the pin-set expiry).
+ *
+ * Registration and public cards are signed with the ECDSA P-256 Android Keystore
  * identity key; the directory never receives the private key.
  */
 object DirectoryClient {
     const val BASE_URL = "https://comsend.com.au/secret-squirrel/api/v1"
-    private const val USER_AGENT = "SecretSquirrel/0.2.7 (Android)"
+    private const val USER_AGENT = "SecretSquirrel/0.2.8 (Android)"
     private const val CONNECT_TIMEOUT_MS = 8000
     private const val READ_TIMEOUT_MS = 8000
 
@@ -65,18 +79,33 @@ object DirectoryClient {
             avatar,
         ).joinToString("\n")
 
-        fun toJson(signatureBase64: String): JSONObject = JSONObject()
-            .put("handle", handle)
-            .put("display_name", displayName)
-            .put("fingerprint", fingerprint)
-            .put("public_key", publicKey)
-            .put("discover_name", discoverName)
-            .put("discover_phone", discoverPhone)
-            .put("discover_email", discoverEmail)
-            .put("phone", phone)
-            .put("email", email)
-            .put("avatar", avatar)
-            .put("signature", signatureBase64)
+        /** Signed public card returned with search results; no phone/email included. */
+        fun publicCardCanonical(): String = publicCardCanonical(
+            handle,
+            displayName,
+            fingerprint,
+            publicKey,
+            avatar,
+        )
+
+        fun toJson(signatureBase64: String, publicSignatureBase64: String = ""): JSONObject {
+            val json = JSONObject()
+                .put("handle", handle)
+                .put("display_name", displayName)
+                .put("fingerprint", fingerprint)
+                .put("public_key", publicKey)
+                .put("discover_name", discoverName)
+                .put("discover_phone", discoverPhone)
+                .put("discover_email", discoverEmail)
+                .put("phone", phone)
+                .put("email", email)
+                .put("avatar", avatar)
+                .put("signature", signatureBase64)
+            if (publicSignatureBase64.isNotBlank()) {
+                json.put("public_signature", publicSignatureBase64)
+            }
+            return json
+        }
     }
 
     /**
@@ -108,7 +137,10 @@ object DirectoryClient {
         val base = buildProfileRequest(identity, settings)
         val request = base.copy(publicKey = publicKey)
         val signature = IdentityKeyStore.signSha256(request.canonical().toByteArray(Charsets.UTF_8)) ?: return false
-        val body = request.toJson(signature).toString().toByteArray(Charsets.UTF_8)
+        val publicSignature = IdentityKeyStore.signSha256(
+            request.publicCardCanonical().toByteArray(Charsets.UTF_8)
+        ) ?: return false
+        val body = request.toJson(signature, publicSignature).toString().toByteArray(Charsets.UTF_8)
         post("/profile", body)
         return true
     }
@@ -155,17 +187,81 @@ object DirectoryClient {
             val avatar = o.optString("avatar").trim().let {
                 if (DirectoryResult.AVATAR_RE.matches(it)) it else "ss_pip"
             }
+            val displayName = o.optString("display_name").trim().take(40)
+            val publicKey = o.optString("public_key").trim()
+            val publicSignature = o.optString("public_signature").trim()
+            val hasSignature = publicSignature.isNotBlank()
+            val verified = if (hasSignature) {
+                verifyPublicCard(handle, displayName, fingerprint, publicKey, avatar, publicSignature)
+            } else {
+                // 0.2.7 and earlier did not publish a signed public card.
+                false
+            }
+            if (hasSignature && !verified) continue
             out.add(
                 DirectoryResult(
                     handle = handle,
-                    displayName = o.optString("display_name").trim().take(40),
+                    displayName = displayName,
                     fingerprint = fingerprint,
                     avatar = avatar,
                     match = o.optString("match").trim().take(16),
+                    publicKey = publicKey,
+                    publicSignature = publicSignature,
+                    cardVerified = verified,
                 )
             )
         }
         return out
+    }
+
+    /** Canonical public card string, mirrored by the directory server. */
+    fun publicCardCanonical(
+        handle: String,
+        displayName: String,
+        fingerprint: String,
+        publicKey: String,
+        avatar: String,
+    ): String = listOf(
+        "ss-card-v1",
+        handle,
+        displayName,
+        fingerprint,
+        publicKey,
+        avatar,
+    ).joinToString("\n")
+
+    /**
+     * Verify the target identity's self-signed public card. The fingerprint must match
+     * the submitted public key and the ECDSA signature must cover the exact public fields.
+     */
+    fun verifyPublicCard(
+        handle: String,
+        displayName: String,
+        fingerprint: String,
+        publicKey: String,
+        avatar: String,
+        publicSignature: String,
+    ): Boolean {
+        if (publicKey.isBlank() || publicSignature.isBlank()) return false
+        return try {
+            val der = Base64.getDecoder().decode(publicKey)
+            val actualFingerprint = MessageDigest.getInstance("SHA-256")
+                .digest(der)
+                .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            if (!actualFingerprint.equals(fingerprint.lowercase(Locale.US), ignoreCase = false)) {
+                return false
+            }
+            val pub = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(der))
+            val verifier = Signature.getInstance("SHA256withECDSA")
+            verifier.initVerify(pub)
+            verifier.update(
+                publicCardCanonical(handle, displayName, fingerprint, publicKey, avatar)
+                    .toByteArray(Charsets.UTF_8)
+            )
+            verifier.verify(Base64.getDecoder().decode(publicSignature))
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun get(path: String): String {
@@ -203,8 +299,9 @@ object DirectoryClient {
         }
     }
 
-    private fun open(method: String, path: String): HttpURLConnection =
-        (URL(BASE_URL + path).openConnection() as HttpURLConnection).apply {
+    private fun open(method: String, path: String): HttpsURLConnection {
+        val url = URL(BASE_URL + path)
+        return (url.openConnection() as HttpsURLConnection).apply {
             requestMethod = method
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = READ_TIMEOUT_MS
@@ -212,7 +309,11 @@ object DirectoryClient {
             useCaches = false
             setRequestProperty("Accept", "application/json")
             setRequestProperty("User-Agent", USER_AGENT)
+            // Fail closed on pin mismatch/expiry (the platform config alone ignores an
+            // expired pin-set and falls back to ordinary CA validation).
+            sslSocketFactory = CertificatePinner.pinnedSocketFactory(url.host)
         }
+    }
 
     private val FINGERPRINT_RE = Regex("^[0-9a-f]{64}$")
 }

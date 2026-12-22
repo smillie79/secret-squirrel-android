@@ -1,6 +1,6 @@
 # Secret Squirrel — Terms & conditions
 
-**Last updated:** 21 December 2026
+**Last updated:** 22 December 2026 (version 0.2.8)
 **Canonical public version:** https://comsend.com.au/secret-squirrel/terms/
 
 By installing or using Secret Squirrel you agree to these terms.
@@ -36,12 +36,17 @@ By installing or using Secret Squirrel you agree to these terms.
   7 days and can be revoked and replaced.
 - **Discovery is opt-in.** You control whether your display name, phone, email or
   nearby availability is searchable. Only the fields you turn on are shared with the
-  directory or nearby devices; turning a switch off updates the directory.
+  directory; turning a switch off updates the directory (the app retries until the
+  directory confirms it) and an inactive directory profile expires automatically after
+  90 days. Nearby discovery returns only a one-time random ID until you approve a
+  specific reveal request.
 
 ## 4. End-to-end encryption and Comsend mixed chats
 
-- Secret Squirrel is end-to-end encrypted between Secret Squirrel users. Secret Squirrel
-  does not keep server-side chat history and never records calls.
+- Secret Squirrel is designed to be end-to-end encrypted between Secret Squirrel users
+  once the message transport is connected. In this preview messages stay on this phone
+  and no transport is connected. Secret Squirrel does not keep server-side chat history
+  and never records calls.
 - **Chats with Comsend users are not end-to-end encrypted. Comsend keeps a record of
   everything you send.** This includes messages, photos, files, voice notes and other
   content sent in a mixed chat.

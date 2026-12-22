@@ -94,7 +94,17 @@ class MainActivity : AppCompatActivity() {
     private var suppressLockOnce = false
     private var securityPosture: SecurityPosture? = null
     private val io = Executors.newSingleThreadExecutor()
+    private val nearbyIo = Executors.newSingleThreadExecutor()
     private val uiHandler = Handler(Looper.getMainLooper())
+
+    /** Incremented whenever the desired directory state changes; stale responses are ignored. */
+    private var directorySyncGeneration = 0
+    private var directorySyncRetryScheduled = false
+    @Volatile
+    private var identityEpoch = 0
+    @Volatile
+    private var nearbyRevealInFlight = false
+    private var nearbyFlowGeneration = 0
 
     private var draftHandle = ""
     private var draftName = ""
@@ -345,6 +355,9 @@ class MainActivity : AppCompatActivity() {
             render()
         }
         updateNearbyDiscovery()
+        if (data.settings.onboardingDone && hasIdentity && sessionUnlocked && data.settings.directorySyncPending) {
+            syncDirectoryProfile()
+        }
     }
 
     override fun onStop() {
@@ -354,7 +367,9 @@ class MainActivity : AppCompatActivity() {
             sessionUnlocked = false
         }
         suppressLockOnce = false
+        nearbyFlowGeneration++
         NearbyDiscovery.stopResponder()
+        NearbyDiscovery.onRevealRequested = null
     }
 
     override fun onDestroy() {
@@ -362,8 +377,11 @@ class MainActivity : AppCompatActivity() {
         uiHandler.removeCallbacksAndMessages(null)
         stopPlayback()
         abortRecordingSilently()
+        nearbyFlowGeneration++
         NearbyDiscovery.stopResponder()
+        NearbyDiscovery.onRevealRequested = null
         io.shutdownNow()
+        nearbyIo.shutdownNow()
     }
 
     // ---------------------------------------------------------------- rendering
@@ -932,6 +950,7 @@ class MainActivity : AppCompatActivity() {
                                 else -> Dest.Chats
                             }
                             render()
+                            if (data.settings.onboardingDone && hasIdentity) syncDirectoryProfile()
                         } else {
                             val failedAt = System.currentTimeMillis()
                             val state = store.recordPinFailure(failedAt)
@@ -971,6 +990,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun resetEverything() {
+        // Invalidate any queued/in-flight directory sync for the identity being deleted.
+        identityEpoch++
+        directorySyncGeneration++
+        directorySyncRetryScheduled = false
+        nearbyRevealInFlight = false
         val identityForDirectory = data.identity.copy()
         if (identityForDirectory.handle.isNotBlank() && identityForDirectory.fingerprint.isNotBlank()) {
             val unregisterThread = Thread {
@@ -1552,7 +1576,7 @@ class MainActivity : AppCompatActivity() {
         }
         privacy.addView(settingSwitchRow(
             "Discoverable nearby",
-            "Answer nearby searches from Secret Squirrel users on the same Wi-Fi while the app is open. Shares your #handle, display name and key fingerprint. Off by default.",
+            "Answer nearby searches with a one-time random ID while the app is open. Your #handle, display name and key fingerprint are shared only after you approve a specific request. Off by default.",
             data.settings.discoverNearby
         ) { checked ->
             data.settings.discoverNearby = checked
@@ -1663,8 +1687,8 @@ class MainActivity : AppCompatActivity() {
                 ComsendDisclosure.MIXED_CHAT_URL
             )
         })
-        about.addView(settingRow("App version", "0.2.7 (9) · local preview", null) {
-            Ui.alert(this, "Secret Squirrel", "Version 0.2.7 (9)\nPackage au.com.whiterabbit.secretsquirrels\n\nLocal-first preview. The Secret Squirrel directory is connected for people search; the message relay, Comsend bridge and calls are not connected yet.")
+        about.addView(settingRow("App version", "0.2.8 (10) · local preview", null) {
+            Ui.alert(this, "Secret Squirrel", "Version 0.2.8 (10)\nPackage au.com.whiterabbit.secretsquirrels\n\nLocal-first preview. The Secret Squirrel directory is connected for people search; the message relay, Comsend bridge and calls are not connected yet.")
         })
         col.addView(about)
 
@@ -2548,11 +2572,55 @@ class MainActivity : AppCompatActivity() {
         if (!data.settings.onboardingDone || data.identity.handle.isBlank() || data.identity.fingerprint.isBlank()) return
         val identity = data.identity.copy()
         val settings = data.settings.copy()
+        val epoch = identityEpoch
+        val generation = ++directorySyncGeneration
+        directorySyncRetryScheduled = false
+        if (!data.settings.directorySyncPending) {
+            data.settings.directorySyncPending = true
+            save()
+        }
         io.execute {
-            try {
+            if (generation != directorySyncGeneration || epoch != identityEpoch) return@execute
+            val ok = try {
                 DirectoryClient.register(identity, settings)
             } catch (_: Exception) {
-                // Offline is fine; the next profile change or app launch retries.
+                false
+            }
+            if (epoch != identityEpoch) {
+                // The identity was deleted while this request was in flight; remove the
+                // stale directory row it may just have created.
+                if (ok) {
+                    try {
+                        DirectoryClient.unregister(identity)
+                    } catch (_: Exception) {
+                    }
+                }
+                return@execute
+            }
+            if (generation != directorySyncGeneration) {
+                // A newer profile/discovery state is already queued on this executor.
+                return@execute
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (ok) {
+                    if (data.settings.directorySyncPending) {
+                        data.settings.directorySyncPending = false
+                        save()
+                    }
+                } else if (!directorySyncRetryScheduled) {
+                    directorySyncRetryScheduled = true
+                    uiHandler.postDelayed({
+                        directorySyncRetryScheduled = false
+                        if (generation == directorySyncGeneration &&
+                            data.settings.directorySyncPending &&
+                            data.settings.onboardingDone &&
+                            hasIdentity && sessionUnlocked
+                        ) {
+                            syncDirectoryProfile()
+                        }
+                    }, DIRECTORY_SYNC_RETRY_MS)
+                }
             }
         }
     }
@@ -2573,9 +2641,29 @@ class MainActivity : AppCompatActivity() {
         val active = data.settings.onboardingDone && sessionUnlocked && hasIdentity &&
             data.settings.discoverNearby && peer != null
         if (active) {
+            NearbyDiscovery.onRevealRequested = { request -> handleNearbyRevealRequest(request) }
             NearbyDiscovery.startResponder(this)
         } else {
             NearbyDiscovery.stopResponder()
+            NearbyDiscovery.onRevealRequested = null
+        }
+    }
+
+    private fun handleNearbyRevealRequest(request: NearbyRevealRequest) {
+        uiHandler.post {
+            if (isFinishing || isDestroyed || !sessionUnlocked || !hasIdentity || !data.settings.discoverNearby) {
+                NearbyDiscovery.denyReveal(request.requestId)
+                return@post
+            }
+            Ui.confirm(
+                this,
+                "Share your identity nearby?",
+                "Someone on this Wi-Fi asked to see your #handle, display name and key fingerprint. Allow only if you are willing to be identified on this network. The request expires automatically.",
+                "Allow",
+                onCancel = { NearbyDiscovery.denyReveal(request.requestId) }
+            ) {
+                NearbyDiscovery.approveReveal(request.requestId)
+            }
         }
     }
 
@@ -2594,26 +2682,29 @@ class MainActivity : AppCompatActivity() {
             col.addView(Ui.muted(this, "Searches are not saved or logged by the directory.", 12f).apply { setPadding(0, dp(14), 0, 0) })
 
             col.addView(Ui.sectionLabel(this, "Nearby"))
-            col.addView(Ui.muted(this, "Find Secret Squirrel users on the same Wi-Fi who turned on Discoverable nearby.", 12f))
+            col.addView(Ui.muted(this, "Find nearby devices without sharing your identity. Each person confirms before their profile is revealed.", 12f))
             val nearbyResults = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(0, dp(6), 0, 0)
             }
             col.addView(nearbyResults)
             col.addView(Ui.secondaryButton(this, "Search nearby") {
+                val generation = ++nearbyFlowGeneration
                 nearbyResults.removeAllViews()
                 nearbyResults.addView(Ui.muted(this, "Searching nearby…", 13f))
-                val selfFingerprint = data.identity.fingerprint
-                io.execute {
-                    val peers = NearbyDiscovery.search(selfFingerprint)
+                nearbyIo.execute {
+                    val advertisers = NearbyDiscovery.discover()
                     runOnUiThread {
-                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        if (generation != nearbyFlowGeneration || isFinishing || isDestroyed || current != Dest.Search) return@runOnUiThread
                         nearbyResults.removeAllViews()
-                        if (peers.isEmpty()) {
-                            nearbyResults.addView(Ui.muted(this, "No nearby people found. Ask them to turn on Discoverable nearby and join the same Wi-Fi.", 13f))
+                        if (advertisers.isEmpty()) {
+                            nearbyResults.addView(Ui.muted(this, "No discoverable devices found. Ask them to turn on Discoverable nearby and join the same Wi-Fi.", 13f))
                         } else {
-                            nearbyResults.addView(Ui.sectionLabel(this, "Nearby on this network"))
-                            for (peer in peers) nearbyResults.addView(nearbyResultRow(peer))
+                            nearbyResults.addView(Ui.sectionLabel(this, "Nearby devices"))
+                            for (advertiser in advertisers) {
+                                nearbyResults.addView(nearbyAdvertiserRow(advertiser, nearbyResults))
+                            }
+                            nearbyResults.addView(Ui.muted(this, "Identity stays hidden until they approve your request.", 12f).apply { setPadding(0, dp(6), 0, 0) })
                         }
                     }
                 }
@@ -2726,7 +2817,8 @@ class MainActivity : AppCompatActivity() {
             "email" -> "Email match"
             else -> "Discoverable name"
         }
-        info.addView(Ui.muted(this, "Directory · $via", 11f))
+        val trust = if (result.cardVerified) "signed identity" else "unverified · older app"
+        info.addView(Ui.muted(this, "Directory · $via · $trust", 11f))
         row.addView(info)
         row.addView(Ui.icon(this, R.drawable.ss_next, "", 18, Ui.color(this, R.color.ss_secondary)))
         card.addView(row)
@@ -2735,6 +2827,21 @@ class MainActivity : AppCompatActivity() {
 
     private fun openDirectoryResult(result: DirectoryResult) {
         val existing = data.contacts.firstOrNull { it.handle.equals(result.handle, ignoreCase = true) }
+        if (existing != null &&
+            existing.fingerprint.isNotBlank() &&
+            result.fingerprint.isNotBlank() &&
+            !existing.fingerprint.equals(result.fingerprint, ignoreCase = true)
+        ) {
+            Ui.confirm(
+                this,
+                "Identity key changed",
+                "The directory now lists a different identity key for ${result.handle}. Only continue if they reinstalled or replaced their phone. Verify the safety number before trusting this contact.",
+                "Replace key and continue"
+            ) {
+                saveDirectoryContact(existing, result)
+            }
+            return
+        }
         val contact = existing ?: Contact(
             handle = result.handle,
             displayName = result.displayName,
@@ -2743,12 +2850,66 @@ class MainActivity : AppCompatActivity() {
             discoveredVia = "directory",
             localOnly = true
         ).also { data.contacts.add(it) }
-        if (existing != null) {
-            if (result.displayName.isNotBlank()) existing.displayName = result.displayName
-            if (result.fingerprint.isNotBlank()) existing.fingerprint = result.fingerprint
-        }
+        saveDirectoryContact(contact, result)
+    }
+
+    private fun saveDirectoryContact(contact: Contact, result: DirectoryResult) {
+        if (result.displayName.isNotBlank()) contact.displayName = result.displayName
+        if (result.fingerprint.isNotBlank()) contact.fingerprint = result.fingerprint
         save()
         navigate(Dest.FirstContact(contact.id))
+    }
+
+    private fun nearbyAdvertiserRow(advertiser: NearbyAdvertiser, container: LinearLayout): LinearLayout {
+        val card = Ui.card(this, 12)
+        val row = Ui.row(this)
+        row.addView(avatarView("ss_pip", "", 42, "Nearby device avatar"))
+        val info = Ui.column(this).apply {
+            setPadding(dp(12), 0, dp(8), 0)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        info.addView(Ui.text(this, "Nearby device", 15f, Ui.color(this, R.color.ss_text), bold = true))
+        info.addView(Ui.muted(this, "ID ${advertiser.shortId()} · identity hidden", 12f))
+        info.addView(Ui.muted(this, "Same Wi-Fi", 11f))
+        row.addView(info)
+        card.addView(row)
+        card.addView(Ui.compactButton(this, "Ask to reveal") {
+            if (nearbyRevealInFlight) {
+                Ui.toast(this, "Wait for the current nearby request to finish.")
+                return@compactButton
+            }
+            val generation = nearbyFlowGeneration
+            nearbyRevealInFlight = true
+            (card.parent as? LinearLayout)?.removeView(card)
+            val waiting = Ui.muted(this, "Waiting for their confirmation…", 13f)
+            container.addView(waiting)
+            nearbyIo.execute {
+                val outcome = NearbyDiscovery.requestReveal(advertiser)
+                runOnUiThread {
+                    nearbyRevealInFlight = false
+                    if (generation != nearbyFlowGeneration || isFinishing || isDestroyed || current != Dest.Search) return@runOnUiThread
+                    container.removeView(waiting)
+                    when (outcome) {
+                        is NearbyRevealOutcome.Revealed -> {
+                            if (outcome.peer.fingerprint.equals(data.identity.fingerprint, ignoreCase = true)) {
+                                container.addView(Ui.muted(this, "That is this device.", 13f))
+                            } else {
+                                container.addView(Ui.sectionLabel(this, "Identity revealed"))
+                                container.addView(nearbyResultRow(outcome.peer))
+                            }
+                        }
+                        NearbyRevealOutcome.Declined ->
+                            container.addView(Ui.muted(this, "They declined to share their identity.", 13f))
+                        NearbyRevealOutcome.TimedOut ->
+                            container.addView(Ui.muted(this, "No response — the request expired.", 13f))
+                    }
+                    container.addView(Ui.muted(this, "Ask them to confirm the safety number before sharing anything private.", 12f).apply {
+                        setPadding(0, dp(6), 0, 0)
+                    })
+                }
+            }
+        })
+        return card
     }
 
     private fun nearbyResultRow(peer: NearbyPeer): LinearLayout {
@@ -2774,6 +2935,21 @@ class MainActivity : AppCompatActivity() {
 
     private fun openNearbyResult(peer: NearbyPeer) {
         val existing = data.contacts.firstOrNull { it.handle.equals(peer.handle, ignoreCase = true) }
+        if (existing != null &&
+            existing.fingerprint.isNotBlank() &&
+            peer.fingerprint.isNotBlank() &&
+            !existing.fingerprint.equals(peer.fingerprint, ignoreCase = true)
+        ) {
+            Ui.confirm(
+                this,
+                "Identity key changed",
+                "The nearby device now presents a different identity key for ${peer.handle}. Only continue if they reinstalled or replaced their phone. Verify the safety number before trusting this contact.",
+                "Replace key and continue"
+            ) {
+                saveNearbyContact(existing, peer)
+            }
+            return
+        }
         val contact = existing ?: Contact(
             handle = peer.handle,
             displayName = peer.displayName,
@@ -2782,10 +2958,12 @@ class MainActivity : AppCompatActivity() {
             discoveredVia = "nearby",
             localOnly = true
         ).also { data.contacts.add(it) }
-        if (existing != null) {
-            if (peer.displayName.isNotBlank()) existing.displayName = peer.displayName
-            if (peer.fingerprint.isNotBlank()) existing.fingerprint = peer.fingerprint
-        }
+        saveNearbyContact(contact, peer)
+    }
+
+    private fun saveNearbyContact(contact: Contact, peer: NearbyPeer) {
+        if (peer.displayName.isNotBlank()) contact.displayName = peer.displayName
+        if (peer.fingerprint.isNotBlank()) contact.fingerprint = peer.fingerprint
         save()
         navigate(Dest.FirstContact(contact.id))
     }
@@ -3800,12 +3978,12 @@ class MainActivity : AppCompatActivity() {
                 "We do not keep a copy" to "The relay holds an encrypted message only until it is delivered or its short expiry passes, then deletes it. There is no server-side chat history, no contact upload and no advertising profile.",
                 "No recovery or cloud backup" to "Your identity and messages are cached encrypted on this phone only. If you clear Secret Squirrel's storage in Android settings, uninstall the app, or lose or reset the phone, your chats are gone; we cannot reset or restore them. You can save your own copy of chats, media or contacts from Settings — saved files are no longer protected by Secret Squirrel.",
                 "Optional phone and email" to "No phone number or email is needed. If you add them in Edit profile they stay encrypted on this phone; the directory stores only a keyed lookup hash and only when you turn on that discovery switch, which is off by default.",
-                "People search" to "The Secret Squirrel directory lets you find people by exact #handle, or by display name, phone or email only when they turned that discovery switch on. Registration stores your handle, public key fingerprint and only the fields you chose to share; searches and raw phone or email values are not logged or stored by the directory. Discoverable nearby answers same-Wi-Fi searches from other Secret Squirrel users while the app is open; nothing leaves the local network.",
+                "People search" to "The Secret Squirrel directory lets you find people by exact #handle, or by display name, phone or email only when they turned that discovery switch on. Registration stores your handle, public key fingerprint and only the fields you chose to share; searches and raw phone or email values are not logged or stored by the directory, and inactive profiles expire automatically. Results carry a self-signed identity card that your phone verifies; entries from older app versions are labelled unverified. Discoverable nearby returns only a one-time random ID until you approve a reveal request; nothing leaves the local network.",
                 "Reporting abuse" to "We do not record chats. If you report someone, your app collects the conversation you have with them on this phone — messages, media and call events still stored — and sends it for review. Sending the report blocks them from messaging or calling you again and records and restricts their IP address. Blocking without a report stays on your phone. We do not scan chats.",
                 "Calls and voice notes" to "Voice notes are encrypted like messages. Calls are made app-to-app where your network allows, end-to-end encrypted, and never recorded by Secret Squirrel; the relay only helps connect them.",
                 "What encryption does not hide" to "Like any messenger, encrypted content does not hide basic connection metadata such as when you are online or the IP address used to connect. We keep that data to the minimum needed to deliver messages. A reported account's IP is recorded only with a report and used for the block restriction.",
                 "Verify who you are talking to" to "Compare the safety number or QR code out of band before sharing anything private. A display name alone is not proof of who someone is.",
-                "Certificate pinning" to "Directory lookups use HTTPS to ${CertificatePinner.RELAY_PIN_SET.domains.joinToString(" and ")} and only trust TLS certificates that match the built-in SPKI pins (${CertificatePinner.RELAY_PIN_SET.pins.size} pins: ${CertificatePinner.RELAY_PIN_SET.pins.joinToString("; ") { it.label }}). The pin set is reviewed before 31 December 2027. The message relay and calls are not connected yet."
+                "Certificate pinning" to "Directory lookups use HTTPS to ${CertificatePinner.RELAY_PIN_SET.domains.joinToString(" and ")} and enforce the built-in SPKI pins (${CertificatePinner.RELAY_PIN_SET.pins.size} pins: ${CertificatePinner.RELAY_PIN_SET.pins.joinToString("; ") { it.label }}) fail-closed: a mismatch, or any connection after 31 December 2027 until the pin set is rotated, is refused. This is CA-root pinning until a dedicated relay endpoint exists. The message relay and calls are not connected yet."
             )
             for ((title, body) in sections) {
                 val card = Ui.card(this, 14)
@@ -4160,6 +4338,7 @@ class MainActivity : AppCompatActivity() {
         private const val CLIPBOARD_CLEAR_MS = 30_000L
         private const val WIPE_AFTER_FAILED_PINS = 10
         private const val INVITE_TTL_MS = 7L * 24 * 60 * 60 * 1000
+        private const val DIRECTORY_SYNC_RETRY_MS = 30_000L
     }
 }
 
