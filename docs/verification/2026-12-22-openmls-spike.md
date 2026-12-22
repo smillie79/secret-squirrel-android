@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-22  
 **Branch:** `development/0.3.0`  
-**Code commits:** `955bc35`, `82c2c70`, `993c8e8`, `dd37630`, `5ff2035`, `6a005fe` (base `18e7f66`, `8117818`, `4475dc7`)  
+**Code commits:** `955bc35`, `82c2c70`, `993c8e8`, `dd37630`, `5ff2035`, `6a005fe`, `0b68915`, `807a9ec`, `4b019ab` (base `18e7f66`, `8117818`, `4475dc7`)  
 **Scope:** OpenMLS 0.9.2 evaluation for Secret Squirrel 0.3.0. This is a standalone
 spike under `spike/openmls/`; it is not linked into `app/build.gradle` and does not
 establish operational E2EE or Signal parity.
