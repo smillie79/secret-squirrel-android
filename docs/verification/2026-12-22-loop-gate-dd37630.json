@@ -1,0 +1,407 @@
+{
+  "schema": "secret-squirrel-loop-gate-report-v2",
+  "generated_at": "2026-12-22T07:36:46.143635+00:00",
+  "commit": "dd37630fc41af7dc5795e8ebb7d6243882e0ab01",
+  "dirty": false,
+  "selected": [
+    "01",
+    "02",
+    "03",
+    "04",
+    "05",
+    "06",
+    "07",
+    "08",
+    "09",
+    "10",
+    "11",
+    "12",
+    "13",
+    "14",
+    "15",
+    "16"
+  ],
+  "results": [
+    {
+      "id": "01",
+      "name": "Architecture and modularity",
+      "stage": "0.2.9",
+      "status": "PASS",
+      "checks_status": "PASS",
+      "checks": [
+        {
+          "name": "architecture_budgets",
+          "command": [
+            "python3",
+            "scripts/check_architecture.py",
+            "--strict"
+          ],
+          "optional": false,
+          "returncode": 0,
+          "status": "PASS",
+          "stdout_tail": "MainActivity.kt: 869 lines (target 1500, hard budget 1500)\nLargest Kotlin files: messaging/ChatsScreens.kt=1075, ui/ContactsScreens.kt=956, Models.kt=890, MainActivity.kt=869, discovery/NearbyDiscovery.kt=839\nDirect crypto calls in MainActivity: 0\nComponent areas present: 14/14; missing: none\nArchitecture gate: PASS\n",
+          "stderr_tail": ""
+        },
+        {
+          "name": "kotlin_size_inventory",
+          "command": [
+            "python3",
+            "tools/ss-devtools/size.py"
+          ],
+          "optional": false,
+          "returncode": 0,
+          "status": "PASS",
+          "stdout_tail": "Largest Kotlin files by source lines\n 1075  app/src/main/java/au/com/whiterabbit/secretsquirrels/messaging/ChatsScreens.kt\n  956  app/src/main/java/au/com/whiterabbit/secretsquirrels/ui/ContactsScreens.kt\n  890  app/src/main/java/au/com/whiterabbit/secretsquirrels/Models.kt\n  869  app/src/main/java/au/com/whiterabbit/secretsquirrels/MainActivity.kt\n    Longest approximate spans between method starts\n    L268     77 lines  onCreate\n    L627     69 lines  beginIdentityDeletion\n    L434     49 lines  render\n    L582     45 lines  addBottomNav\n    L696     42 lines  resumePendingCleanup\n    L755     40 lines  finalizeLocalWipeUi\n    L536     29 lines  screenScaffold\n    L495     29 lines  handleBack\n    L838     21 lines  simpleWatcher\n    L738     17 lines  retryCleanup\n    L565     17 lines  centeredScroll\n    L381     17 lines  onStart\n  839  app/src/main/java/au/com/whiterabbit/secretsquirrels/discovery/NearbyDiscovery.kt\n  706  app/src/main/java/au/com/whiterabbit/secretsquirrels/vault/VaultStore.kt\n  510  app/src/main/java/au/com/whiterabbit/secretsquirrels/ui/DiscoveryScreens.kt\n  490  app/src/main/java/au/com/whiterabbit/secretsquirrels/ui/OnboardingScreens.kt\n  420  app/src/main/java/au/com/whiterabbit/secretsquirrels/ui/SettingsScreens.kt\n  406  app/src/main/java/au/com/whiterabbit/secretsquirrels/transport/DirectoryClient.kt\n  341  app/src/main/java/au/com/whiterabbit/secretsquirrels/ui/ProfileExportScreens.kt\n  339  app/src/main/java/au/com/whiterabbit/secretsquirrels/ui/Ui.kt\n",
+          "stderr_tail": ""
+        }
+      ],
+      "manual_acceptance": [
+        "MainActivity.kt <= 1500 lines by 0.2.9 completion",
+        "Dedicated components under the 14 package areas; business logic separate from screens"
+      ]
+    },
+    {
+      "id": "02",
+      "name": "Android lifecycle and concurrency",
+      "stage": "0.2.9",
+      "status": "PASS",
+      "checks_status": "PASS",
+      "checks": [
+        {
+          "name": "instrumentation_reports",
+          "command": [
+            "python3",
+            "scripts/validate_test_reports.py",
+            "instrumentation"
+          ],
+          "optional": false,
+          "returncode": 0,
+          "status": "PASS",
+          "stdout_tail": "1 report files; 15 tests, 13 passed, 0 failures, 0 errors, 2 skipped (optional: au.com.whiterabbit.secretsquirrels.NearbyTwoDeviceBridgeTest#requesterRole, au.com.whiterabbit.secretsquirrels.NearbyTwoDeviceBridgeTest#responderRole); 13 mandatory test cases verified\n",
+          "stderr_tail": ""
+        }
+      ],
+      "manual_acceptance": [
+        "Deletion, startup recovery, sync and Nearby lifecycle paths pass on API 34 emulator",
+        "Two consecutive clean runs; rotation/background behavior manually spot-checked"
+      ]
+    },
+    {
+      "id": "03",
+      "name": "Identity and authentication",
+      "stage": "0.2.9",
+      "status": "PASS",
+      "checks_status": "PASS",
+      "checks": [
+        {
+          "name": "unit_reports",
+          "command": [
+            "python3",
+            "scripts/validate_test_reports.py",
+            "unit"
+          ],
+          "optional": false,
+          "returncode": 0,
+          "status": "PASS",
+          "stdout_tail": "12 report files; 84 tests, 84 passed, 0 failures, 0 errors, 0 skipped (optional: none); 20 mandatory test cases verified\n",
+          "stderr_tail": ""
+        }
+      ],
+      "manual_acceptance": [
+        "Mandatory identity/deletion/invite/pinning tests pass and cover key-change/locked-vault cases"
+      ]
+    },
+    {
+      "id": "04",
+      "name": "Cryptographic library integration",
+      "stage": "0.3.0",
+      "status": "PARTIAL",
+      "checks_status": "PASS",
+      "checks": [
+        {
+          "name": "e2ee_policy_and_adr_decision",
+          "command": [
+            "python3",
+            "scripts/check_e2ee_policy.py"
+          ],
+          "optional": false,
+          "returncode": 0,
+          "status": "PASS",
+          "stdout_tail": "{\n  \"schema\": \"secret-squirrel-e2ee-policy-report-v2\",\n  \"scope\": \"policy_and_adr_only\",\n  \"claim\": \"ADR and no-home-written-protocol policy verified; not OpenMLS integration, Android ABI or interoperability evidence\",\n  \"checks\": [\n    \"adr_present\",\n    \"no_home_written_protocol_symbols\"\n  ],\n  \"status\": \"PASS\",\n  \"failures\": [],\n  \"adr\": \"docs/adr/0001-e2ee-protocol-library.md\",\n  \"decision\": \"OpenMLS (MIT) implementation spike; libsignal requires explicit AGPL-3.0 decision\",\n  \"milestones\": [\n    {\n      \"id\": \"library_selection\",\n      \"label\": \"Library selection\",\n      \"status\": \"complete\"\n    },\n    {\n      \"id\": \"licensing_review\",\n      \"label\": \"Licensing review\",\n      \"status\": \"pending\"\n    },\n    {\n      \"id\": \"android_integration\",\n      \"label\": \"Android integration\",\n      \"status\": \"pending\"\n    },\n    {\n      \"id\": \"protocol_interoperability\",\n      \"label\": \"Protocol interoperability\",\n      \"status\": \"pending\"\n    },\n    {\n      \"id\": \"production_verification\",\n      \"label\": \"Production verification\",\n      \"status\": \"pending\"\n    }\n  ],\n  \"note\": \"A PASS here means the decision and policy check passed. Loop 04 remains PARTIAL until every milestone is complete.\"\n}\n",
+          "stderr_tail": ""
+        }
+      ],
+      "manual_acceptance": [
+        "OpenMLS Android/UniFFI spike passes arm64-v8a and x86_64 build/vectors before dependency commit",
+        "Licence/NOTICE obligations approved; no custom ratchet or crypto primitives"
+      ],
+      "milestones": [
+        {
+          "id": "library_selection",
+          "label": "Library selection",
+          "status": "complete",
+          "evidence": "ADR-0001 selects OpenMLS 0.9.2 (MIT)",
+          "optional": false
+        },
+        {
+          "id": "licensing_review",
+          "label": "Licensing review",
+          "status": "pending",
+          "evidence": "OpenMLS MIT; UniFFI 0.33.0 (MPL-2.0) and transitive dependency/NOTICE review; no dependency committed",
+          "optional": false
+        },
+        {
+          "id": "android_integration",
+          "label": "Android integration",
+          "status": "pending",
+          "evidence": "spike/openmls: arm64-v8a + x86_64 UniFFI .so builds; x86_64 emulator probe and Kotlin bridge test PASS; ARM64 device run pending",
+          "optional": false
+        },
+        {
+          "id": "protocol_interoperability",
+          "label": "Protocol interoperability",
+          "status": "pending",
+          "evidence": "Official RFC 9420 vectors PASS: OpenMLS v0.9.2 KAT suite 15/15 against pinned IETF mls-implementations commit 66e31c5; host round-trip, tamper, replay and identity-binding tests PASS; live cross-implementation interop pending",
+          "optional": false
+        },
+        {
+          "id": "production_verification",
+          "label": "Production verification",
+          "status": "pending",
+          "evidence": "Temporary relay two-process offline/recovery PASS on host; two actual devices, physical matrix and independent review pending",
+          "optional": false
+        }
+      ],
+      "milestone_status": "incomplete"
+    },
+    {
+      "id": "05",
+      "name": "Local storage and deletion",
+      "stage": "0.2.9",
+      "status": "PASS",
+      "checks_status": "PASS",
+      "checks": [
+        {
+          "name": "wipe_marker_tests",
+          "command": [
+            "python3",
+            "scripts/validate_test_reports.py",
+            "instrumentation"
+          ],
+          "optional": false,
+          "returncode": 0,
+          "status": "PASS",
+          "stdout_tail": "1 report files; 15 tests, 13 passed, 0 failures, 0 errors, 2 skipped (optional: au.com.whiterabbit.secretsquirrels.NearbyTwoDeviceBridgeTest#requesterRole, au.com.whiterabbit.secretsquirrels.NearbyTwoDeviceBridgeTest#responderRole); 13 mandatory test cases verified\n",
+          "stderr_tail": ""
+        }
+      ],
+      "manual_acceptance": [
+        "F12 lone .new/.bak/base+.new tests and blocked-onboarding/replacement-profile restart tests pass",
+        "Verified wipe checks files and Keystore aliases are absent"
+      ]
+    },
+    {
+      "id": "06",
+      "name": "Message delivery correctness",
+      "stage": "0.3.0",
+      "status": "PLANNED",
+      "checks_status": "PLANNED",
+      "checks": [],
+      "manual_acceptance": [
+        "Meet 0.3.0 messaging acceptance criteria; relay DB/log/object scan shows 0 plaintext",
+        "0.3.1 delivery correctness matrix: silent loss=0, visible duplicates=0"
+      ]
+    },
+    {
+      "id": "07",
+      "name": "Network reliability",
+      "stage": "0.3.1",
+      "status": "PLANNED",
+      "checks_status": "PLANNED",
+      "checks": [],
+      "manual_acceptance": [
+        "0.3.1 test matrix and metrics recorded under documented conditions"
+      ]
+    },
+    {
+      "id": "08",
+      "name": "Metadata and privacy",
+      "stage": "0.4.0",
+      "status": "MANUAL_REQUIRED",
+      "checks_status": "MANUAL_REQUIRED",
+      "checks": [],
+      "manual_acceptance": [
+        "Privacy dashboard inventory matches seeded local/server fields and expiry",
+        "Notification payload capture shows 0 plaintext; relay metadata matches documented list"
+      ]
+    },
+    {
+      "id": "09",
+      "name": "Server reliability and access controls",
+      "stage": "0.2.9",
+      "status": "PASS",
+      "checks_status": "PASS",
+      "checks": [
+        {
+          "name": "directory_server_tests",
+          "command": [
+            "python3",
+            "-m",
+            "unittest",
+            "-v",
+            "test_server"
+          ],
+          "optional": false,
+          "returncode": 0,
+          "status": "PASS",
+          "stdout_tail": "",
+          "stderr_tail": "_off_clears_name_and_hashes (test_server.DirectoryHTTPTest.test_discovery_off_clears_name_and_hashes) ... ok\ntest_expired_profile_hidden_and_purged (test_server.DirectoryHTTPTest.test_expired_profile_hidden_and_purged) ... ok\ntest_handle_taken_requires_suffix_retry (test_server.DirectoryHTTPTest.test_handle_taken_requires_suffix_retry) ... ok\ntest_health_reports_ttl (test_server.DirectoryHTTPTest.test_health_reports_ttl) ... ok\ntest_legacy_profile_without_card_signature_is_accepted (test_server.DirectoryHTTPTest.test_legacy_profile_without_card_signature_is_accepted) ... ok\ntest_phone_search_matches_international_and_national_forms (test_server.DirectoryHTTPTest.test_phone_search_matches_international_and_national_forms) ... ok\ntest_signed_profile_and_public_card_round_trip (test_server.DirectoryHTTPTest.test_signed_profile_and_public_card_round_trip) ... ok\ntest_unregister_key_only_removes_profile_without_handle (test_server.DirectoryHTTPTest.test_unregister_key_only_removes_profile_without_handle) ... ok\ntest_unregister_key_only_wrong_key_cannot_delete_other_profile (test_server.DirectoryHTTPTest.test_unregister_key_only_wrong_key_cannot_delete_other_profile) ... ok\ntest_unregister_removes_profile (test_server.DirectoryHTTPTest.test_unregister_removes_profile) ... ok\ntest_unregister_wrong_key_cannot_delete_other_profile (test_server.DirectoryHTTPTest.test_unregister_wrong_key_cannot_delete_other_profile) ... ok\ntest_client_key_trusts_headers_only_from_loopback (test_server.ProxyAndMigrationTest.test_client_key_trusts_headers_only_from_loopback) ... ok\ntest_migrates_old_schema_and_backfills_expiry (test_server.ProxyAndMigrationTest.test_migrates_old_schema_and_backfills_expiry) ... ok\ntest_ip_prefix_and_global_limits (test_server.RateLimiterTest.test_ip_prefix_and_global_limits) ... ok\ntest_ipv6_prefix_is_64 (test_server.RateLimiterTest.test_ipv6_prefix_is_64) ... ok\n\n----------------------------------------------------------------------\nRan 16 tests in 0.558s\n\nOK\n"
+        }
+      ],
+      "manual_acceptance": [
+        "Relay access control/rate-limit/retention tests added with 0.3.0 service"
+      ]
+    },
+    {
+      "id": "10",
+      "name": "Attachment handling",
+      "stage": "0.3.0",
+      "status": "PLANNED",
+      "checks_status": "PLANNED",
+      "checks": [],
+      "manual_acceptance": [
+        "Encrypted attachments upload/download with interruption, low storage and TTL expiry tests"
+      ]
+    },
+    {
+      "id": "11",
+      "name": "Notifications and background execution",
+      "stage": "0.3.0",
+      "status": "PLANNED",
+      "checks_status": "PLANNED",
+      "checks": [],
+      "manual_acceptance": [
+        "Push payload contains 0 plaintext fields; background/battery test matrix recorded"
+      ]
+    },
+    {
+      "id": "12",
+      "name": "User experience and accessibility",
+      "stage": "0.2.9",
+      "status": "PASS",
+      "checks_status": "PASS",
+      "checks": [
+        {
+          "name": "lint_policy",
+          "command": [
+            "python3",
+            "scripts/check_lint_policy.py"
+          ],
+          "optional": false,
+          "returncode": 0,
+          "status": "PASS",
+          "stdout_tail": "{\n  \"schema\": \"secret-squirrel-lint-policy-report-v1\",\n  \"errors\": 0,\n  \"warnings\": 42,\n  \"issue_ids\": [\n    \"GradleDependency\",\n    \"IconLauncherShape\",\n    \"MonochromeLauncherIcon\",\n    \"ObsoleteSdkInt\",\n    \"UnusedResources\",\n    \"VectorPath\"\n  ],\n  \"unreviewed_issue_ids\": [],\n  \"documented_warning_count\": 42,\n  \"status\": \"PASS\",\n  \"failures\": []\n}\n",
+          "stderr_tail": ""
+        }
+      ],
+      "manual_acceptance": [
+        "All 42 lint warnings reviewed/dispositioned in docs/LINT.md; 0 errors",
+        "Manual screen and accessibility pass on emulator and physical phones"
+      ]
+    },
+    {
+      "id": "13",
+      "name": "Automated regression testing",
+      "stage": "all",
+      "status": "PASS",
+      "checks_status": "PASS",
+      "checks": [
+        {
+          "name": "two_consecutive_clean_runs",
+          "command": [
+            "python3",
+            "tools/ss-devtools/check.py",
+            "--runs",
+            "2"
+          ],
+          "optional": false,
+          "returncode": 0,
+          "status": "PASS",
+          "stdout_tail": "Private local results: /tmp/ss-check-xv2wexpu\nreport validator self-test passed (13 rejection cases + 2 valid cases)\nRunning gradle-1\n12 report files; 84 tests, 84 passed, 0 failures, 0 errors, 0 skipped (optional: none); 20 mandatory test cases verified\nreport validator self-test passed (13 rejection cases + 2 valid cases)\nRunning gradle-2\n12 report files; 84 tests, 84 passed, 0 failures, 0 errors, 0 skipped (optional: none); 20 mandatory test cases verified\nPASS for selected checks only. No device or release approval.\n",
+          "stderr_tail": ""
+        }
+      ],
+      "manual_acceptance": [
+        "Two consecutive clean runs from a clean commit; mandatory named cases pass"
+      ]
+    },
+    {
+      "id": "14",
+      "name": "OWASP MASVS compliance",
+      "stage": "all",
+      "status": "MANUAL_REQUIRED",
+      "checks_status": "MANUAL_REQUIRED",
+      "checks": [],
+      "manual_acceptance": [
+        "MASVS/Echo Chamber assessment recorded with no unaccepted high/critical findings",
+        "Release report refreshed for the target commit"
+      ]
+    },
+    {
+      "id": "15",
+      "name": "Build integrity and software supply chain",
+      "stage": "all",
+      "status": "PASS",
+      "checks_status": "PASS",
+      "checks": [
+        {
+          "name": "osv_dependency_check",
+          "command": [
+            "python3",
+            "scripts/check_dependencies.py"
+          ],
+          "optional": false,
+          "returncode": 0,
+          "status": "PASS",
+          "stdout_tail": "{\n  \"schema\": \"secret-squirrel-dependency-report-v1\",\n  \"ecosystem\": \"Maven\",\n  \"source\": \"app/build.gradle\",\n  \"dependencies_checked\": 13,\n  \"dependencies\": [\n    {\n      \"group\": \"com.google.guava\",\n      \"artifact\": \"guava\",\n      \"version\": \"33.7.2-android\"\n    },\n    {\n      \"group\": \"androidx.core\",\n      \"artifact\": \"core-ktx\",\n      \"version\": \"1.13.1\"\n    },\n    {\n      \"group\": \"androidx.exifinterface\",\n      \"artifact\": \"exifinterface\",\n      \"version\": \"1.4.2\"\n    },\n    {\n      \"group\": \"androidx.appcompat\",\n      \"artifact\": \"appcompat\",\n      \"version\": \"1.7.0\"\n    },\n    {\n      \"group\": \"com.google.android.material\",\n      \"artifact\": \"material\",\n      \"version\": \"1.12.0\"\n    },\n    {\n      \"group\": \"androidx.constraintlayout\",\n      \"artifact\": \"constraintlayout\",\n      \"version\": \"2.1.4\"\n    },\n    {\n      \"group\": \"androidx.lifecycle\",\n      \"artifact\": \"lifecycle-runtime-ktx\",\n      \"version\": \"2.8.7\"\n    },\n    {\n      \"group\": \"junit\",\n      \"artifact\": \"junit\",\n      \"version\": \"4.13.2\"\n    },\n    {\n      \"group\": \"org.json\",\n      \"artifact\": \"json\",\n      \"version\": \"20261213\"\n    },\n    {\n      \"group\": \"androidx.test.ext\",\n      \"artifact\": \"junit\",\n      \"version\": \"1.2.1\"\n    },\n    {\n      \"group\": \"androidx.test\",\n      \"artifact\": \"runner\",\n      \"version\": \"1.6.2\"\n    },\n    {\n      \"group\": \"androidx.test\",\n      \"artifact\": \"rules\",\n      \"version\": \"1.6.1\"\n    },\n    {\n      \"group\": \"androidx.test\",\n      \"artifact\": \"core-ktx\",\n      \"version\": \"1.6.1\"\n    }\n  ],\n  \"vulnerabilities\": [],\n  \"status\": \"PASS\",\n  \"note\": \"Direct declared dependencies only; transitive coverage via CI/Gradle dependency review is a follow-up.\"\n}\n",
+          "stderr_tail": ""
+        },
+        {
+          "name": "release_script_syntax",
+          "command": [
+            "bash",
+            "-n",
+            "scripts/verify-release-evidence.sh"
+          ],
+          "optional": false,
+          "returncode": 0,
+          "status": "PASS",
+          "stdout_tail": "",
+          "stderr_tail": ""
+        }
+      ],
+      "manual_acceptance": [
+        "Production-signed release evidence generated only with production keystore; CI green",
+        "Dependabot enabled; licenses/NOTICEs updated for new dependencies"
+      ]
+    },
+    {
+      "id": "16",
+      "name": "Independent release verification",
+      "stage": "all",
+      "status": "MANUAL_REQUIRED",
+      "checks_status": "MANUAL_REQUIRED",
+      "checks": [],
+      "manual_acceptance": [
+        "Independent human security assessment completed before production security claims",
+        "F05 physical two-phone matrix and release-owner sign-off recorded"
+      ]
+    }
+  ],
+  "counts": {
+    "PASS": 8,
+    "PARTIAL": 1,
+    "PLANNED": 4,
+    "MANUAL_REQUIRED": 3
+  }
+}
