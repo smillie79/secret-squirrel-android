@@ -169,6 +169,22 @@ impl MlsFfiClient {
         let client = lock(self.inner.lock())?;
         Ok(safety_number(client.identity(), &other.into())?)
     }
+
+    /// Export spike-only plaintext state for encrypted persistence tests.
+    /// The caller must encrypt it with Keystore-backed AES-GCM before storing it.
+    pub fn export_state(&self) -> Result<Vec<u8>, FfiError> {
+        let client = lock(self.inner.lock())?;
+        Ok(client.export_state()?)
+    }
+}
+
+/// Restore a client from state produced by `MlsFfiClient::export_state`.
+/// The caller is responsible for decrypting and authenticating stored state first.
+#[uniffi::export]
+pub fn ffi_import_client_state(state: Vec<u8>) -> Result<Arc<MlsFfiClient>, FfiError> {
+    Ok(Arc::new(MlsFfiClient {
+        inner: Mutex::new(MlsClient::import_state(&state)?),
+    }))
 }
 
 #[uniffi::export]

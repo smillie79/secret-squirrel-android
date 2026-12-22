@@ -1,0 +1,80 @@
+{
+  "schema": "secret-squirrel-openmls-dev-app-integration-v1",
+  "generated_at": "2026-12-22T09:05:33Z",
+  "gradle_property": "-PssMlsSpike=true",
+  "default_build": {
+    "application_id": "au.com.whiterabbit.secretsquirrels",
+    "version_name": "0.2.8",
+    "version_code": 10,
+    "contains_libss_mls": false,
+    "contains_libjnidispatch": false,
+    "result": "PASS"
+  },
+  "dev_build": {
+    "application_id": "au.com.whiterabbit.secretsquirrels.mlsdev",
+    "version_name": "0.2.8-mlsdev",
+    "version_code": 10,
+    "min_sdk": 29,
+    "target_sdk": 36,
+    "abis": ["arm64-v8a", "x86_64"],
+    "apk_bytes": 25745690,
+    "libss_mls_arm64_sha256": "7f2b00d89b313c7bd8cd2d99c1bf4610838ab9895879db8c34cbabaf0c14d02b",
+    "libss_mls_x86_64_sha256": "81bed1b472f68792f8946e68baf3275fe9abbbd4285f82348687606e93490f01",
+    "generated_bindings_sha256": "75b12a2388a82ad6aa0a0ec4acc168b960e6488cc2604f32f0e9c5808309b1f7",
+    "native_libs": [
+      "lib/arm64-v8a/libss_mls.so",
+      "lib/arm64-v8a/libjnidispatch.so",
+      "lib/x86_64/libss_mls.so",
+      "lib/x86_64/libjnidispatch.so"
+    ],
+    "zipalign_16kb": "PASS",
+    "debug_signed": true,
+    "result": "PASS"
+  },
+  "state_protection": {
+    "class": "au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevStore",
+    "keystore_algorithm": "AES-256-GCM (AndroidKeyStore alias ss_mls_dev_state_key_v1)",
+    "aad": "ss-mls-dev-v1:<handle>",
+    "persistence": "Android AtomicFile in app private filesDir; plaintext MLS state export is never written to disk",
+    "ffi_export_import": "MlsFfiClient.exportState / ffiImportClientState added in UniFFI boundary",
+    "result": "PASS"
+  },
+  "device_tests": {
+    "emulator": {
+      "device": "wr-api34(AVD) - 14",
+      "class": "au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevStoreInstrumentedTest",
+      "tests": 1,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "time_seconds": 0.834,
+      "evidence": "spike/openmls/evidence/android-dev-app-mlsdev-emulator-test.xml",
+      "result": "PASS"
+    },
+    "galaxy_s24": {
+      "device": "SM-S928B - Android 17",
+      "class": "au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevStoreInstrumentedTest",
+      "tests": 1,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "time_seconds": 1.386,
+      "evidence": "spike/openmls/evidence/android-dev-app-mlsdev-s24-test.xml",
+      "result": "PASS"
+    }
+  },
+  "checks": {
+    "dev_package_suffix_isolated_from_production": true,
+    "default_build_excludes_dev_native_libs": true,
+    "dev_apk_contains_both_abis_16kb_aligned": true,
+    "keystore_sealed_state_not_plaintext_on_disk": true,
+    "sealed_state_not_containing_handle_or_schema_canary": true,
+    "tampered_state_rejected": true,
+    "state_copied_to_other_handle_aad_rejected": true,
+    "reload_restores_identities_and_group": true,
+    "post_reload_bidirectional_messages_decrypt": true,
+    "post_reload_replay_rejected": true,
+    "safety_numbers_equal": true
+  },
+  "result": "PASS"
+}

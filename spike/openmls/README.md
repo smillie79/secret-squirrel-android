@@ -17,6 +17,7 @@ claim is made.
 | Temporary relay and offline recovery | Prototype PASS on host | Two independent Rust peer processes through the temporary HTTP relay: encrypted exchange, offline queue, relay restart recovery, replay rejection, dedup, TTL expiry, plaintext-canary scan = 0 |
 | Android device + host peer via relay | PASS on emulator + host and Galaxy S24 + host | Independent peers each talk HTTP to the relay via `adb reverse`: 21 checks including cold process restart, state restore, post-reboot bidirectional messages and replay rejection — `evidence/device-relay-emulator-host.json`, `evidence/device-relay-s24-host.json` (S24 `SM-S928B`, Android 17, arm64-v8a) |
 | Persistent session recovery | PASS for process restart | `export_state`/`import_state` restores identity, signing key and MLS group; Rust test 6/6 plus emulator+host and S24+host cold-restart tests. Full device reboot test pending |
+| Development-only app integration | PASS on emulator + Galaxy S24 | `-PssMlsSpike=true` builds a debug-only `au.com.whiterabbit.secretsquirrels.mlsdev` APK (production package untouched) with `libss_mls.so` + JNA for arm64-v8a/x86_64 (16 KB aligned). `MlsDevStore` seals exported state with Android Keystore AES-256-GCM (AAD bound to handle) via AtomicFile; instrumentation test passes emulator + S24 (`SM-S928B`, Android 17): group exchange, safety numbers, tamper and cross-handle AAD rejection, encrypted reload restores identity/group, post-reload bidirectional messages and replay rejection — `evidence/android-dev-app-integration.json`, `evidence/android-dev-app-mlsdev-*.xml`. Default build contains no dev native libs |
 | Two physical devices through the relay | On hold | Harness supports `--device-a <serial> --device-b <serial>`; holding for spouse permission before using the second S24 |
 | Official RFC 9420 test vectors | PASS | OpenMLS v0.9.2 KAT suite: 13 + 2 tests pass against the pinned IETF `mls-implementations` vectors (commit `66e31c5`), all 16 vector SHA-256 values verified — `evidence/rfc9420-vectors.json` |
 | Cross-implementation live interop | PASS on host (direct) | OpenMLS 0.9.2 <-> mls-rs 0.58.2 (RustCrypto 0.24.0): OpenMLS creates the group from an mls-rs KeyPackage, mls-rs joins the OpenMLS Welcome, bidirectional application messages and follow-up decrypt, replays rejected, plaintext canaries absent — 13/13 checks, `evidence/cross-impl-mls-rs.json`. IETF `mls-interop` gRPC harness and reverse group-creator role not yet run |
@@ -92,6 +93,23 @@ Build Android artifacts and regenerate Kotlin bindings:
 ```bash
 ANDROID_HOME=/path/to/android-sdk spike/openmls/scripts/build-android.sh
 ```
+
+Build and test the **development-only** app integration (requires the artifacts
+above; omitted unless `-PssMlsSpike=true`; uses a separate `.mlsdev` application id
+so it can be installed beside production):
+
+```bash
+# debug-only APK with OpenMLS + JNA + Keystore-sealed MlsDevStore
+ANDROID_HOME=/path/to/android-sdk ./gradlew -PssMlsSpike=true :app:assembleDebug
+
+# instrumentation test on emulator or a selected device (S24 used with ANDROID_SERIAL)
+ANDROID_HOME=/path/to/android-sdk ANDROID_SERIAL=<serial> \
+  ./gradlew -PssMlsSpike=true :app:connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevStoreInstrumentedTest
+```
+
+The default `./gradlew :app:assembleDebug` build remains unchanged and contains no
+`libss_mls.so` or JNA libraries.
 
 Run the ARM64 native probe on a connected physical phone:
 

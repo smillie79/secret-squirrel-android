@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<testsuite name="au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevStoreInstrumentedTest" tests="1" failures="0" errors="0" skipped="0" time="0.834" timestamp="2026-12-22T08:55:13" hostname="localhost">
+  <properties>
+    <property name="device" value="wr-api34(AVD) - 14" />
+    <property name="flavor" value="" />
+    <property name="project" value=":app" />
+  </properties>
+  <testcase name="openMlsStateIsKeystoreSealedAndSurvivesReload" classname="au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevStoreInstrumentedTest" time="0.258" />
+</testsuite>
