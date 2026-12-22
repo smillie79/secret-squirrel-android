@@ -33,6 +33,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
@@ -48,7 +49,15 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.exifinterface.media.ExifInterface
+import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -58,8 +67,6 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 class MainActivity : AppCompatActivity() {
-
-    private enum class DirectoryRemovalStatus { NOT_APPLICABLE, CONFIRMED, UNCONFIRMED }
 
     private sealed class Dest {
         object Welcome : Dest()
@@ -104,6 +111,8 @@ class MainActivity : AppCompatActivity() {
     /** Tracks privacy-state generation and identity epoch across threads. */
     private val directorySync = DirectorySyncCoordinator()
     private var directorySyncRetryScheduled = false
+    private var directoryHandleRetryCount = 0
+    private var identityDeletionInProgress = false
     @Volatile
     private var nearbyRevealInFlight = false
     private var nearbyFlowGeneration = 0
@@ -879,11 +888,12 @@ class MainActivity : AppCompatActivity() {
         if (raw != null) {
             val invite = Invites.parse(raw)
             if (invite != null && !(invite.token.isNotBlank() && invite.isExpired())) {
-                val contact = findOrCreateContact(invite)
-                backStack.clear()
-                backStack.addLast(Dest.Chats)
-                current = Dest.FirstContact(contact.id)
-                render()
+                openInviteContact(invite) { contact ->
+                    backStack.clear()
+                    backStack.addLast(Dest.Chats)
+                    current = Dest.FirstContact(contact.id)
+                    render()
+                }
                 return
             }
         }
@@ -958,13 +968,14 @@ class MainActivity : AppCompatActivity() {
                             val state = store.recordPinFailure(failedAt)
                             val limit = store.wipeAfterFailures()
                             if (limit > 0 && state.failures >= limit) {
-                                val removal = resetEverything()
-                                Ui.alert(
-                                    this,
-                                    "Secret Squirrel was erased",
-                                    "There were $limit incorrect PINs in a row, so your identity and all chats on this phone were deleted, as set in Settings.\n\n" +
-                                        directoryRemovalMessage(removal)
-                                )
+                                beginIdentityDeletion { removal ->
+                                    Ui.alert(
+                                        this@MainActivity,
+                                        "Secret Squirrel was erased",
+                                        "There were $limit incorrect PINs in a row, so your identity and all chats on this phone were deleted, as set in Settings.\n\n" +
+                                            directoryRemovalMessage(removal)
+                                    )
+                                }
                                 return@runOnUiThread
                             }
                             val nextWait = PinAttempts.remaining(state.lockedUntil, failedAt)
@@ -986,41 +997,102 @@ class MainActivity : AppCompatActivity() {
                     "There is no recovery. Resetting the app deletes your identity, keys and all chats on this phone.",
                     "Reset app"
                 ) {
-                    val removal = resetEverything()
-                    Ui.alert(this, "App reset", directoryRemovalMessage(removal))
+                    beginIdentityDeletion { removal ->
+                        Ui.alert(this@MainActivity, "App reset", directoryRemovalMessage(removal))
+                    }
                 }
             })
         }
     }
 
-    private fun resetEverything(): DirectoryRemovalStatus {
+    private fun showDeletionPendingDialog(): AlertDialog {
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(16), dp(24), 0)
+            addView(ProgressBar(this@MainActivity).apply {
+                isIndeterminate = true
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            })
+            addView(Ui.muted(this@MainActivity, "Removing your directory entry before erasing this phone's data…", 13f).apply {
+                setPadding(0, dp(10), 0, 0)
+            })
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Deleting identity…")
+            .setView(wrap)
+            .setCancelable(false)
+            .create()
+        Ui.secureDialog(this, dialog)
+        return dialog
+    }
+
+    /**
+     * Lifecycle-aware deletion: attempt directory removal asynchronously with a bounded
+     * timeout, then destroy local data and keys only after that attempt completes or
+     * times out. No thread join happens on the UI thread.
+     */
+    private fun beginIdentityDeletion(onComplete: (DirectoryRemovalStatus) -> Unit) {
+        if (identityDeletionInProgress) return
+        identityDeletionInProgress = true
+        val target = IdentityDeletion.targetFor(
+            sessionUnlocked = sessionUnlocked,
+            hasIdentity = hasIdentity,
+            handle = data.identity.handle,
+            fingerprint = data.identity.fingerprint,
+            keystoreFingerprint = IdentityKeyStore.publicFingerprint(),
+            keystoreHasKey = IdentityKeyStore.hasKey(),
+        )
         // Invalidate any queued/in-flight directory sync for the identity being deleted.
         directorySync.invalidateIdentity()
         directorySyncRetryScheduled = false
         nearbyRevealInFlight = false
-        val identityForDirectory = data.identity.copy()
-        var removal = DirectoryRemovalStatus.NOT_APPLICABLE
-        if (identityForDirectory.handle.isNotBlank() && identityForDirectory.fingerprint.isNotBlank()) {
-            var unregisterOk = false
-            val unregisterThread = Thread {
-                unregisterOk = try {
-                    DirectoryClient.unregister(identityForDirectory)
-                } catch (_: Exception) {
-                    // The local identity is still deleted even if the directory is unreachable.
-                    false
+        val pending = showDeletionPendingDialog()
+        lifecycleScope.launch {
+            var removal = DirectoryRemovalStatus.UNCONFIRMED
+            try {
+                removal = when (target) {
+                    DeletionDirectoryTarget.NeverRegistered -> DirectoryRemovalStatus.NOT_APPLICABLE
+                    DeletionDirectoryTarget.CannotConfirm -> DirectoryRemovalStatus.UNCONFIRMED
+                    is DeletionDirectoryTarget.Remove -> withTimeoutOrNull(DELETION_TIMEOUT_MS) {
+                        suspendCancellableCoroutine { cont ->
+                            // Queue on the single-thread io executor so any in-flight
+                            // registration and its stale-row cleanup finish first.
+                            io.execute {
+                                val result = try {
+                                    DirectoryClient.unregister(target.handle, target.fingerprint)
+                                } catch (_: Exception) {
+                                    DirectoryUnregisterResult.UNAVAILABLE
+                                }
+                                if (cont.isActive) cont.resume(result)
+                            }
+                        }
+                    }?.toRemovalStatus() ?: DirectoryRemovalStatus.UNAVAILABLE
+                }
+            } finally {
+                withContext(NonCancellable) {
+                    finishLocalWipe()
+                    try {
+                        pending.dismiss()
+                    } catch (_: Exception) {
+                    }
+                    identityDeletionInProgress = false
+                    if (!isFinishing && !isDestroyed) onComplete(removal)
                 }
             }
-            unregisterThread.start()
-            try {
-                unregisterThread.join(2000)
-            } catch (_: InterruptedException) {
-            }
-            removal = if (!unregisterThread.isAlive && unregisterOk) {
-                DirectoryRemovalStatus.CONFIRMED
-            } else {
-                DirectoryRemovalStatus.UNCONFIRMED
-            }
         }
+    }
+
+    private fun DirectoryUnregisterResult.toRemovalStatus(): DirectoryRemovalStatus = when (this) {
+        DirectoryUnregisterResult.REMOVED -> DirectoryRemovalStatus.REMOVED
+        DirectoryUnregisterResult.ALREADY_ABSENT -> DirectoryRemovalStatus.ALREADY_ABSENT
+        DirectoryUnregisterResult.UNCONFIRMED -> DirectoryRemovalStatus.UNCONFIRMED
+        DirectoryUnregisterResult.UNAVAILABLE -> DirectoryRemovalStatus.UNAVAILABLE
+    }
+
+    private fun finishLocalWipe() {
         uiHandler.removeCallbacksAndMessages(null)
         stopPlayback()
         abortRecordingSilently()
@@ -1029,6 +1101,8 @@ class MainActivity : AppCompatActivity() {
         hasIdentity = false
         sessionUnlocked = true
         pinBusy = false
+        directoryHandleRetryCount = 0
+        directorySyncRetryScheduled = false
         draftHandle = ""
         draftName = ""
         draftAvatar = "ss_shadow"
@@ -1041,18 +1115,10 @@ class MainActivity : AppCompatActivity() {
         pinError = ""
         backStack.clear()
         current = Dest.Welcome
-        render()
-        return removal
+        if (!isFinishing && !isDestroyed) render()
     }
 
-    private fun directoryRemovalMessage(status: DirectoryRemovalStatus): String = when (status) {
-        DirectoryRemovalStatus.CONFIRMED ->
-            "Local identity deleted. Directory removal confirmed."
-        DirectoryRemovalStatus.UNCONFIRMED ->
-            "Local identity deleted. Directory removal is unconfirmed — if the directory was not reached, the profile expires automatically within 90 days."
-        DirectoryRemovalStatus.NOT_APPLICABLE ->
-            "Local identity deleted."
-    }
+    private fun directoryRemovalMessage(status: DirectoryRemovalStatus): String = IdentityDeletion.message(status)
 
     // --------------------------------------------------------------------- tabs
 
@@ -2617,17 +2683,17 @@ class MainActivity : AppCompatActivity() {
         }
         io.execute {
             if (!directorySync.isCurrent(request)) return@execute
-            val ok = try {
+            val result = try {
                 DirectoryClient.register(identity, settings)
             } catch (_: Exception) {
-                false
+                DirectoryRegisterResult.FAILED
             }
             if (!directorySync.isIdentityCurrent(request)) {
                 // The identity was deleted while this request was in flight; remove the
                 // stale directory row it may just have created.
-                if (ok) {
+                if (result == DirectoryRegisterResult.REGISTERED) {
                     try {
-                        DirectoryClient.unregister(identity)
+                        DirectoryClient.unregister(identity.handle, identity.fingerprint)
                     } catch (_: Exception) {
                     }
                 }
@@ -2642,26 +2708,52 @@ class MainActivity : AppCompatActivity() {
                 // Revalidate epoch + generation on the UI thread immediately before touching
                 // pending state: a privacy change may have happened while this callback was queued.
                 if (!directorySync.isCurrent(request)) return@runOnUiThread
-                if (ok) {
-                    if (directorySync.shouldClearPending(request, data.settings.directorySyncPending)) {
-                        data.settings.directorySyncPending = false
-                        save()
-                    }
-                } else if (!directorySyncRetryScheduled) {
-                    directorySyncRetryScheduled = true
-                    uiHandler.postDelayed({
-                        directorySyncRetryScheduled = false
-                        if (directorySync.isCurrent(request) &&
-                            data.settings.directorySyncPending &&
-                            data.settings.onboardingDone &&
-                            hasIdentity && sessionUnlocked
-                        ) {
-                            syncDirectoryProfile()
+                when (result) {
+                    DirectoryRegisterResult.REGISTERED -> {
+                        directoryHandleRetryCount = 0
+                        if (directorySync.shouldClearPending(request, data.settings.directorySyncPending)) {
+                            data.settings.directorySyncPending = false
+                            save()
                         }
-                    }, DIRECTORY_SYNC_RETRY_MS)
+                    }
+                    DirectoryRegisterResult.HANDLE_TAKEN -> handleDirectoryHandleClash()
+                    DirectoryRegisterResult.FAILED -> if (!directorySyncRetryScheduled) {
+                        directorySyncRetryScheduled = true
+                        uiHandler.postDelayed({
+                            directorySyncRetryScheduled = false
+                            if (directorySync.isCurrent(request) &&
+                                data.settings.directorySyncPending &&
+                                data.settings.onboardingDone &&
+                                hasIdentity && sessionUnlocked
+                            ) {
+                                syncDirectoryProfile()
+                            }
+                        }, DIRECTORY_SYNC_RETRY_MS)
+                    }
                 }
             }
         }
+    }
+
+    private fun handleDirectoryHandleClash() {
+        if (!hasIdentity || !sessionUnlocked || data.identity.handle.isBlank()) return
+        val previous = data.identity.handle
+        val candidate = HandleClaimPolicy.nextHandle(previous, directoryHandleRetryCount)
+        if (candidate == null) {
+            directorySyncRetryScheduled = false
+            Ui.alert(
+                this,
+                "Handle unavailable",
+                "Secret Squirrel could not claim $previous in the directory after several attempts. Choose another handle when you next edit your profile, or try again later."
+            )
+            return
+        }
+        directoryHandleRetryCount++
+        data.identity.handle = candidate
+        save()
+        updateNearbyDiscovery()
+        Ui.toast(this, "That handle was already taken. Your new handle is $candidate")
+        syncDirectoryProfile()
     }
 
     private fun updateNearbyDiscovery() {
@@ -2773,7 +2865,7 @@ class MainActivity : AppCompatActivity() {
             c.displayName.contains(q, ignoreCase = true) ||
                 c.handle.contains(qLower, ignoreCase = true) ||
                 (c.handle.isNotBlank() && c.handle.removePrefix("#") == qLower.removePrefix("#")) ||
-                (c.phone.isNotBlank() && c.phone.replace(" ", "").contains(q.replace(" ", ""))) ||
+                (c.phone.isNotBlank() && PhoneNumbers.matchesSaved(c.phone, q)) ||
                 (c.email.isNotBlank() && c.email.equals(q, ignoreCase = true))
         }.sortedBy { it.label().lowercase() }
         if (matched.isNotEmpty()) {
@@ -2816,13 +2908,12 @@ class MainActivity : AppCompatActivity() {
                         card.addView(Ui.heading(this, handle, 20f))
                         card.addView(Ui.muted(this, "That #handle is not in the directory. You can still add it as a local contact and start a local conversation.", 13f).apply { setPadding(0, dp(6), 0, dp(8)) })
                         card.addView(Ui.compactButton(this, "Add as local contact") {
-                            val contact = Contact(
+                            val contact = ContactPolicy.newDiscoveredContact(
                                 handle = handle,
                                 displayName = "",
                                 avatar = "ss_pip",
                                 fingerprint = "",
-                                discoveredVia = "handle",
-                                localOnly = true
+                                discoveredVia = "handle"
                             )
                             data.contacts.add(contact)
                             save()
@@ -2867,11 +2958,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun openDirectoryResult(result: DirectoryResult) {
         val existing = data.contacts.firstOrNull { it.handle.equals(result.handle, ignoreCase = true) }
-        if (existing != null &&
-            existing.fingerprint.isNotBlank() &&
-            result.fingerprint.isNotBlank() &&
-            !existing.fingerprint.equals(result.fingerprint, ignoreCase = true)
-        ) {
+        if (existing != null && ContactPolicy.changesSavedKey(existing, result.fingerprint)) {
             Ui.confirm(
                 this,
                 "Identity changed — verification required",
@@ -2882,28 +2969,23 @@ class MainActivity : AppCompatActivity() {
             }
             return
         }
-        val contact = existing ?: Contact(
+        val contact = existing ?: ContactPolicy.newDiscoveredContact(
             handle = result.handle,
             displayName = result.displayName,
             avatar = result.safeAvatar(),
             fingerprint = result.fingerprint,
-            discoveredVia = "directory",
-            localOnly = true
+            discoveredVia = "directory"
         ).also { data.contacts.add(it) }
         saveDirectoryContact(contact, result)
     }
 
     private fun saveDirectoryContact(contact: Contact, result: DirectoryResult) {
-        val fingerprintChanged = contact.fingerprint.isNotBlank() &&
-            result.fingerprint.isNotBlank() &&
-            !contact.fingerprint.equals(result.fingerprint, ignoreCase = true)
-        if (fingerprintChanged) {
-            contact.keyChanged = true
-            contact.verified = false
-        }
         if (result.displayName.isNotBlank()) contact.displayName = result.displayName
-        if (result.fingerprint.isNotBlank()) contact.fingerprint = result.fingerprint
-        contact.profileSigned = result.cardVerified
+        if (result.fingerprint.isNotBlank()) {
+            ContactPolicy.applyFingerprint(contact, result.fingerprint, profileSigned = result.cardVerified)
+        } else {
+            contact.profileSigned = result.cardVerified
+        }
         save()
         navigate(Dest.FirstContact(contact.id))
     }
@@ -2985,11 +3067,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun openNearbyResult(peer: NearbyPeer) {
         val existing = data.contacts.firstOrNull { it.handle.equals(peer.handle, ignoreCase = true) }
-        if (existing != null &&
-            existing.fingerprint.isNotBlank() &&
-            peer.fingerprint.isNotBlank() &&
-            !existing.fingerprint.equals(peer.fingerprint, ignoreCase = true)
-        ) {
+        if (existing != null && ContactPolicy.changesSavedKey(existing, peer.fingerprint)) {
             Ui.confirm(
                 this,
                 "Identity changed — verification required",
@@ -3000,28 +3078,23 @@ class MainActivity : AppCompatActivity() {
             }
             return
         }
-        val contact = existing ?: Contact(
+        val contact = existing ?: ContactPolicy.newDiscoveredContact(
             handle = peer.handle,
             displayName = peer.displayName,
             avatar = peer.safeAvatar(),
             fingerprint = peer.fingerprint,
-            discoveredVia = "nearby",
-            localOnly = true
+            discoveredVia = "nearby"
         ).also { data.contacts.add(it) }
         saveNearbyContact(contact, peer)
     }
 
     private fun saveNearbyContact(contact: Contact, peer: NearbyPeer) {
-        val fingerprintChanged = contact.fingerprint.isNotBlank() &&
-            peer.fingerprint.isNotBlank() &&
-            !contact.fingerprint.equals(peer.fingerprint, ignoreCase = true)
-        if (fingerprintChanged) {
-            contact.keyChanged = true
-            contact.verified = false
-        }
         if (peer.displayName.isNotBlank()) contact.displayName = peer.displayName
-        if (peer.fingerprint.isNotBlank()) contact.fingerprint = peer.fingerprint
-        contact.profileSigned = peer.publicKey.isNotBlank()
+        if (peer.fingerprint.isNotBlank()) {
+            ContactPolicy.applyFingerprint(contact, peer.fingerprint, profileSigned = peer.publicKey.isNotBlank())
+        } else {
+            contact.profileSigned = peer.publicKey.isNotBlank()
+        }
         save()
         navigate(Dest.FirstContact(contact.id))
     }
@@ -3183,8 +3256,9 @@ class MainActivity : AppCompatActivity() {
                 } else if (invite.token.isNotBlank() && invite.isExpired()) {
                     Ui.toast(this, "That invite has expired. Ask for a new invite link.")
                 } else {
-                    val contact = findOrCreateContact(invite)
-                    navigate(Dest.FirstContact(contact.id))
+                    openInviteContact(invite) { contact ->
+                        navigate(Dest.FirstContact(contact.id))
+                    }
                 }
             }
             .setNegativeButton("Cancel", null)
@@ -3192,22 +3266,48 @@ class MainActivity : AppCompatActivity() {
         Ui.secureDialog(this, dialog)
     }
 
+    /**
+     * Open an invite contact. If the invite names a known handle with a different key,
+     * require explicit confirmation before replacing the saved fingerprint; never
+     * silently upgrade an attacker-supplied key.
+     */
+    private fun openInviteContact(invite: Invite, onOpen: (Contact) -> Unit) {
+        val existing = data.contacts.firstOrNull { it.handle.equals(invite.handle, ignoreCase = true) }
+        if (existing != null && ContactPolicy.changesSavedKey(existing, invite.fingerprint)) {
+            Ui.confirm(
+                this,
+                "Identity changed — verification required",
+                "This invite presents a different identity key for ${invite.handle}. Only continue if they reinstalled or replaced their phone. The contact will be marked as needing safety-number verification.",
+                "Replace key and continue"
+            ) {
+                onOpen(findOrCreateContact(invite))
+            }
+            return
+        }
+        onOpen(findOrCreateContact(invite))
+    }
+
     private fun findOrCreateContact(invite: Invite): Contact {
         val existing = data.contacts.firstOrNull { it.handle.equals(invite.handle, ignoreCase = true) }
         if (existing != null) {
-            if (invite.fingerprint.isNotBlank()) existing.fingerprint = invite.fingerprint
+            if (invite.fingerprint.isNotBlank()) {
+                val same = existing.fingerprint.equals(invite.fingerprint, ignoreCase = true)
+                ContactPolicy.applyFingerprint(
+                    existing,
+                    invite.fingerprint,
+                    profileSigned = if (same) existing.profileSigned else false
+                )
+            }
             if (!existing.isFriend) existing.invited = true
             save()
             return existing
         }
-        val contact = Contact(
+        val contact = ContactPolicy.newDiscoveredContact(
             handle = invite.handle,
             displayName = "",
             avatar = "ss_pip",
             fingerprint = invite.fingerprint,
             discoveredVia = "invite",
-            localOnly = true,
-            isFriend = false,
             invited = true
         )
         data.contacts.add(contact)
@@ -4030,12 +4130,13 @@ class MainActivity : AppCompatActivity() {
                         "This permanently deletes your identity, keys and all chats on this phone. It cannot be undone.",
                         "Delete everything"
                     ) {
-                        val removal = resetEverything()
-                        Ui.alert(
-                            this@MainActivity,
-                            "Identity deleted",
-                            directoryRemovalMessage(removal)
-                        )
+                        beginIdentityDeletion { removal ->
+                            Ui.alert(
+                                this@MainActivity,
+                                "Identity deleted",
+                                directoryRemovalMessage(removal)
+                            )
+                        }
                     }
                 }
             }
@@ -4424,6 +4525,7 @@ class MainActivity : AppCompatActivity() {
         private const val WIPE_AFTER_FAILED_PINS = 10
         private const val INVITE_TTL_MS = 7L * 24 * 60 * 60 * 1000
         private const val DIRECTORY_SYNC_RETRY_MS = 30_000L
+        private const val DELETION_TIMEOUT_MS = 6_000L
     }
 }
 
