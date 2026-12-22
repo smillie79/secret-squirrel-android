@@ -42,9 +42,10 @@ The script:
    instrumentation XML must exist, contain at least one test, and report zero failures
    and zero errors; lint report must exist and contain zero errors. Missing or empty
    reports fail evidence generation;
-4. verifies the APK with `apksigner verify --verbose --print-certs`, requiring v2 and
-   v3 signatures (v1 disabled per `app/build.gradle`) and the expected production
-   certificate SHA-256
+4. verifies the APK with `apksigner verify --verbose --print-certs`, requiring a valid
+   APK Signature Scheme v3 signature (the app's minSdk is 29 and AGP emits v3-only when
+   both v2/v3 are enabled; the script records the actual v1/v2/v3 statuses) and the
+   expected production certificate SHA-256
    `b46d37be7376d7d9d4cfbfaf70839be5cb353ab248d612f0bfca60050d4a6f94`
    (override only for a documented key rotation);
 5. verifies the AAB with `jarsigner -verify -strict -certs` and reads the AAB signing
