@@ -1,3 +1,6 @@
 [bindings.kotlin]
 package_name = "au.com.whiterabbit.secretsquirrels.mls"
 cdylib_name = "ss_mls"
+# Use the Android-specific cleaner (API 34 SystemCleaner with JNA fallback)
+# instead of JVM java.lang.ref.Cleaner, which lint flags for minSdk 29.
+android_cleaner = true

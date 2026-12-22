@@ -7395,3 +7395,10 @@ as this file.
 Commercial support may be available, please e-mail
 twall[at]users[dot]sf[dot]net.
 ```
+
+## Optional text lab dependencies
+
+The debug client uses Square OkHttp 4.12.0, transitive Okio / Okio JVM and
+Kotlin standard library (Apache License 2.0). See tools/torlab/Apache-2.0.txt.
+The separate Python lab gateway uses websockets 16.0 (BSD 3-Clause).
+See tools/torlab/websockets-LICENSE.txt for the upstream notice.

@@ -77,7 +77,8 @@ class MlsDevMessaging(
         toHandle: String,
         kind: String,
         ciphertext: ByteArray,
-        senderFingerprint: String = ""
+        senderFingerprint: String = "",
+        route: String = "TOR"
     ): MlsDevEnvelope {
         val envelope = MlsDevEnvelope.create(
             from = handle,
@@ -86,20 +87,24 @@ class MlsDevMessaging(
             ciphertext = ciphertext,
             identityEpoch = identityEpoch,
             senderFingerprint = senderFingerprint
-        )
+        ).copy(route = route)
         val queued = outbox.load(identityEpoch).toMutableList()
-        if (queued.none { it.id == envelope.id }) {
-            queued.add(envelope)
-            outbox.save(identityEpoch, queued)
+        val existing = queued.firstOrNull { it.id == envelope.id }
+        if (existing != null) {
+            require(existing.route == route) { "Conflicting delivery route" }
+            return existing
         }
+        queued.add(envelope)
+        outbox.save(identityEpoch, queued)
         return envelope
     }
 
     @Synchronized
-    fun encryptAndQueue(toHandle: String, plaintext: ByteArray): MlsDevEnvelope {
+    fun encryptAndQueue(toHandle: String, plaintext: ByteArray, route: String = "TOR"): MlsDevEnvelope {
+        require(route == "TOR" || route == "DIRECT")
         val ciphertext = client.encrypt(plaintext)
         stateStore.save(client)
-        return queueOutgoing(toHandle, MlsDevEnvelope.KIND_APPLICATION, ciphertext)
+        return queueOutgoing(toHandle, MlsDevEnvelope.KIND_APPLICATION, ciphertext, route = route)
     }
 
     @Synchronized

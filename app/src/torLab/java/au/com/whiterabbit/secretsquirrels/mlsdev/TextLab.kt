@@ -1,0 +1,190 @@
+package au.com.whiterabbit.secretsquirrels.mlsdev
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Context
+import android.os.Bundle
+import android.util.Base64
+import android.view.WindowManager
+import android.widget.*
+import org.json.JSONObject
+import java.util.concurrent.Executors
+
+private val worker = Executors.newSingleThreadExecutor()
+private fun ByteArray.b64() = Base64.encodeToString(this, Base64.NO_WRAP)
+private fun String.bytes64() = Base64.decode(this, Base64.NO_WRAP)
+
+/** One lab pair per epoch. MLS state stays exclusively in MlsDevStore. */
+private class PairStore(val context: Context, val me: String, val token: String) {
+    private val peer = if (me=="#lab-a") "#lab-b" else "#lab-a"
+    private val epoch = LabConfig.EPOCH
+    private val prefix = "torlab_${epoch}_${me.last()}"
+    fun run(op:String, fingerprint:String, message:String, ticket:Route.Ticket, wire:Wire):String {
+        val mode=ticket.mode.name
+        ticket.check(mode)
+        fun request(action:String, body:JSONObject=JSONObject())=wire.call(ticket,token,me,action,body)
+        val session=MlsDevMessaging(context,me,epoch,prefix+"_key",
+            prefix+"_state.bin",prefix+"_out.bin",prefix+"_in.bin")
+        try {
+            val id=session.identity()
+            fun summary():String {
+                val q=session.outboxEnvelopes()
+                return "$me • verify this on the other device\n${id.fingerprint}\n"+
+                    "Queued: ${q.size} • next route: ${q.firstOrNull()?.route ?: "none"}"
+            }
+            fun flush():String {
+                var n=0
+                for(item in session.outboxEnvelopes()) {
+                    if(item.route!=mode) return "Stopped. Next envelope requires ${item.route}.\n"+summary()
+                    ticket.check(item.route)
+                    check(item.from==me && item.to==peer && item.identityEpoch==epoch)
+                    val result=request("send",JSONObject().put("kind",item.kind)
+                        .put("ciphertext_b64",item.ciphertext.b64()))
+                    check(result.getString("id").matches(Regex("[0-9a-f]{32}")))
+                    check(session.ackOutbox(item.id))
+                    n++
+                }
+                return "Relay accepted $n. Delivery unconfirmed.\n"+summary()
+            }
+            val valid=fingerprint.matches(Regex("[a-f0-9]{64}"))
+            when(op) {
+                "Show test identity" -> return summary()
+                "Check route" -> { request("health"); return "Relay reached via $mode\n"+summary() }
+                "Retry queue" -> return flush()
+                "Publish B key" -> {
+                    check(me=="#lab-b" && session.outboxEnvelopes().isEmpty())
+                    request("publish",JSONObject().put("identity_fingerprint",id.fingerprint)
+                        .put("key_package_b64",session.createKeyPackage().b64()))
+                }
+                "Pair A with B" -> {
+                    check(me=="#lab-a" && valid && session.outboxEnvelopes().isEmpty())
+                    check(runCatching { session.snapshot() }.isFailure)
+                    val pkg=request("take")
+                    check(pkg.getString("identity_fingerprint")==fingerprint && pkg.getString("handle")==peer)
+                    val start=session.createGroup(pkg.getString("key_package_b64").bytes64(),peer,fingerprint)
+                    session.queueOutgoing(peer,MlsDevEnvelope.KIND_WELCOME,start.welcome,id.fingerprint,mode)
+                    return flush()
+                }
+                "Queue text","Send text" -> {
+                    val plain=message.toByteArray()
+                    check(message.isNotBlank() && plain.size<=4096 && session.outboxEnvelopes().size<50)
+                    try { session.encryptAndQueue(peer,plain,mode) } finally { plain.fill(0) }
+                    if(op=="Queue text") return "Queued via $mode.\n"+summary()
+                    return try { flush() } catch (_:Exception) { "Send unconfirmed. Check queue before retry.\n"+summary() }
+                }
+                "Receive" -> {
+                    val rows=request("inbox").getJSONArray("envelopes")
+                    val incoming=ArrayList<MlsDevEnvelope>()
+                    val receipts=ArrayList<String>()
+                    for(i in 0 until rows.length()) {
+                        val row=rows.getJSONObject(i)
+                        val kind=row.getString("kind")
+                        val welcome=kind==MlsDevEnvelope.KIND_WELCOME
+                        require(row.getString("sender")==peer && (welcome || kind==MlsDevEnvelope.KIND_APPLICATION))
+                        if(welcome && (!valid || me!="#lab-b")) return "Enter A’s verified fingerprint first."
+                        receipts.add(row.getString("id"))
+                        incoming.add(MlsDevEnvelope.create(peer,me,kind,
+                            row.getString("ciphertext_b64").bytes64(),epoch,if(welcome) fingerprint else "").copy(route=mode))
+                    }
+                    session.receive(incoming)
+                    val result=session.drainInbox()
+                    // Never acknowledge rejected or unrecognised items.
+                    val accepted=result.messages.map { it.envelopeId }.toSet()
+                    var pending=0
+                    for((i,item) in incoming.withIndex()) {
+                        if(item.id !in accepted && !(item.kind==MlsDevEnvelope.KIND_WELCOME &&
+                            result.joinedGroups.isNotEmpty() && result.rejected.none { it.envelopeId==item.id })) continue
+                        try { check(request("ack",JSONObject().put("id",receipts[i])).getBoolean("acked")) }
+                        catch (_:Exception) { pending++ }
+                    }
+                    val lines=result.messages.joinToString("\n") {
+                        try { String(it.plaintext,Charsets.UTF_8) } finally { it.plaintext.fill(0) }
+                    }
+                    return "Joined ${result.joinedGroups.size} • received ${result.messages.size} • rejected ${result.rejected.size} • unconfirmed ACKs $pending\n"+lines
+                }
+                else -> error("Unexpected operation")
+            }
+            return "Request complete.\n"+summary()
+        } finally { session.close() }
+    }
+}
+
+class TextLab : Activity() {
+    private lateinit var credential: EditText
+    private lateinit var msg: EditText
+    private val route=Route()
+    private val wire=Wire()
+    private lateinit var status:TextView
+    private lateinit var mode:TextView
+    private var generation=0
+    private var busy=false
+    private fun reset() {
+        generation++
+        route.selectTor()
+        wire.cancel()
+        mode.text="Tor only • Orbot SOCKS on 127.0.0.1:${LabConfig.SOCKS}"
+        status.text="Tap Show test identity to check queued state."
+    }
+    override fun onPause() { reset(); credential.text.clear(); msg.text.clear(); super.onPause() }
+    override fun onCreate(savedInstanceState:Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        val col=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(40,88,40,100) }
+        setContentView(ScrollView(this).apply { addView(col) })
+        fun label(s:String)=TextView(this).apply { text=s; textSize=16f; col.addView(this) }
+        fun button(s:String, action:()->Unit) {
+            col.addView(Button(this).apply { text=s; isAllCaps=false; setOnClickListener { action() } })
+        }
+        label("Secret Squirrel   /   Text lab").textSize=24f
+        label("Development only. Use synthetic data. This screen covers test texts and keys only. No background delivery. Other features keep their existing routes.")
+        mode=label("")
+        status=label("").apply { setTextIsSelectable(true) }
+        reset()
+        button("Use Tor only") { reset() }
+        button("Allow direct WSS…") {
+            AlertDialog.Builder(this).setTitle("Expose this connection’s IP?")
+                .setMessage("The relay may link your IP to this test identity and its previous activity. Direct access ends when you leave this screen. Tor-queued messages stay on Tor.")
+                .setNegativeButton("Keep current route",null)
+                .setPositiveButton("Use direct WSS") { _,_ ->
+                    reset(); route.confirmDirect(); mode.text="Direct WSS • relay can see IP"
+                }.show()
+        }
+        val role=CheckBox(this).apply { text="This phone is B (unchecked = A)"; col.addView(this) }
+        fun field(prompt:String)=EditText(this).apply {
+            hint=prompt; isSaveEnabled=false; inputType=android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            col.addView(this)
+        }
+        credential=field("Temporary token for this phone").apply {
+            inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            importantForAutofill=android.view.View.IMPORTANT_FOR_AUTOFILL_NO
+        }
+        val fp=field("Other phone’s 64-character fingerprint")
+        msg=field("Test text • up to 4096 bytes")
+        role.setOnCheckedChangeListener { _,_-> reset(); credential.text.clear(); fp.text.clear(); msg.text.clear() }
+        for(op in listOf("Show test identity","Check route","Publish B key","Pair A with B","Receive","Queue text","Send text","Retry queue")) {
+            button(op) {
+                if(!busy) {
+                    busy=true
+                    val ticket=route.ticket()
+                    val token=credential.text.toString().trim()
+                    val v=generation
+                    val who=if(role.isChecked) "#lab-b" else "#lab-a"
+                    val f=fp.text.toString().trim()
+                    val text=msg.text.toString()
+                    status.text="Working via ${ticket.mode}…"
+                    worker.execute {
+                        val result=runCatching { PairStore(applicationContext,who,token).run(op,f,text,ticket,wire) }
+                        runOnUiThread {
+                            busy=false
+                            if(v==generation && !isDestroyed) {
+                                status.text=result.getOrElse { "Could not confirm. Check role, token, fingerprint and network. Show test identity before retrying. No automatic route change." }
+                                if(result.isSuccess && op in listOf("Queue text","Send text") && msg.text.toString()==text) msg.text.clear()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
