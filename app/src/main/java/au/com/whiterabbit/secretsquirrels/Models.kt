@@ -98,7 +98,9 @@ data class SettingsState(
     var defaultDisappearing: Int = 0,
     var autoDownload: String = "wifi",
     /** Opt-in discovery for mixed Secret Squirrel <-> Comsend chats (off by default). */
-    var discoverComsend: Boolean = false
+    var discoverComsend: Boolean = false,
+    /** True until the current discovery/profile state has been confirmed by the directory. */
+    var directorySyncPending: Boolean = false
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("onboardingDone", onboardingDone)
@@ -116,6 +118,7 @@ data class SettingsState(
         .put("defaultDisappearing", defaultDisappearing)
         .put("autoDownload", autoDownload)
         .put("discoverComsend", discoverComsend)
+        .put("directorySyncPending", directorySyncPending)
 
     companion object {
         fun fromJson(o: JSONObject): SettingsState = SettingsState(
@@ -133,7 +136,8 @@ data class SettingsState(
             previews = o.optString("previews", "sender"),
             defaultDisappearing = o.optInt("defaultDisappearing"),
             autoDownload = o.optString("autoDownload", "wifi"),
-            discoverComsend = o.optBoolean("discoverComsend")
+            discoverComsend = o.optBoolean("discoverComsend"),
+            directorySyncPending = o.optBoolean("directorySyncPending")
         )
     }
 }

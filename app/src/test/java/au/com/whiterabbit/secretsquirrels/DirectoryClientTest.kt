@@ -1,9 +1,15 @@
 package au.com.whiterabbit.secretsquirrels
 
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.security.KeyPairGenerator
+import java.security.MessageDigest
+import java.security.Signature
+import java.util.Base64
 
 class DirectoryClientTest {
     private val fingerprint = "ab".repeat(32)
@@ -100,5 +106,86 @@ class DirectoryClientTest {
     fun emptySearchResultsParse() {
         assertTrue(DirectoryClient.parseSearchResults("{\"results\":[]}").isEmpty())
         assertTrue(DirectoryClient.parseSearchResults("{}").isEmpty())
+    }
+
+    @Test
+    fun publicCardCanonicalMatchesServerOrder() {
+        assertEquals(
+            listOf("ss-card-v1", "#pinkelephant", "Ian", fingerprint, "PUB", "ss_shadow").joinToString("\n"),
+            DirectoryClient.publicCardCanonical("#pinkelephant", "Ian", fingerprint, "PUB", "ss_shadow")
+        )
+    }
+
+    @Test
+    fun signedPublicCardVerifiesAndTamperingIsRejected() {
+        val pair = KeyPairGenerator.getInstance("EC").apply { initialize(256) }.generateKeyPair()
+        val publicKey = Base64.getEncoder().encodeToString(pair.public.encoded)
+        val fp = MessageDigest.getInstance("SHA-256")
+            .digest(pair.public.encoded)
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        val card = DirectoryClient.publicCardCanonical("#pinkelephant", "Ian", fp, publicKey, "ss_shadow")
+        val signer = Signature.getInstance("SHA256withECDSA").apply {
+            initSign(pair.private)
+            update(card.toByteArray(Charsets.UTF_8))
+        }
+        val signature = Base64.getEncoder().encodeToString(signer.sign())
+        assertTrue(DirectoryClient.verifyPublicCard("#pinkelephant", "Ian", fp, publicKey, "ss_shadow", signature))
+        assertFalse(DirectoryClient.verifyPublicCard("#pinkelephant", "Mallory", fp, publicKey, "ss_shadow", signature))
+        assertFalse(DirectoryClient.verifyPublicCard("#pinkelephant", "Ian", fingerprint, publicKey, "ss_shadow", signature))
+    }
+
+    @Test
+    fun parseSearchResultsDropsInvalidCardsAndMarksLegacyUnverified() {
+        val pair = KeyPairGenerator.getInstance("EC").apply { initialize(256) }.generateKeyPair()
+        val publicKey = Base64.getEncoder().encodeToString(pair.public.encoded)
+        val fp = MessageDigest.getInstance("SHA-256")
+            .digest(pair.public.encoded)
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        val card = DirectoryClient.publicCardCanonical("#pinkelephant", "Ian", fp, publicKey, "ss_shadow")
+        val signer = Signature.getInstance("SHA256withECDSA").apply {
+            initSign(pair.private)
+            update(card.toByteArray(Charsets.UTF_8))
+        }
+        val signature = Base64.getEncoder().encodeToString(signer.sign())
+        val body = JSONObject().put(
+            "results",
+            JSONArray()
+                .put(
+                    JSONObject()
+                        .put("handle", "#pinkelephant")
+                        .put("display_name", "Ian")
+                        .put("fingerprint", fp)
+                        .put("avatar", "ss_shadow")
+                        .put("match", "handle")
+                        .put("public_key", publicKey)
+                        .put("public_signature", signature)
+                )
+                .put(
+                    JSONObject()
+                        .put("handle", "#tampered")
+                        .put("display_name", "Mallory")
+                        .put("fingerprint", fp)
+                        .put("avatar", "ss_shadow")
+                        .put("match", "name")
+                        .put("public_key", publicKey)
+                        .put("public_signature", signature)
+                )
+                .put(
+                    JSONObject()
+                        .put("handle", "#legacy")
+                        .put("display_name", "Legacy")
+                        .put("fingerprint", "cd".repeat(32))
+                        .put("avatar", "ss_pip")
+                        .put("match", "name")
+                        .put("public_key", "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAElegacy")
+                        .put("public_signature", "")
+                )
+        ).toString()
+        val results = DirectoryClient.parseSearchResults(body)
+        assertEquals(2, results.size)
+        assertEquals("#pinkelephant", results[0].handle)
+        assertTrue(results[0].cardVerified)
+        assertEquals("#legacy", results[1].handle)
+        assertFalse(results[1].cardVerified)
     }
 }

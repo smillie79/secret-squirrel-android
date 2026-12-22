@@ -1,6 +1,6 @@
 # Secret Squirrel — Privacy policy
 
-**Last updated:** 21 December 2026
+**Last updated:** 22 December 2026 (version 0.2.8)
 **Canonical public version:** https://comsend.com.au/secret-squirrel/privacy/
 
 Secret Squirrel is a separate, local-first private messaging app from White Rabbit
@@ -46,7 +46,9 @@ Squirrel's end-to-end protection: optional mixed chats with Comsend users.
 - It does not sell, rent or trade personal information.
 - It does not record calls and the app provides no call recording feature.
 - It does not upload your messages or media to a server in this preview. Directory
-  search queries are not logged or stored.
+  search queries and request bodies are not logged or stored by the directory service
+  or recorded by its edge proxy; the proxy logs only a redacted placeholder, status and
+  byte count without the query or client IP.
 
 ## 4. Optional profile details and discovery switches
 
@@ -68,25 +70,37 @@ directory/relay must enforce the same rule before delivering a connection or mes
 ## 4b. People search directory and Nearby discovery
 
 **Directory.** To let people find you, the app registers your `#handle`, public key
-fingerprint, optional mascot avatar key and your discovery switch settings with the
-Secret Squirrel directory at `https://comsend.com.au/secret-squirrel/api/v1/` over
-HTTPS. Registration is signed with your on-device identity key. If **Discoverable by
-name** is on, the directory stores your display name; if it is off, no display name is
-stored. If **Discoverable by phone** or **Discoverable by email** is on, the raw value is
-sent over HTTPS to the directory only to compute a keyed HMAC-SHA256 lookup hash; the
-raw phone number and email address are not stored or logged. Search queries are sent
-over HTTPS, are not logged or stored, and results never show a matched phone number or
-email address. The directory processes your IP address in memory for rate limiting only
-and does not store or log it. There is no bulk listing or contact upload. When you turn
-a discovery switch off, your next sync updates the directory and removes the
-corresponding hash.
+fingerprint, optional mascot avatar key, your discovery switch settings and a self-signed
+public identity card with the Secret Squirrel directory at
+`https://comsend.com.au/secret-squirrel/api/v1/` over HTTPS. Registration is signed with
+your on-device identity key. If **Discoverable by name** is on, the directory stores your
+display name; if it is off, no display name is stored. If **Discoverable by phone** or
+**Discoverable by email** is on, the raw value is sent over HTTPS to the directory only to
+compute a keyed HMAC-SHA256 lookup hash; the raw phone number and email address are not
+stored or logged, and the edge and web proxies exclude the directory API from request
+logging and the CrowdSec/ModSecurity WAF body inspection. Search queries are sent over HTTPS, are not logged or stored,
+and results never show a matched phone number or email address. Search results include
+the identity's self-signed public card so your app can verify that the directory did not
+alter the handle, display name, avatar or fingerprint; entries created by older app
+versions without a card are labelled unverified. The directory processes your IP address
+in memory for rate limiting only and does not store or log it; limits apply per IP, per
+IPv4 /24 or IPv6 /64 prefix and globally. There is no bulk listing or contact upload.
+When you turn a discovery switch off, your next sync updates the directory and removes
+the corresponding hash. The app keeps a pending-sync flag until the directory confirms
+the change and retries after launch, after unlock and while the app is open. If the app
+cannot be reached, the stored profile expires automatically after 90 days without a
+refresh; deleting your identity attempts signed removal immediately.
 
 **Nearby.** **Discoverable nearby** is off by default. While it is on and the app is
-open, the app answers same-Wi-Fi discovery probes on the local network with your
-`#handle`, display name, public key fingerprint and mascot avatar key. Nearby search
-sends a local-network probe and lists replies. No server is involved and no location
+open, the app answers same-Wi-Fi discovery probes with only a one-time random discovery
+ID and challenge; it does not send your handle, display name, fingerprint or avatar in
+response to a probe. A nearby user can send a reveal request tied to that one-time ID and
+challenge. Your phone shows a confirmation prompt, and your `#handle`, display name,
+public key fingerprint and mascot avatar key are sent only if you approve. Pending
+requests expire after 45 seconds, challenges are single-use, replies are rate-limited,
+and no persistent identifier is broadcast. No server is involved and no location
 permission is requested; nothing leaves the local network. The responder stops when the
-app is closed or the switch is turned off.
+app is closed, backgrounded or the switch is turned off.
 
 **Permissions.** The app requests `INTERNET` for the directory and local-network search,
 and Wi-Fi state/multicast permissions for nearby discovery. It does not request
@@ -139,6 +153,11 @@ records are held separately by Comsend.
   app's storage or uninstall the app.
 - There is no account recovery or server-side copy. Deleting the app or clearing storage
   removes the identity, keys, messages, media and contacts permanently.
+- A directory profile is kept only while refreshed and expires automatically after 90
+  days without a refresh. Deleting your identity sends a signed removal request
+  immediately; if the phone is offline or the app is uninstalled before that request
+  completes, the profile still expires at the end of its 90-day period and cannot be
+  refreshed without the destroyed key.
 - An optional setting can erase everything after 10 incorrect PINs in a row.
 
 ## 9. Contact and complaints

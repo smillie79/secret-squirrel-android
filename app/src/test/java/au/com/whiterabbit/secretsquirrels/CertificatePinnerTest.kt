@@ -73,4 +73,27 @@ class CertificatePinnerTest {
             CertificatePinner.checkSpkiPins("relay.white-rabbit.com.au", pinned, 1830211200000L)
         )
     }
+
+    @Test
+    fun pinEnforcementFailsClosedOnMismatchAndExpiry() {
+        val now = 1798761600000L
+        assertTrue(CertificatePinner.Result.MATCH.isAllowed())
+        assertTrue(CertificatePinner.Result.NOT_APPLICABLE.isAllowed())
+        assertFalse(CertificatePinner.Result.NO_MATCH.isAllowed())
+        assertFalse(CertificatePinner.Result.PIN_SET_EXPIRED.isAllowed())
+        assertFalse(
+            CertificatePinner.checkSpkiPins(
+                "comsend.com.au",
+                listOf("not-a-pin"),
+                now
+            ).isAllowed()
+        )
+        assertFalse(
+            CertificatePinner.checkSpkiPins(
+                "comsend.com.au",
+                listOf(CertificatePinner.ISRG_ROOT_X2_SPKI_SHA256),
+                CertificatePinner.RELAY_PIN_SET_EXPIRY_MILLIS
+            ).isAllowed()
+        )
+    }
 }
