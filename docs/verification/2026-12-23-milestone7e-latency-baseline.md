@@ -1,6 +1,7 @@
 # Milestone 7E groundwork — stage timing instrumentation and emulator baseline (2026-12-23)
 
-**Branch:** `development/0.3.0-torlab`  
+**Branch:** `development/0.3.0-torlab`
+
 **Status:** **7E — Capacity and performance remains PENDING** for physical devices. This note
 records the instrumentation and an emulator-only baseline to locate where latency originates.
 
