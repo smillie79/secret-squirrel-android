@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run the host-side OpenMLS spike checks: Rust tests/lint, relay tests, native
-# probe and the two-process relay/offline-recovery harness.
+# probe, the two-process relay/offline-recovery harness and the 10k reliability
+# assessment.
 set -euo pipefail
 
 SPIKE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -20,3 +21,5 @@ echo "== relay tests =="
 (cd relay && python3 -m unittest -v test_relay)
 echo "== two-process relay/offline-recovery spike =="
 python3 scripts/run_relay_spike.py --evidence evidence/relay-spike-host.json
+echo "== 10,000-message reliability assessment =="
+scripts/run_10k_reliability.sh
