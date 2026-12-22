@@ -1,0 +1,109 @@
+{
+  "schema": "secret-squirrel-loop-gate-report-v1",
+  "generated_at": "2026-12-22T06:10:55.729935+00:00",
+  "commit": "2584705de11f4a9d5ab5d4f59d51ce4e937c6347",
+  "dirty": false,
+  "counts": {
+    "PASS": 9,
+    "PLANNED": 4,
+    "MANUAL_REQUIRED": 3
+  },
+  "loops": [
+    {
+      "id": "01",
+      "name": "Architecture and modularity",
+      "stage": "0.2.9",
+      "status": "PASS"
+    },
+    {
+      "id": "02",
+      "name": "Android lifecycle and concurrency",
+      "stage": "0.2.9",
+      "status": "PASS"
+    },
+    {
+      "id": "03",
+      "name": "Identity and authentication",
+      "stage": "0.2.9",
+      "status": "PASS"
+    },
+    {
+      "id": "04",
+      "name": "Cryptographic library integration",
+      "stage": "0.3.0",
+      "status": "PASS"
+    },
+    {
+      "id": "05",
+      "name": "Local storage and deletion",
+      "stage": "0.2.9",
+      "status": "PASS"
+    },
+    {
+      "id": "06",
+      "name": "Message delivery correctness",
+      "stage": "0.3.0",
+      "status": "PLANNED"
+    },
+    {
+      "id": "07",
+      "name": "Network reliability",
+      "stage": "0.3.1",
+      "status": "PLANNED"
+    },
+    {
+      "id": "08",
+      "name": "Metadata and privacy",
+      "stage": "0.4.0",
+      "status": "MANUAL_REQUIRED"
+    },
+    {
+      "id": "09",
+      "name": "Server reliability and access controls",
+      "stage": "0.2.9",
+      "status": "PASS"
+    },
+    {
+      "id": "10",
+      "name": "Attachment handling",
+      "stage": "0.3.0",
+      "status": "PLANNED"
+    },
+    {
+      "id": "11",
+      "name": "Notifications and background execution",
+      "stage": "0.3.0",
+      "status": "PLANNED"
+    },
+    {
+      "id": "12",
+      "name": "User experience and accessibility",
+      "stage": "0.2.9",
+      "status": "PASS"
+    },
+    {
+      "id": "13",
+      "name": "Automated regression testing",
+      "stage": "all",
+      "status": "PASS"
+    },
+    {
+      "id": "14",
+      "name": "OWASP MASVS compliance",
+      "stage": "all",
+      "status": "MANUAL_REQUIRED"
+    },
+    {
+      "id": "15",
+      "name": "Build integrity and software supply chain",
+      "stage": "all",
+      "status": "PASS"
+    },
+    {
+      "id": "16",
+      "name": "Independent release verification",
+      "stage": "all",
+      "status": "MANUAL_REQUIRED"
+    }
+  ]
+}
