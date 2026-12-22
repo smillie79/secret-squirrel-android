@@ -4,6 +4,7 @@ import javax.net.SocketFactory;
 import java.io.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicLong;
 
 /** The TLS hostname never participates in address selection on this route. */
 public final class OnionSockets extends SocketFactory {
@@ -14,11 +15,14 @@ public final class OnionSockets extends SocketFactory {
     }
     private final byte[] onion;
     private final int socksPort;
-    public OnionSockets(String host, int port) {
+    private final AtomicLong connectedAt;
+    public OnionSockets(String host, int port) { this(host, port, null); }
+    public OnionSockets(String host, int port, AtomicLong connectedAt) {
         if (!host.matches("[a-z2-7]{56}\\.onion") || port < 1 || port > 65535)
             throw new IllegalArgumentException("Invalid Tor configuration");
         onion = host.getBytes(StandardCharsets.US_ASCII);
         socksPort = port;
+        this.connectedAt = connectedAt;
     }
     @Override public Socket createSocket() {
         return new Socket(Proxy.NO_PROXY) {
@@ -47,6 +51,7 @@ public final class OnionSockets extends SocketFactory {
                     int n = type==1 ? 4 : type==4 ? 16 : type==3 ? in.readUnsignedByte() : 0;
                     if (n==0) throw new IOException("Bad SOCKS response");
                     in.readFully(new byte[n+2]);
+                    if (connectedAt != null) connectedAt.set(System.nanoTime());
                 } catch(IOException | RuntimeException error) {
                     close();
                     throw error;

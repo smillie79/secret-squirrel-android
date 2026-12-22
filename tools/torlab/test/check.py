@@ -66,8 +66,10 @@ with tempfile.TemporaryDirectory() as tmp:
             for token in ("",keys["TOR"][b],"bad"):denied(route="TOR",role=a,op="health",token=token)
             denied(route="DIRECT",role=a,op="health",token=keys["TOR"][a])
             denied(route="TOR",role=a,op="health",token=keys["DIRECT"][a])
-            req("TOR",a,"health")
-            req("DIRECT",a,"health")
+            health=req("TOR",a,"health")
+            assert isinstance(health.get("processing_ms"),(int,float)) and health["processing_ms"]>=0
+            health=req("DIRECT",a,"health")
+            assert isinstance(health.get("processing_ms"),(int,float)) and health["processing_ms"]>=0
             req("TOR",a,"health",epoch=202,ok=False)
             req("DIRECT",a,"health",epoch=101,ok=False)
             req("TOR",a,"send",{"text":"PLAINTEXT_CANARY"},ok=False)

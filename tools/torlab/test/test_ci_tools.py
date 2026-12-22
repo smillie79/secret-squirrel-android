@@ -4,6 +4,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import latency_report
 import redact_evidence
 import retry_transient
 import verify_apk
@@ -178,6 +179,32 @@ class DeployScriptTests(unittest.TestCase):
                 capture_output=True, text=True
             )
             self.assertNotEqual(second.returncode, 0)
+
+
+class LatencyReportTests(unittest.TestCase):
+    def test_parses_logcat_lines_and_summarises_stages(self):
+        lines = [
+            '12-23 08:00:00.000  1234  1234 I SS_LATENCY: '
+            '{"phase":"WIRE","stage":"tor_connect","ms":12.5,"op":"send","route":"TOR","role":"#lab-a"}',
+            '12-23 08:00:01.000  1234  1234 I SS_LATENCY: '
+            '{"phase":"WIRE","stage":"tor_connect","ms":17.5,"op":"send","route":"TOR","role":"#lab-a"}',
+            '12-23 08:00:02.000  1234  1234 I SS_LATENCY: '
+            '{"phase":"CLIENT","stage":"local_encrypt_persist","ms":2.25,"op":"Send text","route":"TOR","role":"#lab-a"}',
+            'noise line SECRET_TOKEN_CANARY',
+            '12-23 08:00:03.000  1234  1234 I SS_LATENCY: not-json',
+        ]
+        records = latency_report.parse_lines(lines)
+        self.assertEqual(len(records), 3)
+        report = latency_report.build_report(records)
+        stage = report["stages"]["tor_connect"]
+        self.assertEqual(stage["count"], 2)
+        self.assertEqual(stage["min_ms"], 12.5)
+        self.assertEqual(stage["p50_ms"], 12.5)
+        self.assertEqual(stage["p95_ms"], 17.5)
+        self.assertEqual(stage["max_ms"], 17.5)
+        rendered = json.dumps(report)
+        self.assertNotIn("SECRET_TOKEN_CANARY", rendered)
+        self.assertIn("CLIENT|local_encrypt_persist|Send text|TOR|#lab-a", report["groups"])
 
 
 if __name__ == "__main__":
