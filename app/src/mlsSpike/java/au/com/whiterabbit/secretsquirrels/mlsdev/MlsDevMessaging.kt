@@ -203,6 +203,7 @@ class MlsDevMessaging(
     ): MlsDevEnvelope {
         val control = MlsDevReceipts.encode(receipt.type, receipt.envelopeId)
         val ciphertext = try {
+            faults?.hitReceiptEncryptionFailure()
             client.encrypt(control)
         } finally {
             control.fill(0)
@@ -523,13 +524,18 @@ class MlsDevMessaging(
                         val newLedger = ledger.toMutableList().also { it.add(record) }
                         val newOutbox = outbox.load(identityEpoch).toMutableList()
                         if (deliveryReceiptsEnabled) {
-                            val receiptEnvelope = encryptControlEnvelope(
-                                envelope.from,
-                                MlsDevReceipt(MlsDevReceiptType.DELIVERY, envelope.id),
-                                envelope.route
-                            )
-                            if (newOutbox.none { it.id == receiptEnvelope.id }) {
-                                newOutbox.add(receiptEnvelope)
+                            // A receipt problem must never reject or drop the decrypted message.
+                            try {
+                                val receiptEnvelope = encryptControlEnvelope(
+                                    envelope.from,
+                                    MlsDevReceipt(MlsDevReceiptType.DELIVERY, envelope.id),
+                                    envelope.route
+                                )
+                                if (newOutbox.none { it.id == receiptEnvelope.id }) {
+                                    newOutbox.add(receiptEnvelope)
+                                }
+                            } catch (_: Exception) {
+                                // Message still commits as DELIVERED; receipt is simply not queued.
                             }
                         }
                         commit(
@@ -629,12 +635,17 @@ class MlsDevMessaging(
         ledger[index] = record.copy(state = MlsDevDeliveryState.READ)
         val newOutbox = outbox.load(identityEpoch).toMutableList()
         if (readReceiptsEnabled && record.direction == MlsDevMessageDirection.INBOUND) {
-            val receiptEnvelope = encryptControlEnvelope(
-                record.peer,
-                MlsDevReceipt(MlsDevReceiptType.READ, record.envelopeId),
-                record.route
-            )
-            if (newOutbox.none { it.id == receiptEnvelope.id }) {
+            // A failed read-receipt encryption must not block marking the message READ.
+            val receiptEnvelope = try {
+                encryptControlEnvelope(
+                    record.peer,
+                    MlsDevReceipt(MlsDevReceiptType.READ, record.envelopeId),
+                    record.route
+                )
+            } catch (_: Exception) {
+                null
+            }
+            if (receiptEnvelope != null && newOutbox.none { it.id == receiptEnvelope.id }) {
                 newOutbox.add(receiptEnvelope)
             }
         }

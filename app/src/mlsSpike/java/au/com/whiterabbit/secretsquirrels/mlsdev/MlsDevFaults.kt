@@ -37,6 +37,9 @@ class MlsDevSimulatedCrash(point: MlsDevCrashPoint) :
 class MlsDevSimulatedStorageFailure(point: MlsDevStoragePoint) :
     IOException("Simulated storage failure at $point")
 
+class MlsDevSimulatedReceiptEncryptionFailure :
+    RuntimeException("Simulated receipt encryption failure")
+
 /**
  * One-shot fault injector used by instrumentation tests. [hit]/[hitStorage]
  * clear the armed point before throwing so recovery paths cannot re-trigger
@@ -45,6 +48,7 @@ class MlsDevSimulatedStorageFailure(point: MlsDevStoragePoint) :
 class MlsDevFaults {
     private var crashPoint: MlsDevCrashPoint? = null
     private var storagePoint: MlsDevStoragePoint? = null
+    private var receiptEncryptionFailure = false
 
     fun arm(target: MlsDevCrashPoint) {
         crashPoint = target
@@ -54,9 +58,14 @@ class MlsDevFaults {
         storagePoint = target
     }
 
+    fun armReceiptEncryptionFailure() {
+        receiptEncryptionFailure = true
+    }
+
     fun clear() {
         crashPoint = null
         storagePoint = null
+        receiptEncryptionFailure = false
     }
 
     fun hit(target: MlsDevCrashPoint) {
@@ -70,6 +79,13 @@ class MlsDevFaults {
         if (storagePoint == target) {
             storagePoint = null
             throw MlsDevSimulatedStorageFailure(target)
+        }
+    }
+
+    fun hitReceiptEncryptionFailure() {
+        if (receiptEncryptionFailure) {
+            receiptEncryptionFailure = false
+            throw MlsDevSimulatedReceiptEncryptionFailure()
         }
     }
 }

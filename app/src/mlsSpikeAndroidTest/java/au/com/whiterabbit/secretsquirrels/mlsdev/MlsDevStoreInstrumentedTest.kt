@@ -20,6 +20,7 @@ class MlsDevStoreInstrumentedTest {
     private lateinit var context: Context
     private val suffix = System.nanoTime().toString()
     private val keyAlias = "ss_mls_dev_test_key_$suffix"
+    private val bobKeyAlias = "ss_mls_dev_test_key_bob_$suffix"
     private val aliceFile = "ss_mls_dev_test_alice_$suffix.bin"
     private val bobFile = "ss_mls_dev_test_bob_$suffix.bin"
     private val tamperFile = "ss_mls_dev_test_tamper_$suffix.bin"
@@ -28,7 +29,7 @@ class MlsDevStoreInstrumentedTest {
         MlsDevStore(context, "#dev-alice", aliceFile, keyAlias)
     }
     private val bobStore by lazy {
-        MlsDevStore(context, "#dev-bob", bobFile, keyAlias)
+        MlsDevStore(context, "#dev-bob", bobFile, bobKeyAlias)
     }
 
     @Before
@@ -49,6 +50,7 @@ class MlsDevStoreInstrumentedTest {
             File(context.filesDir, "$name.new").delete()
         }
         MlsDevKeystore(keyAlias).deleteKey()
+        MlsDevKeystore(bobKeyAlias).deleteKey()
     }
 
     @Test
@@ -159,5 +161,26 @@ class MlsDevStoreInstrumentedTest {
             alice.close()
             bob.close()
         }
+    }
+
+    @Test
+    fun missingStateFileWithExistingKeyFailsClosedInsteadOfNewIdentity() {
+        val original = aliceStore.loadOrCreate()
+        val fingerprint = original.identity().fingerprint
+        original.close()
+        assertTrue(aliceStore.hasKeystoreKey())
+
+        val stateFile = File(context.filesDir, aliceFile)
+        assertTrue(stateFile.delete())
+        var rejected = false
+        try {
+            aliceStore.loadOrCreate()
+        } catch (_: MlsDevStateMissingException) {
+            rejected = true
+        }
+        assertTrue("missing state with existing key must fail closed", rejected)
+        assertFalse("must not create a new identity state file", stateFile.exists())
+        assertTrue("existing key must remain for recovery", aliceStore.hasKeystoreKey())
+        assertEquals(64, fingerprint.length)
     }
 }

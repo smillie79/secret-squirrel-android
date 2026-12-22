@@ -18,7 +18,8 @@ import java.io.File
 class MlsDevOutboxInboxInstrumentedTest {
     private lateinit var context: Context
     private val suffix = System.nanoTime().toString()
-    private val keyAlias = "ss_mls_dev_queue_key_$suffix"
+    private val aliceKeyAlias = "ss_mls_dev_queue_key_alice_$suffix"
+    private val bobKeyAlias = "ss_mls_dev_queue_key_bob_$suffix"
     private val aliceState = "ss_mls_dev_q_alice_state_$suffix.bin"
     private val aliceOutbox = "ss_mls_dev_q_alice_out_$suffix.bin"
     private val aliceInbox = "ss_mls_dev_q_alice_in_$suffix.bin"
@@ -59,15 +60,16 @@ class MlsDevOutboxInboxInstrumentedTest {
             File(context.filesDir, "$name.bak").delete()
             File(context.filesDir, "$name.new").delete()
         }
-        MlsDevKeystore(keyAlias).deleteKey()
+        MlsDevKeystore(aliceKeyAlias).deleteKey()
+        MlsDevKeystore(bobKeyAlias).deleteKey()
     }
 
     private fun newAlice(epoch: Long = 1L) = MlsDevMessaging(
-        context, ALICE, epoch, keyAlias, aliceState, aliceOutbox, aliceInbox
+        context, ALICE, epoch, aliceKeyAlias, aliceState, aliceOutbox, aliceInbox
     )
 
     private fun newBob(epoch: Long = 1L) = MlsDevMessaging(
-        context, BOB, epoch, keyAlias, bobState, bobOutbox, bobInbox
+        context, BOB, epoch, bobKeyAlias, bobState, bobOutbox, bobInbox
     )
 
     private fun expectStaleEpoch(block: () -> Unit) {
