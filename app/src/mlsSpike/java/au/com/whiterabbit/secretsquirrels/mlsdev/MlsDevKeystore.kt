@@ -31,7 +31,10 @@ internal class MlsDevKeystore(
         private const val VERSION: Byte = 1
         private const val IV_BYTES = 12
         private const val TAG_BITS = 128
-        private const val MAX_PLAINTEXT_BYTES = 8 * 1024 * 1024
+        // Dev-only cap raised to allow the whole-file ledger scalability benchmark
+        // up to 100k records. Production vault storage must chunk/DB-backed state
+        // rather than use monolithic sealed blobs of this size.
+        private const val MAX_PLAINTEXT_BYTES = 64 * 1024 * 1024
     }
 
     private fun keyStore(): KeyStore =

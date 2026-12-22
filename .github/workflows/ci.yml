@@ -197,7 +197,7 @@ jobs:
           profile: pixel_2
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-metrics
-          script: python3 tools/torlab/test/retry_transient.py --attempts 3 --delay 20 -- ./gradlew -PssMlsSpike=true -PssTorLab=true :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevCrashRecoveryInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevJournalResilienceInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevDeliveryGuaranteeInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.TorRouteInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevStoreInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevOutboxInboxInstrumentedTest --console=plain
+          script: python3 tools/torlab/test/retry_transient.py --attempts 3 --delay 20 -- ./gradlew -PssMlsSpike=true -PssTorLab=true :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevCrashRecoveryInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevJournalResilienceInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevDeliveryGuaranteeInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevReceiptsInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.TorRouteInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevStoreInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevOutboxInboxInstrumentedTest --console=plain
 
       - name: Build redacted per-commit evidence
         if: always()
