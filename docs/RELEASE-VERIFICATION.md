@@ -103,6 +103,11 @@ The script:
   shrinking compiles, but these are not release-signed evidence.
 - Directory server unit tests: 16 passed, including key-only unregister for locked-vault
   deletion and `+61`/leading-`0` phone search equivalence.
+- Release evidence script self-test: ran end-to-end against a clean commit using a
+  throwaway self-test keystore with `EXPECTED_CERT_SHA256` overridden and output kept
+  outside the repo. Build, missing-report rejection, APK v3 signature, AAB certificate
+  and provenance equality, and the signed-release install/launch/first-run UI smoke all
+  passed. This proves the script mechanics only and is **not** production-signed evidence.
 - Physical two-phone same-Wi-Fi broadcast/multicast test and physical test matrix:
   pending hardware; do not mark complete until run on two real devices on the same LAN
   (the two-emulator bridge test does not exercise Wi-Fi broadcast/multicast across vendor
