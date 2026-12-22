@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<testsuite name="au.com.whiterabbit.secretsquirrels.mls.MlsBridgeInstrumentedTest" tests="1" failures="0" errors="0" skipped="0" time="0.643" timestamp="2026-12-22T07:23:29" hostname="localhost">
+  <properties>
+    <property name="device" value="wr-api34(AVD) - 14" />
+    <property name="flavor" value="" />
+    <property name="project" value=":app" />
+  </properties>
+  <testcase name="twoClientsExchangeEncryptedMessagesThroughUniFfi" classname="au.com.whiterabbit.secretsquirrels.mls.MlsBridgeInstrumentedTest" time="0.064" />
+</testsuite>

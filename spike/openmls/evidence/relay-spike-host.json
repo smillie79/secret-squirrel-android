@@ -1,0 +1,28 @@
+{
+  "schema": "secret-squirrel-openmls-relay-spike-v1",
+  "generated_at": "2026-12-22T07:24:08.602419+00:00",
+  "protocol": "ss-mls-spike-v1",
+  "openmls": "0.9.2",
+  "peer_binary": "spike/openmls/rust/target/release/ss_mls_peer",
+  "peer_binary_sha256": "d87408a300d31355e38267731c54d6f4313b3e541e5b85da94fbb69d99fd93a9",
+  "relay_script": "spike/openmls/relay/relay.py",
+  "relay_script_sha256": "c762c88e43f54abe897e863657f269212c81e59873b1a5a59ee4e9e656ad7cb6",
+  "checks": {
+    "key_package_fetched": true,
+    "welcome_envelope_delivered": true,
+    "group_established": true,
+    "relay_ciphertext_has_no_plaintext_marker": true,
+    "alice_to_bob_decrypts": true,
+    "bob_to_alice_decrypts": true,
+    "offline_messages_queued": true,
+    "queued_envelopes_survive_relay_restart": true,
+    "fetch_is_repeatable_until_ack": true,
+    "offline_messages_recovered_in_order": true,
+    "queue_drains_after_ack": true,
+    "mls_replay_rejected": true,
+    "duplicate_envelope_idempotent": true,
+    "expired_envelope_is_purged": true,
+    "plaintext_canary_absent_from_relay_files_and_logs": true
+  },
+  "result": "PASS"
+}
