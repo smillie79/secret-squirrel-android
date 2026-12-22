@@ -97,6 +97,14 @@ to the relay and network observers.
   unit-tested against embedded canaries. Lint reports/check logs remain separately uploaded;
   no tokens, plaintext messages or raw instrumentation output are uploaded by the lab job.
 
+**CI verification:** branch run on `1d6fa5a`
+(https://github.com/smillie79/secret-squirrel-android/actions/runs/51042633549) passed both
+`quality` and `torlab` jobs, including the API 34 emulator crash-recovery suite (600 cycles),
+Tor route and existing MLS dev tests, default debug/release APK exclusion checks, lab APK
+build/lint/isolation checks, and per-commit redacted evidence artifacts
+`secret-squirrel-torlab-ci-1d6fa5a06288da9a0380cc3ae0a0b8dd464a5bb7` and
+`secret-squirrel-ci-evidence-1d6fa5a06288da9a0380cc3ae0a0b8dd464a5bb7`.
+
 Details/evidence: `spike/openmls/evidence/android-torlab-crash-metadata.json`. Live Tor,
 Orbot/bridges, packet capture, pin rejection/rotation, network transitions, battery/sleep,
 S24 and two-phone tests remain pending hardware/infrastructure access. Production integration

@@ -74,5 +74,26 @@
     "production vault fold, deletion wipe, chat UI wiring",
     "production E2EE"
   ],
+  "ci_verification": {
+    "commit": "1d6fa5a06288da9a0380cc3ae0a0b8dd464a5bb7",
+    "run_url": "https://github.com/smillie79/secret-squirrel-android/actions/runs/51042633549",
+    "jobs": {
+      "quality": "PASS",
+      "torlab": "PASS"
+    },
+    "torlab_steps_verified": [
+      "host/gateway/probe/relay checks and CI tool unit tests",
+      "OpenMLS Android libraries/bindings build",
+      "default debug + release APK exclusion",
+      "lab APK build + lint + isolation verification",
+      "API 34 emulator crash-recovery (600 cycles) + Tor route + MLS dev tests",
+      "redacted per-commit evidence generation/upload"
+    ],
+    "artifacts": [
+      "secret-squirrel-torlab-ci-1d6fa5a06288da9a0380cc3ae0a0b8dd464a5bb7",
+      "secret-squirrel-ci-evidence-1d6fa5a06288da9a0380cc3ae0a0b8dd464a5bb7"
+    ],
+    "result": "PASS"
+  },
   "result": "PASS_LOCAL_EMULATOR_AND_BRANCH_CI_PENDING_LIVE_TOR"
 }
