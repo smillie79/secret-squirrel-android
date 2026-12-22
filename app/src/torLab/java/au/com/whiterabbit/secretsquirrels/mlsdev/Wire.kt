@@ -7,7 +7,14 @@ import java.net.Proxy
 import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicReference
 
-/** Exactly one request per WSS connection. Never change networks on a failure. */
+/**
+ * Exactly one request per WSS connection. Never change networks on a failure.
+ *
+ * Metadata isolation: every call builds and tears down its own OkHttpClient,
+ * connection pool, dispatcher and DNS/SOCKS stack; there are no shared cookies,
+ * caches or persistent network identifiers between requests or routes. Tor and
+ * direct use separate transport epochs, route headers and runtime credentials.
+ */
 internal class Wire {
     private val active = AtomicReference<WebSocket?>()
     @Synchronized fun cancel() { active.getAndSet(null)?.cancel() }
@@ -16,8 +23,14 @@ internal class Wire {
         val mode = ticket.mode.name
         ticket.check(mode)
         require(token.matches(Regex("[a-f0-9]{64}")))
+        val transportEpoch = TransportIsolation.epochFor(
+            ticket.mode,
+            LabConfig.TOR_EPOCH,
+            LabConfig.DIRECT_EPOCH
+        )
         val host = LabConfig.HOST
         val client = OkHttpClient.Builder().proxy(Proxy.NO_PROXY)
+            .cookieJar(CookieJar.NO_COOKIES).cache(null)
             .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
             .connectTimeout(30, TimeUnit.SECONDS).readTimeout(35, TimeUnit.SECONDS)
             .writeTimeout(20, TimeUnit.SECONDS).protocols(listOf(Protocol.HTTP_1_1))
@@ -29,13 +42,18 @@ internal class Wire {
         }
         val http = client.build()
         val request = Request.Builder().url("wss://$host/text-v1")
-            .header("Authorization", "Bearer " + token).header("X-Lab-Role", who).build()
+            .header("Authorization", "Bearer " + token)
+            .header("X-Lab-Role", who)
+            .header(
+                TransportIsolation.ROUTE_HEADER,
+                TransportIsolation.routeHeader(ticket.mode)
+            ).build()
         val answer = CompletableFuture<String>()
         val listener = object: WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 try {
                     ticket.check(mode)
-                    if (!webSocket.send(JSONObject().put("epoch",LabConfig.EPOCH).put("op",op).put("body",body).toString()))
+                    if (!webSocket.send(JSONObject().put("epoch",transportEpoch).put("op",op).put("body",body).toString()))
                         throw IOException()
                 } catch (_: Exception) { answer.completeExceptionally(IOException()); webSocket.cancel() }
             }
@@ -59,7 +77,10 @@ internal class Wire {
             ticket.check(mode)
             val result = JSONObject(answer.get(55,TimeUnit.SECONDS))
             ticket.check(mode)
-            if (!result.getBoolean("ok") || result.getString("role") != who || result.getLong("epoch") != LabConfig.EPOCH) throw IOException("Relay declined")
+            if (!result.getBoolean("ok") ||
+                result.getString("role") != who ||
+                result.optString("route", "") != mode ||
+                result.getLong("epoch") != transportEpoch) throw IOException("Relay declined")
             return result
         } finally {
             cancel()

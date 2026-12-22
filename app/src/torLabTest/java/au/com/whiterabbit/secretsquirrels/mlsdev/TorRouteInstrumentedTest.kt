@@ -11,14 +11,22 @@ class TorRouteInstrumentedTest {
         val names = listOf(key+"state", key+"out", key+"in")
         fun open() = MlsDevMessaging(ctx, "#lab-a", 101L, key, names[0], names[1], names[2])
         val data = byteArrayOf(1,2,3)
+        assertTrue(LabConfig.TOR_EPOCH != LabConfig.DIRECT_EPOCH)
+        assertEquals(LabConfig.TOR_EPOCH, TransportIsolation.epochFor(Route.Mode.TOR, LabConfig.TOR_EPOCH, LabConfig.DIRECT_EPOCH))
+        assertEquals(LabConfig.DIRECT_EPOCH, TransportIsolation.epochFor(Route.Mode.DIRECT, LabConfig.TOR_EPOCH, LabConfig.DIRECT_EPOCH))
+        assertEquals("TOR", TransportIsolation.routeHeader(Route.Mode.TOR))
+        assertEquals("DIRECT", TransportIsolation.routeHeader(Route.Mode.DIRECT))
+        var fingerprint = ""
         try {
             val first = open()
             try {
+                fingerprint = first.identity().fingerprint
                 first.queueOutgoing("#lab-b", "application", data)
                 first.queueOutgoing("#lab-b", "application", byteArrayOf(4), route="DIRECT")
             } finally { first.close() }
             val next = open()
             try {
+                assertEquals(fingerprint, next.identity().fingerprint)
                 val q = next.outboxEnvelopes()
                 assertEquals(listOf("TOR","DIRECT"), q.map { it.route })
                 val route = Route()

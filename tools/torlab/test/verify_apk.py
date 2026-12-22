@@ -1,0 +1,134 @@
+"""Verify production APK exclusion and Tor lab APK isolation properties."""
+import argparse, hashlib, json, os, re, shutil, subprocess, sys, zipfile
+from pathlib import Path
+
+DEFAULT_PACKAGE = "au.com.whiterabbit.secretsquirrels"
+LAB_PACKAGE = "au.com.whiterabbit.secretsquirrels.mlsdev.torlab"
+MAIN_ACTIVITY = "au.com.whiterabbit.secretsquirrels.MainActivity"
+LAB_ACTIVITY = "au.com.whiterabbit.secretsquirrels.mlsdev.TextLab"
+MLSDEV_DEX_MARKER = b"Lau/com/whiterabbit/secretsquirrels/mlsdev/"
+
+
+def find_build_tool(name):
+    sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or ""
+    candidates = []
+    if sdk:
+        root = Path(sdk) / "build-tools"
+        if root.is_dir():
+            candidates = sorted(root.glob("*/" + name), reverse=True)
+    if candidates:
+        return str(candidates[0])
+    found = shutil.which(name)
+    if found:
+        return found
+    raise RuntimeError("Android build tool not found: " + name)
+
+
+def parse_badging(apk):
+    aapt2 = find_build_tool("aapt2")
+    text = subprocess.check_output([aapt2, "dump", "badging", str(apk)], text=True)
+    pkg_line = re.search(r"^package: .*$", text, re.M)
+    if not pkg_line:
+        raise RuntimeError("could not parse APK package/version")
+    name = re.search(r"name='([^']+)'", pkg_line.group(0))
+    version = re.search(r"versionName='([^']*)'", pkg_line.group(0))
+    if not name or not version:
+        raise RuntimeError("could not parse APK package/version")
+    activities = re.findall(r"^launchable-activity: name='([^']+)'", text, re.M)
+    return name.group(1), version.group(1), activities
+
+
+def inspect(apk):
+    pkg, version, activities = parse_badging(apk)
+    with zipfile.ZipFile(apk) as z:
+        names = z.namelist()
+        native = sorted(n for n in names if re.match(r"^lib/[^/]+/lib(ss_mls|jnidispatch)\.so$", n))
+        has_mlsdev_dex = False
+        for name in names:
+            if re.match(r"^classes[0-9]*\.dex$", name):
+                data = z.read(name)
+                if MLSDEV_DEX_MARKER in data:
+                    has_mlsdev_dex = True
+                    break
+    return {
+        "package": pkg,
+        "version_name": version,
+        "launchable_activities": sorted(activities),
+        "native_dev_libs": native,
+        "has_mlsdev_dex": has_mlsdev_dex,
+    }
+
+
+def check_default(info):
+    failures = []
+    if info["package"] != DEFAULT_PACKAGE:
+        failures.append("unexpected default package: " + info["package"])
+    if info["launchable_activities"] != [MAIN_ACTIVITY]:
+        failures.append("default launchable activities changed: " + repr(info["launchable_activities"]))
+    if info["native_dev_libs"]:
+        failures.append("default APK contains dev native libraries: " + repr(info["native_dev_libs"]))
+    if info["has_mlsdev_dex"]:
+        failures.append("default APK contains mlsdev/Tor lab classes")
+    return failures
+
+
+def check_lab(apk, info, zipalign=True):
+    failures = []
+    if info["package"] != LAB_PACKAGE:
+        failures.append("unexpected lab package: " + info["package"])
+    if sorted(info["launchable_activities"]) != sorted([MAIN_ACTIVITY, LAB_ACTIVITY]):
+        failures.append("unexpected lab launchable activities: " + repr(info["launchable_activities"]))
+    expected_libs = {
+        "lib/arm64-v8a/libss_mls.so", "lib/arm64-v8a/libjnidispatch.so",
+        "lib/x86_64/libss_mls.so", "lib/x86_64/libjnidispatch.so",
+    }
+    if set(info["native_dev_libs"]) != expected_libs:
+        failures.append("unexpected lab native libraries: " + repr(info["native_dev_libs"]))
+    if not info["has_mlsdev_dex"]:
+        failures.append("lab APK is missing mlsdev/Tor lab classes")
+    if zipalign:
+        tool = find_build_tool("zipalign")
+        result = subprocess.run([tool, "-c", "-P", "16", "-v", "4", str(apk)],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if result.returncode != 0:
+            failures.append("APK failed 16 KB zipalign check")
+    return failures
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mode", choices=("default", "lab"), required=True)
+    parser.add_argument("--apk", required=True)
+    parser.add_argument("--json-out")
+    args = parser.parse_args()
+    apk = Path(args.apk)
+    if not apk.is_file():
+        raise SystemExit("APK not found: " + str(apk))
+    info = inspect(apk)
+    failures = check_default(info) if args.mode == "default" else check_lab(apk, info)
+    sha = hashlib.sha256(apk.read_bytes()).hexdigest()
+    record = {
+        "check": "apk_" + args.mode,
+        "result": "PASS" if not failures else "FAIL",
+        "file": apk.name,
+        "sha256": sha,
+        "package": info["package"],
+        "version_name": info["version_name"],
+        "launchable_activities": info["launchable_activities"],
+        "native_dev_libs": info["native_dev_libs"],
+        "has_mlsdev_dex": info["has_mlsdev_dex"],
+        "failures": failures,
+    }
+    if args.json_out:
+        out = Path(args.json_out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(record, indent=2) + "\n")
+    if failures:
+        for item in failures:
+            print("FAIL: " + item, file=sys.stderr)
+        raise SystemExit(1)
+    print("PASS", args.mode, "APK exclusion/isolation:", info["package"], apk.name)
+
+
+if __name__ == "__main__":
+    main()

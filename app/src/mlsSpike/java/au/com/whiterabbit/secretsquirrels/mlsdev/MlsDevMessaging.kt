@@ -16,6 +16,11 @@ import au.com.whiterabbit.secretsquirrels.mls.MlsFfiClient
  * queued envelopes; stale-epoch queues are refused before decryption, and
  * replayed envelopes are rejected by OpenMLS and reported instead of decrypted.
  *
+ * State-changing queue operations use an encrypted write-ahead journal
+ * ([MlsDevStateJournal]): the post-operation MLS state plus outbox/inbox
+ * snapshots are committed before the individual files are replaced, then
+ * replayed idempotently on the next open if a crash interrupted the commit.
+ *
  * Compiled only with `-PssMlsSpike=true`; production vault and UI code untouched.
  */
 class MlsDevMessaging(
@@ -25,7 +30,9 @@ class MlsDevMessaging(
     keyAlias: String = MlsDevKeystore.DEFAULT_ALIAS,
     stateFileName: String = MlsDevStore.DEFAULT_FILE_NAME,
     outboxFileName: String = "ss_mls_dev_outbox.bin",
-    inboxFileName: String = "ss_mls_dev_inbox.bin"
+    inboxFileName: String = "ss_mls_dev_inbox.bin",
+    journalFileName: String = "$stateFileName.journal",
+    private val faults: MlsDevFaults? = null
 ) : AutoCloseable {
     data class DecryptedMessage(
         val envelopeId: String,
@@ -45,7 +52,19 @@ class MlsDevMessaging(
     private val keystore = MlsDevKeystore(keyAlias)
     private val outbox = MlsDevQueueStore(context, handle, "outbox", outboxFileName, keystore)
     private val inbox = MlsDevQueueStore(context, handle, "inbox", inboxFileName, keystore)
-    private val client: MlsFfiClient = stateStore.loadOrCreate()
+    private val journal = MlsDevStateJournal(context, handle, journalFileName, keystore)
+    private val client: MlsFfiClient = run {
+        recoverJournalIfPresent()
+        stateStore.loadOrCreate()
+    }
+
+    private fun recoverJournalIfPresent() {
+        val entry = journal.load(identityEpoch) ?: return
+        stateStore.saveSealed(entry.stateSealed)
+        outbox.save(identityEpoch, entry.outbox)
+        inbox.save(identityEpoch, entry.inbox)
+        journal.clear()
+    }
 
     fun identity(): FfiPublicIdentity = client.identity()
 
@@ -96,6 +115,7 @@ class MlsDevMessaging(
         }
         queued.add(envelope)
         outbox.save(identityEpoch, queued)
+        faults?.hit(MlsDevCrashPoint.AFTER_QUEUE_APPEND_BEFORE_TRANSMISSION)
         return envelope
     }
 
@@ -103,8 +123,37 @@ class MlsDevMessaging(
     fun encryptAndQueue(toHandle: String, plaintext: ByteArray, route: String = "TOR"): MlsDevEnvelope {
         require(route == "TOR" || route == "DIRECT")
         val ciphertext = client.encrypt(plaintext)
-        stateStore.save(client)
-        return queueOutgoing(toHandle, MlsDevEnvelope.KIND_APPLICATION, ciphertext, route = route)
+        // Crash here leaves the on-disk MLS state and queues untouched.
+        faults?.hit(MlsDevCrashPoint.BEFORE_MLS_STATE_SAVE)
+        val envelope = MlsDevEnvelope.create(
+            from = handle,
+            to = toHandle,
+            kind = MlsDevEnvelope.KIND_APPLICATION,
+            ciphertext = ciphertext,
+            identityEpoch = identityEpoch
+        ).copy(route = route)
+        val queued = outbox.load(identityEpoch).toMutableList()
+        val existing = queued.firstOrNull { it.id == envelope.id }
+        if (existing != null) {
+            require(existing.route == route) { "Conflicting delivery route" }
+            return existing
+        }
+        queued.add(envelope)
+        val sealedState = stateStore.exportSealed(client)
+        val entry = MlsDevStateJournal.Entry(
+            identityEpoch = identityEpoch,
+            stateSealed = sealedState,
+            outbox = queued,
+            inbox = inbox.load(identityEpoch)
+        )
+        // Write-ahead commit: journal -> MLS state -> outbox -> clear journal.
+        journal.save(entry)
+        stateStore.saveSealed(sealedState)
+        faults?.hit(MlsDevCrashPoint.AFTER_MLS_SAVE_BEFORE_QUEUE_APPEND)
+        outbox.save(identityEpoch, queued)
+        journal.clear()
+        faults?.hit(MlsDevCrashPoint.AFTER_QUEUE_APPEND_BEFORE_TRANSMISSION)
+        return envelope
     }
 
     @Synchronized
@@ -114,7 +163,10 @@ class MlsDevMessaging(
     fun ackOutbox(envelopeId: String): Boolean {
         val queued = outbox.load(identityEpoch).toMutableList()
         val removed = queued.removeAll { it.id == envelopeId }
-        if (removed) outbox.save(identityEpoch, queued)
+        if (removed) {
+            outbox.save(identityEpoch, queued)
+            faults?.hit(MlsDevCrashPoint.AFTER_REMOTE_ACK)
+        }
         return removed
     }
 
@@ -145,29 +197,59 @@ class MlsDevMessaging(
     }
 
     /**
+     * Commits a successful decrypt/join and removes the processed envelope from
+     * the durable inbox through the encrypted journal. If a crash occurs after
+     * MLS state replacement but before the inbox update, recovery replays both
+     * snapshots so the plaintext is never presented twice.
+     */
+    private fun commitInbound(remainingInbox: List<MlsDevEnvelope>) {
+        val sealedState = stateStore.exportSealed(client)
+        val entry = MlsDevStateJournal.Entry(
+            identityEpoch = identityEpoch,
+            stateSealed = sealedState,
+            outbox = outbox.load(identityEpoch),
+            inbox = remainingInbox
+        )
+        journal.save(entry)
+        stateStore.saveSealed(sealedState)
+        faults?.hit(MlsDevCrashPoint.AFTER_DECRYPT_BEFORE_INBOX_UPDATE)
+        inbox.save(identityEpoch, remainingInbox)
+        journal.clear()
+    }
+
+    /**
      * Drains the durable inbox in order. Successful operations persist MLS state
-     * immediately so a crash cannot replay an already-decrypted message after restart.
-     * Replayed or malformed envelopes are reported in [DrainResult.rejected].
+     * and remove the envelope from the inbox through the journal so a crash cannot
+     * replay an already-decrypted message after restart. Replayed or malformed
+     * envelopes are reported in [DrainResult.rejected].
      */
     @Synchronized
     fun drainInbox(): DrainResult {
-        val queued = inbox.load(identityEpoch)
+        val queued = inbox.load(identityEpoch).toMutableList()
         val joined = ArrayList<String>()
         val messages = ArrayList<DecryptedMessage>()
         val rejected = ArrayList<RejectedEnvelope>()
-        for (envelope in queued) {
+        var index = 0
+        while (index < queued.size) {
+            val envelope = queued[index]
             if (envelope.to != handle) {
                 rejected.add(RejectedEnvelope(envelope.id, "recipient mismatch"))
+                queued.removeAt(index)
+                inbox.save(identityEpoch, queued)
                 continue
             }
             if (envelope.identityEpoch != identityEpoch) {
                 rejected.add(RejectedEnvelope(envelope.id, "identity epoch mismatch"))
+                queued.removeAt(index)
+                inbox.save(identityEpoch, queued)
                 continue
             }
             when (envelope.kind) {
                 MlsDevEnvelope.KIND_WELCOME -> {
                     if (envelope.senderFingerprint.isBlank()) {
                         rejected.add(RejectedEnvelope(envelope.id, "missing sender fingerprint"))
+                        queued.removeAt(index)
+                        inbox.save(identityEpoch, queued)
                         continue
                     }
                     try {
@@ -176,18 +258,24 @@ class MlsDevMessaging(
                             envelope.from,
                             envelope.senderFingerprint
                         )
-                        stateStore.save(client)
+                        val remaining = queued.toMutableList().also { it.removeAt(index) }
+                        commitInbound(remaining)
+                        queued.removeAt(index)
                         joined.add(snapshot.groupId)
                     } catch (error: FfiException) {
                         rejected.add(
                             RejectedEnvelope(envelope.id, "MLS rejected welcome: ${error.message}")
                         )
+                        queued.removeAt(index)
+                        inbox.save(identityEpoch, queued)
                     }
                 }
                 MlsDevEnvelope.KIND_APPLICATION -> {
                     try {
                         val plaintext = client.decrypt(envelope.ciphertext)
-                        stateStore.save(client)
+                        val remaining = queued.toMutableList().also { it.removeAt(index) }
+                        commitInbound(remaining)
+                        queued.removeAt(index)
                         messages.add(
                             DecryptedMessage(envelope.id, envelope.from, plaintext)
                         )
@@ -195,14 +283,19 @@ class MlsDevMessaging(
                         rejected.add(
                             RejectedEnvelope(envelope.id, "MLS rejected message: ${error.message}")
                         )
+                        queued.removeAt(index)
+                        inbox.save(identityEpoch, queued)
                     }
                 }
-                else -> rejected.add(
-                    RejectedEnvelope(envelope.id, "unknown envelope kind ${envelope.kind}")
-                )
+                else -> {
+                    rejected.add(
+                        RejectedEnvelope(envelope.id, "unknown envelope kind ${envelope.kind}")
+                    )
+                    queued.removeAt(index)
+                    inbox.save(identityEpoch, queued)
+                }
             }
         }
-        inbox.save(identityEpoch, emptyList())
         return DrainResult(joined, messages, rejected)
     }
 

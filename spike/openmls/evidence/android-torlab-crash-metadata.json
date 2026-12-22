@@ -1,0 +1,78 @@
+{
+  "schema": "secret-squirrel-torlab-crash-metadata-v1",
+  "generated_at": "2026-12-22T11:07:07Z",
+  "branch": "development/0.3.0-torlab",
+  "base_commit": "6a710cd82f869f574c352469ddfac7a0ec34a57c",
+  "6a_crash_recovery": {
+    "cycles_required_per_scenario": 100,
+    "scenarios": {
+      "before_mls_state_save": "PASS 100/100",
+      "after_mls_save_before_queue_append": "PASS 100/100",
+      "after_queue_append_before_transmission": "PASS 100/100",
+      "after_relay_acceptance_before_local_ack": "PASS 100/100",
+      "after_decryption_before_inbox_update": "PASS 100/100",
+      "after_remote_acknowledgement": "PASS 100/100"
+    },
+    "mechanism": "encrypted write-ahead MlsDevStateJournal with idempotent replay before client load; at-most-once inbound plaintext presentation documented",
+    "instrumentation": {
+      "device": "wr-api34(AVD) - 14",
+      "tests": 9,
+      "failures": 0,
+      "time_seconds": 43.368,
+      "crash_tests": 6,
+      "crash_cycles_total": 600,
+      "crash_case_times_seconds": {
+        "beforeMlsStateSaveKeepsOriginalStateRecoverable": 5.648,
+        "afterMlsSaveBeforeQueueAppendPreservesMessage": 7.326,
+        "afterQueueAppendBeforeTransmissionSurvivesRestart": 6.422,
+        "afterRelayAcceptanceBeforeLocalAckRetriesIdempotently": 5.269,
+        "afterDecryptionBeforeInboxUpdateDoesNotDuplicate": 12.66,
+        "afterRemoteAcknowledgementLeavesConsistentLocalState": 5.093
+      },
+      "other_cases": {
+        "TorRouteInstrumentedTest.queueKeepsRouteAcrossReopen": 0.051,
+        "MlsDevStoreInstrumentedTest.openMlsStateIsKeystoreSealedAndSurvivesReload": 0.053,
+        "MlsDevOutboxInboxInstrumentedTest.offlineQueueDrainsAfterColdRestartWithReplayAndEpochChecks": 0.302
+      }
+    }
+  },
+  "6b_metadata_isolation": {
+    "separate_transport_credentials": "four distinct 64-hex tokens; gateway rejects cross-route token reuse; UI clears credential on route change/background and requires direct token",
+    "separate_transport_epochs": "LabConfig EPOCH (messaging identity) separate from TOR_EPOCH and DIRECT_EPOCH; TransportIsolation rejects equal/zero epochs",
+    "route_header": "X-Lab-Route validated with X-Lab-Role and route-specific Authorization",
+    "separate_mailboxes": "gateway route-scoped Store instances and SQLite files per route/epoch",
+    "separate_connection_pools": "Wire builds and tears down a fresh OkHttpClient/connection pool/dispatcher per request; CookieJar.NO_COOKIES, no cache, no redirects/retries",
+    "no_automatic_route_switching": "tor queue head blocks direct retry; no fallback path; background reset clears consent",
+    "explicit_direct_warning": "dialog warns IP exposure, same messaging identity, possible correlation; requires direct token",
+    "identity_independence": "MLS identity/fingerprint/safety number bound to identity epoch and files, not transport credentials/epochs",
+    "host_checks": {
+      "gateway_route_isolation": "PASS",
+      "config_epoch_and_pin_checks": "PASS",
+      "probe_route_epoch_credential_policy": "PASS",
+      "relay_unit_tests": "4/4 PASS",
+      "ci_tool_unit_tests": "6/6 PASS"
+    },
+    "limitation": "Separate credentials/epochs alone cannot guarantee unlinkability if both routes expose the same mailbox, public MLS identity/fingerprint, ciphertexts or recognisable traffic patterns, or if gateway/infrastructure correlates roles/timing/IPs. Route-scoped lab stores reduce accidental reuse; they do not make Tor/direct activity anonymous or unlinkable. Direct WSS reveals device IP."
+  },
+  "6c_ci": {
+    "crash_recovery_tests_automated": "API 34 emulator step in branch-gated torlab job",
+    "production_apk_exclusion": "verify_apk.py checks default debug and release APKs (package, launcher, no dev libss_mls/JNA, no mlsdev dex) and lab APK isolation (two launchers, arm64-v8a/x86_64 libs, 16 KB zipalign)",
+    "local_apk_checks": {
+      "default_debug": "PASS",
+      "default_release": "PASS",
+      "lab_debug": "PASS"
+    },
+    "transient_only_retries": "retry_transient.py retries only transient HTTP/timeout/network/download patterns; compile/lint/test failures fail immediately; unit-tested",
+    "redacted_evidence": "redact_evidence.py emits commit/run metadata, safe check JSON and suite/test names/counts/timings/statuses only; artifacts named by github.sha; redaction canary unit-tested"
+  },
+  "not_claimed": [
+    "live Tor/Orbot/bridge verification",
+    "packet-capture/DNS-leak evidence",
+    "pin rejection/rotation on device",
+    "network transition/battery/sleep device testing",
+    "two-phone physical messaging",
+    "production vault fold, deletion wipe, chat UI wiring",
+    "production E2EE"
+  ],
+  "result": "PASS_LOCAL_EMULATOR_AND_BRANCH_CI_PENDING_LIVE_TOR"
+}

@@ -1,37 +1,69 @@
-"""Two-person test gateway. Reuses the OpenMLS spike Store in-process."""
+"""Two-person test gateway. Reuses the OpenMLS spike Store in-process.
+
+Tor and direct WSS are separate transport namespaces: each route has its own
+credential pair, transport epoch and mailbox Store. A route header must match
+the credential and epoch for that route. This prevents accidental client-side
+credential/epoch reuse and route mailbox mixing, but does not guarantee
+unlinkability if the same MLS identity, ciphertexts or traffic patterns are
+exposed on both routes. Keep this gateway dev-only.
+"""
 import argparse, hmac, json, logging, os, re, ssl, sys, threading
 from pathlib import Path
 from websockets.sync.server import serve
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/"spike/openmls/relay"))
 from relay import Store, decode_blob
 
+ROUTES=("TOR","DIRECT")
+
 def require(ok):
     if not ok: raise ValueError("Request rejected")
 
 class Lab:
-    def __init__(self, db, ttl, epoch, a, b):
-        require(1 <= ttl <= 86400 and 0 < epoch <= 2**53)
-        require(a!=b and all(re.fullmatch("[a-f0-9]{64}",v) for v in (a,b)))
-        self.tokens={"#lab-a":a,"#lab-b":b}
-        self.epoch=epoch
-        self.store=Store(str(db)+"."+str(epoch),ttl)
+    def __init__(self, db, ttl, tor_epoch, direct_epoch, tor_a, tor_b, direct_a, direct_b):
+        require(1 <= ttl <= 86400)
+        require(all(type(v) is int and 0 < v <= 2**53 for v in (tor_epoch, direct_epoch)))
+        require(tor_epoch != direct_epoch)
+        tokens={
+            "TOR":{"#lab-a":tor_a,"#lab-b":tor_b},
+            "DIRECT":{"#lab-a":direct_a,"#lab-b":direct_b},
+        }
+        values=[v for route in ROUTES for v in tokens[route].values()]
+        require(len(set(values))==4 and all(re.fullmatch("[a-f0-9]{64}",v) for v in values))
+        self.tokens=tokens
+        self.epochs={"TOR":tor_epoch,"DIRECT":direct_epoch}
+        self.stores={
+            route: Store(str(db)+"."+route.lower()+"."+str(self.epochs[route]),ttl)
+            for route in ROUTES
+        }
         self.lock=threading.Lock()
 
+    def close(self):
+        for store in self.stores.values():
+            store.db.close()
+
     def role(self,request):
-        headers=request.headers.get_all("Authorization")
-        if len(headers)!=1: return None
-        for who,token in self.tokens.items():
-            if request.headers.get_all("X-Lab-Role")==[who] and hmac.compare_digest(headers[0].encode(),("Bearer "+token).encode()):return who
+        routes=request.headers.get_all("X-Lab-Route")
+        roles=request.headers.get_all("X-Lab-Role")
+        auths=request.headers.get_all("Authorization")
+        if len(routes)!=1 or routes[0] not in self.epochs: return None
+        route=routes[0]
+        if len(roles)!=1 or roles[0] not in self.tokens[route]: return None
+        if len(auths)!=1: return None
+        who=roles[0]
+        expected="Bearer "+self.tokens[route][who]
+        if hmac.compare_digest(auths[0].encode(),expected.encode()): return route,who
         return None
 
-    def execute(self,who,request):
-        require(who in self.tokens and set(request)=={"op","body","epoch"})
-        require(request["epoch"]==self.epoch and type(request["epoch"]) is int)
+    def execute(self,route,who,request):
+        require(route in self.epochs and who in self.tokens[route])
+        require(set(request)=={"op","body","epoch"})
+        require(type(request["epoch"]) is int and request["epoch"]==self.epochs[route])
         op,body=request["op"],request["body"]
         require(type(body) is dict)
         other="#lab-b" if who=="#lab-a" else "#lab-a"
         with self.lock:
-            self.store.health()  # purge TTLs before all operations, including ACK
+            store=self.stores[route]
+            store.health()  # purge TTLs before all operations, including ACK
             if op=="health":
                 require(not body)
                 return {}
@@ -40,10 +72,10 @@ class Lab:
                 fp=body["identity_fingerprint"]
                 require(re.fullmatch("[a-f0-9]{64}",fp))
                 key=decode_blob(body["key_package_b64"],"key")
-                return {"id":self.store.add_key_package(who,fp,key)}
+                return {"id":store.add_key_package(who,fp,key)}
             if op=="take":
                 require(who=="#lab-a" and not body)
-                value=self.store.take_key_package(other)
+                value=store.take_key_package(other)
                 require(value)
                 return value
             if op=="send":
@@ -51,20 +83,20 @@ class Lab:
                 kind=body["kind"]
                 require(kind=="application" or (kind=="welcome" and who=="#lab-a"))
                 blob=decode_blob(body["ciphertext_b64"],"data")
-                result=self.store.add_envelope(other,who,kind,blob)
+                result=store.add_envelope(other,who,kind,blob)
                 return result
             if op=="inbox":
                 require(not body)
                 rows=[]
                 total=0
-                for row in self.store.list_envelopes(who):
+                for row in store.list_envelopes(who):
                     total+=len(row["ciphertext_b64"])+512
                     if total>3000000:break
                     rows.append(row)
                 return {"envelopes":rows}
             if op=="ack":
                 require(set(body)=={"id"} and re.fullmatch("[0-9a-f]{32}",body["id"]))
-                require(self.store.ack(who,body["id"]))
+                require(store.ack(who,body["id"]))
                 return {"acked":True}
             raise ValueError()
 
@@ -76,9 +108,11 @@ def server(lab,port,cert,key):
         if req.path!="/text-v1" or not lab.role(req):return ws.respond(403,"Denied")
     def handle(ws):
         try:
-            who=lab.role(ws.request)
-            data=lab.execute(who,json.loads(ws.recv(timeout=15)))
-            result=dict(data,ok=True,role=who,epoch=lab.epoch)
+            auth=lab.role(ws.request)
+            require(auth)
+            route,who=auth
+            data=lab.execute(route,who,json.loads(ws.recv(timeout=15)))
+            result=dict(data,ok=True,role=who,route=route,epoch=lab.epochs[route])
         except Exception:result={"ok":False}
         ws.send(json.dumps(result,separators=(",",":")))
     log=logging.getLogger("ss.lab.silent")
@@ -90,10 +124,18 @@ def server(lab,port,cert,key):
 if __name__=="__main__":
     os.umask(0o077)
     parser=argparse.ArgumentParser(description=__doc__)
-    for opt in ("cert","key","token-a","token-b","db"):parser.add_argument("--"+opt,required=True)
-    parser.add_argument("--epoch",type=int,required=True)
+    for opt in ("cert","key","token-a","token-b","direct-token-a","direct-token-b","db"):
+        parser.add_argument("--"+opt,required=True)
+    parser.add_argument("--tor-epoch",type=int,required=True)
+    parser.add_argument("--direct-epoch",type=int,required=True)
     parser.add_argument("--ttl",type=int,default=3600)
     parser.add_argument("--port",type=int,default=9443)
     args=parser.parse_args()
-    lab=Lab(args.db,args.ttl,args.epoch,Path(args.token_a).read_text().strip(),Path(args.token_b).read_text().strip())
+    lab=Lab(
+        args.db,args.ttl,args.tor_epoch,args.direct_epoch,
+        Path(args.token_a).read_text().strip(),
+        Path(args.token_b).read_text().strip(),
+        Path(args.direct_token_a).read_text().strip(),
+        Path(args.direct_token_b).read_text().strip(),
+    )
     with server(lab,args.port,args.cert,args.key) as service:service.serve_forever()

@@ -1,0 +1,123 @@
+"""Host unit tests for Tor lab CI helper scripts."""
+import io, json, sys, tempfile, textwrap, unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import redact_evidence
+import retry_transient
+import verify_apk
+
+
+class RetryTests(unittest.TestCase):
+    def run_script(self, mode):
+        with tempfile.TemporaryDirectory() as tmp:
+            counter = Path(tmp) / "count"
+            script = textwrap.dedent(f"""
+                from pathlib import Path
+                p = Path({str(counter)!r})
+                n = int(p.read_text()) if p.exists() else 0
+                p.write_text(str(n + 1))
+                if {mode!r} == "429" and n == 0:
+                    print("Received status code 429 from server: Too Many Requests")
+                    raise SystemExit(1)
+                if {mode!r} == "compile":
+                    print("e: file.kt: error: unresolved reference")
+                    raise SystemExit(1)
+                print("ok")
+            """)
+            out = io.StringIO()
+            rc = retry_transient.run_with_retry(
+                [sys.executable, "-c", script], attempts=3, delay=0, stream=out
+            )
+            return rc, int(counter.read_text()), out.getvalue()
+
+    def test_retries_transient_429(self):
+        rc, runs, output = self.run_script("429")
+        self.assertEqual(rc, 0)
+        self.assertEqual(runs, 2)
+        self.assertIn("retrying", output)
+
+    def test_does_not_retry_compile_error(self):
+        rc, runs, _ = self.run_script("compile")
+        self.assertEqual(rc, 1)
+        self.assertEqual(runs, 1)
+
+
+class RedactionTests(unittest.TestCase):
+    def test_junit_redaction_omits_failure_and_stdout_secrets(self):
+        xml = """<?xml version='1.0' encoding='UTF-8' ?>
+<testsuite name="suite.Name" tests="1" failures="0" errors="0" skipped="0" time="1.23">
+  <testcase name="caseName" classname="suite.Name" time="0.5">
+    <system-out>SECRET_TOKEN_CANARY 0123456789abcdef</system-out>
+    <failure>stack SECRET_TOKEN_CANARY</failure>
+  </testcase>
+</testsuite>"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "TEST-safe.xml"
+            path.write_text(xml)
+            result = redact_evidence.parse_junit(path)
+            self.assertEqual(result["tests"], 1)
+            self.assertEqual(result["cases"][0]["name"], "caseName")
+            self.assertEqual(result["cases"][0]["status"], "failed")
+            rendered = json.dumps(result)
+            self.assertNotIn("SECRET_TOKEN_CANARY", rendered)
+            self.assertNotIn("stack", rendered)
+
+    def test_extra_json_allowlist_drops_unknown_keys_and_unsafe_values(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "apk.json").write_text(json.dumps({
+                "check": "apk_default",
+                "result": "PASS",
+                "sha256": "a" * 64,
+                "secret": "SECRET_TOKEN_CANARY",
+                "notes": "bad value with $ symbol",
+            }))
+            records = redact_evidence.load_extras(tmp)
+            rendered = json.dumps(records)
+            self.assertIn("apk_default", rendered)
+            self.assertIn("a" * 64, rendered)
+            self.assertNotIn("SECRET_TOKEN_CANARY", rendered)
+            self.assertNotIn("SECRET", rendered)
+
+
+class ApkPolicyTests(unittest.TestCase):
+    def default_info(self):
+        return {
+            "package": verify_apk.DEFAULT_PACKAGE,
+            "version_name": "0.2.8",
+            "launchable_activities": [verify_apk.MAIN_ACTIVITY],
+            "native_dev_libs": [],
+            "has_mlsdev_dex": False,
+        }
+
+    def lab_info(self):
+        return {
+            "package": verify_apk.LAB_PACKAGE,
+            "version_name": "0.2.8-mlsdev",
+            "launchable_activities": [verify_apk.MAIN_ACTIVITY, verify_apk.LAB_ACTIVITY],
+            "native_dev_libs": [
+                "lib/arm64-v8a/libss_mls.so", "lib/arm64-v8a/libjnidispatch.so",
+                "lib/x86_64/libss_mls.so", "lib/x86_64/libjnidispatch.so",
+            ],
+            "has_mlsdev_dex": True,
+        }
+
+    def test_default_clean_passes_and_leak_fails(self):
+        self.assertEqual(verify_apk.check_default(self.default_info()), [])
+        bad = self.default_info()
+        bad["has_mlsdev_dex"] = True
+        bad["native_dev_libs"] = ["lib/x86_64/libss_mls.so"]
+        failures = verify_apk.check_default(bad)
+        self.assertTrue(any("mlsdev" in f for f in failures))
+        self.assertTrue(any("native" in f for f in failures))
+
+    def test_lab_isolation_policy(self):
+        self.assertEqual(verify_apk.check_lab(Path("unused.apk"), self.lab_info(), zipalign=False), [])
+        bad = self.lab_info()
+        bad["launchable_activities"] = [verify_apk.MAIN_ACTIVITY]
+        self.assertTrue(verify_apk.check_lab(Path("unused.apk"), bad, zipalign=False))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

@@ -60,6 +60,14 @@ jobs:
       - name: Two consecutive clean verification runs (loop 13)
         run: python3 tools/ss-devtools/check.py --runs 2
 
+      - name: Verify production APK excludes dev/Tor lab code
+        if: github.ref == 'refs/heads/development/0.3.0-torlab'
+        run: |
+          mkdir -p build/evidence
+          python3 tools/torlab/test/verify_apk.py --mode default \
+            --apk app/build/outputs/apk/debug/app-debug.apk \
+            --json-out build/evidence/apk-default-debug.json
+
       - name: Validate JVM report and lint review
         run: |
           python3 scripts/validate_test_reports.py unit
@@ -75,10 +83,11 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: secret-squirrel-ci-evidence
+          name: secret-squirrel-ci-evidence-${{ github.sha }}
           path: |
             build/ci-loops.json
             build/check-logs
+            build/evidence
             app/build/reports/lint-results-debug.txt
             app/build/test-results/testDebugUnitTest
           if-no-files-found: ignore
@@ -113,12 +122,15 @@ jobs:
 
       - name: Tor lab host and gateway checks
         run: |
+          python3 -B tools/torlab/test/test_ci_tools.py
           python3 -B tools/torlab/test/check.py
           python3 -B tools/torlab/test/config.py
           classes=$(mktemp -d)
           javac -d "$classes" app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/*.java tools/torlab/test/Probe.java
           java -cp "$classes" au.com.whiterabbit.secretsquirrels.mlsdev.Probe
           (cd spike/openmls/relay && python3 -B -m unittest -q test_relay)
+          mkdir -p build/evidence
+          printf '{"check":"host_gateway_probe_relay","result":"PASS"}\n' > build/evidence/host-checks.json
 
       - name: Install Rust Android targets and cargo-ndk
         run: |
@@ -133,24 +145,17 @@ jobs:
       - name: Build OpenMLS Android libraries and bindings
         run: spike/openmls/scripts/build-android.sh
 
-      - name: Verify default build excludes Tor lab and dev libraries
+      - name: Build and verify production APKs exclude dev/Tor lab code
         run: |
-          for attempt in 1 2 3; do
-            if ./gradlew :app:assembleDebug --console=plain; then
-              break
-            fi
-            if [ "$attempt" = 3 ]; then
-              exit 1
-            fi
-            echo "Gradle assembleDebug failed (attempt $attempt); retrying after Maven Central/network backoff"
-            sleep 20
-          done
-          APK=app/build/outputs/apk/debug/app-debug.apk
-          "${ANDROID_HOME}/build-tools/36.0.0/aapt2" dump badging "$APK" | grep "package: name='au.com.whiterabbit.secretsquirrels'" >/dev/null
-          if unzip -l "$APK" | grep -E 'libss_mls|libjnidispatch' >/dev/null; then
-            echo "default APK unexpectedly contains dev native libraries" >&2
-            exit 1
-          fi
+          python3 tools/torlab/test/retry_transient.py --attempts 3 --delay 20 -- \
+            ./gradlew :app:assembleDebug :app:assembleRelease --console=plain
+          mkdir -p build/evidence
+          python3 tools/torlab/test/verify_apk.py --mode default \
+            --apk app/build/outputs/apk/debug/app-debug.apk \
+            --json-out build/evidence/apk-default-debug.json
+          python3 tools/torlab/test/verify_apk.py --mode default \
+            --apk app/build/outputs/apk/release/app-release-unsigned.apk \
+            --json-out build/evidence/apk-default-release.json
 
       - name: Generate throwaway Tor lab test configuration
         run: |
@@ -163,27 +168,58 @@ jobs:
             -days 1 -keyout /tmp/torlab-ci/backup-key.pem -out /tmp/torlab-ci/backup.pem 2>/dev/null
           python3 -c "import os,base64,hashlib; p=os.urandom(32); r=p+hashlib.sha3_256(b'.onion checksum'+p+b'\x03').digest()[:2]+b'\x03'; open('/tmp/torlab-ci/onion','w').write(base64.b32encode(r).decode().lower()+'.onion')"
           python3 tools/torlab/configure.py --host relay.example --onion-file /tmp/torlab-ci/onion \
-            --cert /tmp/torlab-ci/cert.pem --backup-cert /tmp/torlab-ci/backup.pem --socks 9050 --epoch 101
+            --cert /tmp/torlab-ci/cert.pem --backup-cert /tmp/torlab-ci/backup.pem --socks 9050 \
+            --epoch 101 --tor-epoch 303 --direct-epoch 404
 
       - name: Tor lab APK build and lint
         run: |
-          for attempt in 1 2 3; do
-            if ./gradlew -PssMlsSpike=true -PssTorLab=true :app:assembleDebug :app:lintDebug --console=plain; then
-              break
-            fi
-            if [ "$attempt" = 3 ]; then
-              exit 1
-            fi
-            echo "Gradle lab build failed (attempt $attempt); retrying after Maven Central/network backoff"
-            sleep 20
-          done
+          python3 tools/torlab/test/retry_transient.py --attempts 3 --delay 20 -- \
+            ./gradlew -PssMlsSpike=true -PssTorLab=true :app:assembleDebug :app:lintDebug --console=plain
+          mkdir -p build/evidence
+          python3 tools/torlab/test/verify_apk.py --mode lab \
+            --apk app/build/outputs/apk/debug/app-debug.apk \
+            --json-out build/evidence/apk-lab-debug.json
+          printf '{"check":"lab_apk_build_lint","result":"PASS"}\n' > build/evidence/lab-build-lint.json
 
-      - name: Upload Tor lab evidence
+      - name: Enable KVM for Android emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Crash-recovery regression and Tor lab instrumentation (API 34)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-metrics
+          script: |
+            python3 tools/torlab/test/retry_transient.py --attempts 3 --delay 20 -- \
+              ./gradlew -PssMlsSpike=true -PssTorLab=true :app:connectedDebugAndroidTest \
+              -Pandroid.testInstrumentationRunnerArguments.class=au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevCrashRecoveryInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.TorRouteInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevStoreInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevOutboxInboxInstrumentedTest \
+              --console=plain
+
+      - name: Build redacted per-commit evidence
+        if: always()
+        run: |
+          python3 tools/torlab/test/redact_evidence.py \
+            --out build/torlab-ci-evidence.json \
+            --commit "${GITHUB_SHA}" \
+            --branch "${GITHUB_REF_NAME}" \
+            --run-id "${GITHUB_RUN_ID}" \
+            --extra-dir build/evidence \
+            --xml-dir app/build/outputs/androidTest-results/connected/debug
+
+      - name: Upload redacted Tor lab evidence
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: secret-squirrel-torlab-ci-evidence
+          name: secret-squirrel-torlab-ci-${{ github.sha }}
           path: |
+            build/torlab-ci-evidence.json
+            build/evidence
             app/build/reports/lint-results-debug.txt
-            app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: ignore

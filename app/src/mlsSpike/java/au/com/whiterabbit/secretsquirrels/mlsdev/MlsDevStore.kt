@@ -68,16 +68,22 @@ class MlsDevStore(
         }
     }
 
-    /** Encrypts the current client state and atomically replaces the state file. */
+    /** Exports the current client state sealed with this store's Keystore AAD. */
     @Synchronized
-    fun save(client: MlsFfiClient) {
+    fun exportSealed(client: MlsFfiClient): ByteArray {
         require(client.identity().handle == handle) { "client handle mismatch" }
         val plain = client.exportState()
-        val sealed = try {
+        return try {
             keystore.seal(plain, aad)
         } finally {
             plain.fill(0)
         }
+    }
+
+    /** Atomically replaces the state file with an already-sealed state blob. */
+    @Synchronized
+    fun saveSealed(sealed: ByteArray) {
+        require(sealed.isNotEmpty()) { "MLS state blob is empty" }
         val stream = atomicFile.startWrite()
         try {
             stream.write(sealed)
@@ -86,6 +92,12 @@ class MlsDevStore(
             atomicFile.failWrite(stream)
             throw error
         }
+    }
+
+    /** Encrypts the current client state and atomically replaces the state file. */
+    @Synchronized
+    fun save(client: MlsFfiClient) {
+        saveSealed(exportSealed(client))
     }
 
     @Synchronized
