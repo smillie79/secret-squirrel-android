@@ -135,10 +135,19 @@ jobs:
 
       - name: Verify default build excludes Tor lab and dev libraries
         run: |
-          ./gradlew :app:assembleDebug --console=plain
+          for attempt in 1 2 3; do
+            if ./gradlew :app:assembleDebug --console=plain; then
+              break
+            fi
+            if [ "$attempt" = 3 ]; then
+              exit 1
+            fi
+            echo "Gradle assembleDebug failed (attempt $attempt); retrying after Maven Central/network backoff"
+            sleep 20
+          done
           APK=app/build/outputs/apk/debug/app-debug.apk
-          "${ANDROID_HOME}/build-tools/36.0.0/aapt2" dump badging "$APK" | grep -q "package: name='au.com.whiterabbit.secretsquirrels'"
-          if unzip -l "$APK" | grep -Eq 'libss_mls|libjnidispatch'; then
+          "${ANDROID_HOME}/build-tools/36.0.0/aapt2" dump badging "$APK" | grep "package: name='au.com.whiterabbit.secretsquirrels'" >/dev/null
+          if unzip -l "$APK" | grep -E 'libss_mls|libjnidispatch' >/dev/null; then
             echo "default APK unexpectedly contains dev native libraries" >&2
             exit 1
           fi
@@ -157,7 +166,17 @@ jobs:
             --cert /tmp/torlab-ci/cert.pem --backup-cert /tmp/torlab-ci/backup.pem --socks 9050 --epoch 101
 
       - name: Tor lab APK build and lint
-        run: ./gradlew -PssMlsSpike=true -PssTorLab=true :app:assembleDebug :app:lintDebug --console=plain
+        run: |
+          for attempt in 1 2 3; do
+            if ./gradlew -PssMlsSpike=true -PssTorLab=true :app:assembleDebug :app:lintDebug --console=plain; then
+              break
+            fi
+            if [ "$attempt" = 3 ]; then
+              exit 1
+            fi
+            echo "Gradle lab build failed (attempt $attempt); retrying after Maven Central/network backoff"
+            sleep 20
+          done
 
       - name: Upload Tor lab evidence
         if: always()
