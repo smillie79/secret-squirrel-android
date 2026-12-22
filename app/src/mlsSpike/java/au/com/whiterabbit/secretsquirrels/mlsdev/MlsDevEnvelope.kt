@@ -12,10 +12,14 @@ data class MlsDevEnvelope(
     val kind: String,
     val ciphertext: ByteArray,
     val identityEpoch: Long,
-    val senderFingerprint: String = ""
+    val senderFingerprint: String = "",
+    val route: String = "TOR"
 ) {
+    init { require(route == "TOR" || route == "DIRECT") }
+
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
+        put("route", route)
         put("from", from)
         put("to", to)
         put("kind", kind)
@@ -59,7 +63,8 @@ data class MlsDevEnvelope(
                 kind = obj.getString("kind"),
                 ciphertext = ciphertext,
                 identityEpoch = obj.getLong("identity_epoch"),
-                senderFingerprint = obj.optString("sender_fingerprint", "")
+                senderFingerprint = obj.optString("sender_fingerprint", ""),
+                route = if (obj.has("route")) obj.getString("route") else "TOR"
             )
             val expected = stableId(
                 envelope.from,

@@ -1,0 +1,4 @@
+# Dedicated test onion service. Tor manages the directory and private keys.
+HiddenServiceDir /var/lib/tor/ss-text-lab/
+HiddenServiceVersion 3
+HiddenServicePort 443 127.0.0.1:9443

@@ -36,3 +36,5 @@ spike/openmls/jniLibs/
 spike/openmls/bindings/
 __pycache__/
 *.pyc
+
+/.torlab-local/

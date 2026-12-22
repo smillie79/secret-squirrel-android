@@ -1,0 +1,85 @@
+{
+  "schema": "secret-squirrel-tor-lab-review-v1",
+  "generated_at": "2026-12-22T10:02:30Z",
+  "base_commit": "b7fa71b97a89fcbbe372be8c012c8a63a6d0fabe",
+  "branch": "development/0.3.0-torlab",
+  "archive": {
+    "file": "Secret-Squirrel-Tor-b7fa71b.zip",
+    "bytes": 24947,
+    "sha256": "cef5fde819578ced7b79288015fd3c72340c80ae9058f18d3ac1a344171ec7c7",
+    "patch_sha256": "8aec1a294a92fdef6f385acc23c7540436d5e34c23f82e181d3c8075783e23fa",
+    "applied_cleanly": true
+  },
+  "host_checks": {
+    "gateway_six_operations": "PASS",
+    "route_socks_config": "PASS",
+    "socks5_probe": "PASS",
+    "relay_unit_tests": "4/4 PASS",
+    "gateway_repeat_runs": "10/10 PASS, 623-1179 ms",
+    "architecture_gate": "PASS",
+    "e2ee_policy_gate": "PASS"
+  },
+  "android_builds": {
+    "default_build": {
+      "package": "au.com.whiterabbit.secretsquirrels",
+      "version_name": "0.2.8",
+      "launchable_activities": ["au.com.whiterabbit.secretsquirrels.MainActivity"],
+      "contains_libss_mls": false,
+      "contains_libjnidispatch": false,
+      "contains_lab_label": false,
+      "result": "PASS"
+    },
+    "lab_build": {
+      "flags": ["-PssMlsSpike=true", "-PssTorLab=true"],
+      "package": "au.com.whiterabbit.secretsquirrels.mlsdev.torlab",
+      "version_name": "0.2.8-mlsdev",
+      "launchable_activities": [
+        "au.com.whiterabbit.secretsquirrels.mlsdev.TextLab",
+        "au.com.whiterabbit.secretsquirrels.MainActivity"
+      ],
+      "abis": ["arm64-v8a", "x86_64"],
+      "native_libs": [
+        "lib/arm64-v8a/libss_mls.so",
+        "lib/arm64-v8a/libjnidispatch.so",
+        "lib/x86_64/libss_mls.so",
+        "lib/x86_64/libjnidispatch.so"
+      ],
+      "zipalign_16kb": "PASS",
+      "lint": "PASS",
+      "activity_cold_launch": "PASS",
+      "result": "PASS"
+    }
+  },
+  "code_review_fixes": [
+    "android_cleaner=true in uniffi.toml; generated binding uses Android API-34 SystemCleaner with JNA fallback instead of API-33 java.lang.ref.Cleaner",
+    "androidx.annotation:annotation:1.8.2 added to Android harness for generated RequiresApi import"
+  ],
+  "instrumentation": {
+    "device": "wr-api34(AVD) - 14",
+    "tor_route_test": {
+      "tests": 1,
+      "failures": 0,
+      "time_seconds": 0.66,
+      "evidence": "spike/openmls/evidence/android-torlab-route-emulator-test.xml",
+      "result": "PASS"
+    },
+    "existing_mls_dev_tests_under_lab_build": {
+      "tests": 2,
+      "failures": 0,
+      "time_seconds": 0.987,
+      "evidence": "spike/openmls/evidence/android-torlab-mls-suite-emulator-test.xml",
+      "result": "PASS"
+    }
+  },
+  "pending": [
+    "live Orbot/Tor and bridge connection",
+    "dedicated private onion gateway with trusted test certificate",
+    "direct WSS live consent test and negative primary/backup pin tests",
+    "packet capture/DNS leak test with Orbot stopped",
+    "S24 physical run (fresh Wireless debugging port needed)",
+    "second physical phone (on hold for spouse permission)",
+    "production vault fold, identity deletion wipe verification, chat UI wiring, independent security review"
+  ],
+  "merged_to_development_0_3_0": false,
+  "result": "PASS_LOCAL_LAB_ONLY"
+}
