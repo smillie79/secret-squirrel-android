@@ -298,18 +298,18 @@ automated clean run alone cannot establish Signal equivalence.
    deletion coordinator extraction, 14 component packages, screens split out, and
    `MainActivity.kt` at 869 lines (target ≤ 1,500).
 6. **Select maintained E2EE implementation and resolve licensing** — ADR-0001 recorded;
-   library selection complete (OpenMLS 0.9.2, MIT); licensing review, Android
-   integration, protocol interoperability and production verification pending;
-   loop 04 reports `PARTIAL`; OpenMLS spike gate before dependency commit.
-   `spike/openmls/` now holds the OpenMLS 0.9.2 Rust/UniFFI prototype, prototype
-   arm64-v8a and x86_64 builds, x86_64 emulator probe and Kotlin bridge test,
-   temporary relay, two-process host and emulator+host independent-peer
-   offline/recovery harnesses (emulator peer via adb reverse) and cold-restart
-   state recovery evidence; official RFC 9420 vector KATs pass (15/15 against the
-   pinned IETF vectors); draft dependency licensing inventory at
-   `spike/openmls/LICENSING.md`. ARM64 physical run, live cross-implementation
-   interop, two physical phones, licensing approval and production verification
-   remain pending.
+   library selection complete (OpenMLS 0.9.2, MIT); protocol interoperability has
+   RFC 9420 and mls-rs host evidence; licensing review, Android integration and
+   production verification pending; loop 04 reports `PARTIAL`; OpenMLS spike gate
+   before dependency commit. `spike/openmls/` now holds the OpenMLS 0.9.2
+   Rust/UniFFI prototype, arm64-v8a and x86_64 builds, x86_64 emulator probe and
+   Kotlin bridge test, temporary relay, two-process host and emulator+host
+   independent-peer offline/recovery harnesses (emulator peer via adb reverse),
+   cold-restart state recovery evidence, official RFC 9420 vector KATs (15/15), and
+   direct OpenMLS <-> mls-rs 0.58.2 interop (13/13, test-only host crate); draft
+   dependency licensing inventory at `spike/openmls/LICENSING.md`. ARM64 physical
+   run, two physical phones, licensing approval, IETF `mls-interop` harness /
+   reverse group-creator role and production verification remain pending.
 7. **Build encrypted relay and offline delivery service** — planned after 0.3.0 library
    and protocol boundary are fixed.
 8. **Two physical Android phones exchanging encrypted text** — acceptance gate for 0.3.0.

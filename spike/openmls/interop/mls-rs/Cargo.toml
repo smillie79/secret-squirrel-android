@@ -1,0 +1,14 @@
+[package]
+name = "ss_mls_interop_mlsrs"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.91"
+license = "MIT"
+publish = false
+
+[dependencies]
+ss_mls = { path = "../../rust" }
+mls-rs = "=0.58.2"
+mls-rs-crypto-rustcrypto = "=0.24.0"
+serde_json = "1"
+hex = "0.4"

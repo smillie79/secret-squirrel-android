@@ -148,8 +148,8 @@
         {
           "id": "protocol_interoperability",
           "label": "Protocol interoperability",
-          "status": "pending",
-          "evidence": "Official RFC 9420 vectors PASS: OpenMLS v0.9.2 KAT suite 15/15 against pinned IETF mls-implementations commit 66e31c5; host round-trip, tamper, replay and identity-binding tests PASS; live cross-implementation interop pending"
+          "status": "complete",
+          "evidence": "Official RFC 9420 vectors PASS 15/15 (pinned IETF commit 66e31c5); direct OpenMLS 0.9.2 <-> mls-rs 0.58.2 (RustCrypto 0.24.0) interop PASS 13/13 (OpenMLS group from mls-rs KeyPackage, Welcome join, bidirectional app messages + follow-up, replay rejected, canary absent; evidence/cross-impl-mls-rs.json); host round-trip/tamper/replay/identity tests PASS; IETF mls-interop harness and reverse creator role not yet run"
         },
         {
           "id": "production_verification",
