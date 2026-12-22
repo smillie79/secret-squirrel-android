@@ -20,12 +20,23 @@ private class PairStore(val context: Context, val me: String, val token: String)
     // Messaging identity epoch: independent of transport credentials/epochs.
     private val identityEpoch = LabConfig.EPOCH
     private val prefix = "torlab_${identityEpoch}_${me.last()}"
+    /** Inbound ids included in the last Receive result; still DELIVERED until displayed. */
+    @Volatile var presented: List<String> = emptyList()
+        private set
+    private fun open()=MlsDevMessaging(context,me,identityEpoch,prefix+"_key",
+        prefix+"_state.bin",prefix+"_out.bin",prefix+"_in.bin")
+    /** Call only after the Receive result is on screen. Local only; no network. */
+    fun markPresentedRead() {
+        val ids=presented
+        if(ids.isEmpty()) return
+        val session=open()
+        try { ids.forEach { session.markRead(it) } } finally { session.close() }
+    }
     fun run(op:String, fingerprint:String, message:String, ticket:Route.Ticket, wire:Wire):String {
         val mode=ticket.mode.name
         ticket.check(mode)
         fun request(action:String, body:JSONObject=JSONObject())=wire.call(ticket,token,me,action,body)
-        val session=MlsDevMessaging(context,me,identityEpoch,prefix+"_key",
-            prefix+"_state.bin",prefix+"_out.bin",prefix+"_in.bin")
+        val session=open()
         try {
             val id=session.identity()
             fun summary():String {
@@ -113,7 +124,9 @@ private class PairStore(val context: Context, val me: String, val token: String)
                     val lines=shown.values.joinToString("\n") {
                         try { String(it.plaintext,Charsets.UTF_8) } finally { it.plaintext.fill(0) }
                     }
-                    shown.keys.forEach { session.markRead(it) }
+                    // Not READ yet: the screen may already be gone. The activity
+                    // marks these only after it has actually shown the text.
+                    presented=shown.keys.toList()
                     return "Joined ${result.joinedGroups.size} • received ${result.messages.size} • already delivered ${result.alreadyDelivered.size} • rejected ${result.rejected.size} • unconfirmed ACKs $pending\n"+lines
                 }
                 else -> error("Unexpected operation")
@@ -191,11 +204,16 @@ class TextLab : Activity() {
                     val text=msg.text.toString()
                     status.text="Working via ${ticket.mode}…"
                     worker.execute {
-                        val result=runCatching { PairStore(applicationContext,who,token).run(op,f,text,ticket,wire) }
+                        val store=PairStore(applicationContext,who,token)
+                        val result=runCatching { store.run(op,f,text,ticket,wire) }
                         runOnUiThread {
                             busy=false
                             if(v==generation && !isDestroyed) {
                                 status.text=result.getOrElse { "Could not confirm. Check role, token, fingerprint and network. Show test identity before retrying. No automatic route change." }
+                                // Queued on the single worker, so it finishes before any later tap runs.
+                                // If it fails, the message is shown again rather than lost.
+                                if(result.isSuccess && store.presented.isNotEmpty())
+                                    worker.execute { runCatching { store.markPresentedRead() } }
                                 if(result.isSuccess && op in listOf("Queue text","Send text") && msg.text.toString()==text) msg.text.clear()
                             }
                         }
