@@ -167,13 +167,17 @@ if [[ "$CERT_SHA256" != "$EXPECTED_CERT_SHA256" ]]; then
 fi
 
 # AAB JAR signature and certificate must match the APK's production certificate.
-JARSIGNER_OUT="$("$JARSIGNER" -verify -strict -certs "$AAB" 2>&1)"
-if ! grep -q "jar verified" <<<"$JARSIGNER_OUT"; then
+# -strict is deliberately omitted: Android release certificates are self-signed, which
+# jarsigner -strict treats as a signer error even when the JAR is correctly signed.
+JARSIGNER_OUT="$("$JARSIGNER" -verify -certs "$AAB" 2>&1 || true)"
+if ! grep -q '^jar verified\.' <<<"$JARSIGNER_OUT"; then
   echo "ERROR: AAB signature verification failed" >&2
   echo "$JARSIGNER_OUT" >&2
   exit 1
 fi
-KEYTOOL_OUT="$("$KEYTOOL" -printcert -jarfile "$AAB" 2>&1)"
+# keytool may exit non-zero after printing the certificate when no default keystore
+# exists; parse and validate its output explicitly.
+KEYTOOL_OUT="$("$KEYTOOL" -printcert -jarfile "$AAB" 2>&1 || true)"
 AAB_CERT_SHA256="$(sed -n 's/^[[:space:]]*SHA256: //p' <<<"$KEYTOOL_OUT" | head -n 1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
 if [[ -z "$AAB_CERT_SHA256" ]]; then
   echo "ERROR: could not read the AAB signing certificate SHA-256 fingerprint." >&2
@@ -280,7 +284,7 @@ cat > "$OUT" <<EOF
 - Android lint: $LINT_ERRORS errors, $LINT_COUNT warnings (triage: \`docs/LINT.md\`)
 - Release signing certificate SHA-256 (APK and AAB): \`$CERT_SHA256\`
 - APK signature schemes: v1=$V1_SCHEME, v2=$V2_SCHEME, v3=$V3_SCHEME (v3 required; minSdk 29 permits v3-only signing)
-- AAB jar signature: verified (\`jarsigner -verify -strict -certs\`)
+- AAB jar signature: verified (\`jarsigner -verify -certs\`; self-signed certificate warning expected)
 - AAB signing certificate SHA-256: \`$AAB_CERT_SHA256\` (matches APK and expected production certificate)
 - APK SHA-256: \`$APK_SHA\`
 - AAB SHA-256: \`$AAB_SHA\`
