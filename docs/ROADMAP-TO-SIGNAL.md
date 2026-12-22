@@ -298,20 +298,22 @@ automated clean run alone cannot establish Signal equivalence.
    deletion coordinator extraction, 14 component packages, screens split out, and
    `MainActivity.kt` at 869 lines (target ≤ 1,500).
 6. **Select maintained E2EE implementation and resolve licensing** — ADR-0001 recorded;
-   library selection complete (OpenMLS 0.9.2, MIT); protocol interoperability has
-   RFC 9420 and mls-rs host evidence; licensing review, Android integration and
-   production verification pending; loop 04 reports `PARTIAL`; OpenMLS spike gate
-   before dependency commit. `spike/openmls/` now holds the OpenMLS 0.9.2
-   Rust/UniFFI prototype, arm64-v8a and x86_64 builds, x86_64 emulator probe and
-   Kotlin bridge test, temporary relay, two-process host and emulator+host
-   independent-peer offline/recovery harnesses (emulator peer via adb reverse),
-   cold-restart state recovery evidence, official RFC 9420 vector KATs (15/15),
-   direct OpenMLS <-> mls-rs 0.58.2 interop (13/13, test-only host crate) and host
-   10,000-message reliability (10,000/10,000, 0 failures); draft dependency
-   licensing inventory at `spike/openmls/LICENSING.md`. ARM64 physical run, two
-   physical phones, licensing approval, IETF `mls-interop` harness / reverse
-   group-creator role, sustained relay/device 10k and production verification
-   remain pending.
+   library selection, licensing review, spike Android integration and protocol
+   interoperability complete; production verification pending; loop 04 reports
+   `PARTIAL`. Release owner approved MPL-2.0 (`hpke-rs` + UniFFI) and elected
+   Apache-2.0 for JNA on 2026-12-22; full notices at
+   `spike/openmls/THIRD-PARTY-NOTICES.md` (generator
+   `spike/openmls/scripts/generate_third_party_notices.py`). `spike/openmls/` holds
+   the OpenMLS 0.9.2 Rust/UniFFI prototype, arm64-v8a/x86_64 builds, x86_64 emulator
+   probe and Kotlin bridge test, temporary relay, emulator+host and Galaxy S24
+   (`SM-S928B`, Android 17, arm64-v8a) + host independent-peer offline/recovery +
+   cold-restart evidence, S24 ARM64 probe 14/14, official RFC 9420 vector KATs
+   (15/15), direct OpenMLS <-> mls-rs 0.58.2 interop (13/13, test-only host crate)
+   and host 10,000-message reliability (10,000/10,000, 0 failures). Next:
+   development-only app build integration behind a flag, Keystore-encrypted MLS
+   state, then chat UI wiring. Two physical phones (holding for spouse permission),
+   IETF `mls-interop` harness / reverse group-creator role, sustained relay/device
+   10k, physical matrix and independent review remain pending.
 7. **Build encrypted relay and offline delivery service** — planned after 0.3.0 library
    and protocol boundary are fixed.
 8. **Two physical Android phones exchanging encrypted text** — acceptance gate for 0.3.0.

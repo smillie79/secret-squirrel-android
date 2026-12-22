@@ -1,0 +1,52 @@
+{
+  "schema": "secret-squirrel-openmls-device-relay-spike-v1",
+  "generated_at": "2026-12-22T08:32:57.297378+00:00",
+  "protocol": "ss-mls-spike-v1",
+  "openmls": "0.9.2",
+  "peers": [
+    {
+      "role": "alice",
+      "transport": "adb",
+      "model": "SM-S928B",
+      "android": "17",
+      "abi": "arm64-v8a",
+      "binary_sha256": "99a029f1cdc43a6fe15e08d68e31410b80ee8e2ab7169acf3ad88af9ef85113c"
+    },
+    {
+      "role": "bob",
+      "transport": "host",
+      "binary": "spike/openmls/rust/target/release/ss_mls_peer",
+      "binary_sha256": "9feb3f5f05718ea314c686c3336842daf985e8fb77e58d875a3cfb2ff6de28c8"
+    }
+  ],
+  "state_recovery": {
+    "alice_bytes": 11936,
+    "bob_bytes": 11582
+  },
+  "relay_script": "spike/openmls/relay/relay.py",
+  "relay_script_sha256": "c762c88e43f54abe897e863657f269212c81e59873b1a5a59ee4e9e656ad7cb6",
+  "checks": {
+    "distinct_identities": true,
+    "key_package_identity_matches": true,
+    "welcome_envelope_delivered": true,
+    "group_established": true,
+    "ciphertext_has_no_plaintext_marker": true,
+    "alice_to_bob_decrypts": true,
+    "bob_to_alice_decrypts": true,
+    "offline_messages_queued": true,
+    "queued_envelopes_survive_relay_restart": true,
+    "fetch_is_repeatable_until_ack": true,
+    "offline_messages_recovered_in_order": true,
+    "queue_drains_after_ack": true,
+    "mls_replay_rejected": true,
+    "duplicate_envelope_idempotent": true,
+    "state_snapshots_saved": true,
+    "reboot_restored_identities": true,
+    "reboot_restored_groups": true,
+    "post_reboot_alice_to_bob_decrypts": true,
+    "post_reboot_bob_to_alice_decrypts": true,
+    "post_reboot_replay_rejected": true,
+    "plaintext_canary_absent_from_relay_and_peer_logs": true
+  },
+  "result": "PASS"
+}

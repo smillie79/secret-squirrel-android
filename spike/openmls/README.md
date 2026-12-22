@@ -13,15 +13,15 @@ claim is made.
 | Host protocol prototype | Complete for this slice | Rust crate: two-party group, Welcome join, bidirectional application messages, safety-number parity, tamper/replay/wrong-group/identity-mismatch rejection, provider-storage reload |
 | Android arm64-v8a + x86_64 builds | Complete | `libss_mls.so` (UniFFI) and `ss_mls_probe` built for both ABIs; ELF64 AArch64 / x86-64; LOAD alignment `0x4000` (16 KB) |
 | Android x86_64 runtime | Complete | Native probe PASS on API 34 emulator; UniFFI Kotlin bridge instrumentation test PASS on emulator |
-| Android arm64 runtime | Pending | Build verified; run on a physical ARM64 phone (`scripts/run_android_probe.sh arm64-v8a <serial>`) |
+| Android arm64 runtime | PASS on Galaxy S24 | Native ARM64 probe PASS 14/14 on Ian's S24 (`SM-S928B`, Android 17, arm64-v8a) — `evidence/android-arm64-s24-probe.json`; build/peers verified 16 KB alignment |
 | Temporary relay and offline recovery | Prototype PASS on host | Two independent Rust peer processes through the temporary HTTP relay: encrypted exchange, offline queue, relay restart recovery, replay rejection, dedup, TTL expiry, plaintext-canary scan = 0 |
-| Android device + host peer via relay | PASS on emulator + host | Independent peers each talk HTTP to the relay (Android emulator via `adb reverse`): 21 checks including cold process restart, state restore, post-reboot bidirectional messages and replay rejection — `evidence/device-relay-emulator-host.json` |
-| Persistent session recovery | PASS for process restart | `export_state`/`import_state` restores identity, signing key and MLS group; Rust test 6/6 plus emulator+host cold-restart test. Physical device reboot pending |
-| Two physical devices through the relay | Pending | Harness supports `--device-a <serial> --device-b <serial>`; postponed until the second S24 is charged |
+| Android device + host peer via relay | PASS on emulator + host and Galaxy S24 + host | Independent peers each talk HTTP to the relay via `adb reverse`: 21 checks including cold process restart, state restore, post-reboot bidirectional messages and replay rejection — `evidence/device-relay-emulator-host.json`, `evidence/device-relay-s24-host.json` (S24 `SM-S928B`, Android 17, arm64-v8a) |
+| Persistent session recovery | PASS for process restart | `export_state`/`import_state` restores identity, signing key and MLS group; Rust test 6/6 plus emulator+host and S24+host cold-restart tests. Full device reboot test pending |
+| Two physical devices through the relay | On hold | Harness supports `--device-a <serial> --device-b <serial>`; holding for spouse permission before using the second S24 |
 | Official RFC 9420 test vectors | PASS | OpenMLS v0.9.2 KAT suite: 13 + 2 tests pass against the pinned IETF `mls-implementations` vectors (commit `66e31c5`), all 16 vector SHA-256 values verified — `evidence/rfc9420-vectors.json` |
 | Cross-implementation live interop | PASS on host (direct) | OpenMLS 0.9.2 <-> mls-rs 0.58.2 (RustCrypto 0.24.0): OpenMLS creates the group from an mls-rs KeyPackage, mls-rs joins the OpenMLS Welcome, bidirectional application messages and follow-up decrypt, replays rejected, plaintext canaries absent — 13/13 checks, `evidence/cross-impl-mls-rs.json`. IETF `mls-interop` gRPC harness and reverse group-creator role not yet run |
 | 10,000-message protocol reliability (host) | PASS | 10,000/10,000 application messages alternating Alice/Bob decrypted and matched (0 failures), 10/10 sampled replay and 10/10 tamper attempts rejected, group state preserved; ~0.8–1.3 s (~8k–13k msg/s). Scope: host in-memory two-client protocol reliability; 10k through relay/two physical devices pending — `evidence/host-10k-reliability.json` |
-| Licensing review | Pending | Draft inventory and action list in [`LICENSING.md`](LICENSING.md); MPL-2.0 items (hpke-rs, UniFFI) flagged and JNA Apache-2.0 election recommended; release-owner/legal approval pending |
+| Licensing review | Complete for this spike | Release-owner approval 2026-12-22: MPL-2.0 accepted for `hpke-rs` + UniFFI families; JNA Apache-2.0 elected; full notices at [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) (159 entries, 106 licence texts) and [`LICENSING.md`](LICENSING.md) |
 | Production verification | Pending | Independent review and 0.3.0/0.3.1 reliability gates |
 
 ## Layout
@@ -34,7 +34,8 @@ spike/openmls/
   scripts/                 # build, host checks, relay/device harness, RFC vectors, cross-impl interop
   android-harness/         # standalone Android Gradle project for the UniFFI bridge test
   evidence/                # machine-readable results from the runs recorded in this commit
-  LICENSING.md             # dependency licence inventory and open review items
+  LICENSING.md             # dependency licence inventory and recorded decisions
+  THIRD-PARTY-NOTICES.md   # generated full licence texts for dependencies + JNA
   bindings/                # generated Kotlin (gitignored; regenerated by build-android.sh)
   jniLibs/                 # built .so files (gitignored; regenerated by build-android.sh)
 ```
