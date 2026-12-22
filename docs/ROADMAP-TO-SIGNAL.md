@@ -164,6 +164,12 @@ unsupported-external-use risk. Vodozemac/mls-rs remain fallback candidates if th
 OpenMLS Android/UniFFI spike fails. No protocol is written from scratch; no dependency
 is committed until the ADR's spike and licence checks pass.
 
+**Library integration status (loop 04):** library selection is complete (OpenMLS
+0.9.2, MIT); licensing review, Android integration (arm64-v8a + x86_64), protocol
+interoperability (RFC 9420 vectors) and production verification remain pending. Loop 04
+therefore reports `PARTIAL`, not `PASS`, until all five milestones are complete. The
+automated policy check only verifies the ADR and the no-home-written-protocol rule.
+
 ## 4. Version 0.3.1 — Make messaging reliable
 
 This is where messaging applications usually fail. Require the following tests under
@@ -248,14 +254,18 @@ Comsend chat warnings remain explicit and never claim E2EE.
 
 The loops are configured in [`engineering/loops.json`](../engineering/loops.json) and run
 by `scripts/loop_gate.py`. Planned loops report `PLANNED` until their stage exists; they
-are never reported as passing.
+are never reported as passing. A required skipped check makes the loop `SKIPPED` even if
+another check passed; a check may be marked `"optional": true` only when its absence is
+deliberately acceptable (a failing optional check still fails the loop). A loop with
+milestones reports `PARTIAL` until every milestone is `complete`; loop 04 uses this for
+the five E2EE library-integration milestones.
 
 | Loop | Responsibility | Primary automated evidence / gate | Stage |
 |---|---|---|---|
 | 01 | Architecture and modularity | `scripts/check_architecture.py`, `tools/ss-devtools/size.py`; directory/line/crypto-isolation budgets | 0.2.9 |
 | 02 | Android lifecycle and concurrency | `tools/ss-devtools/check.py`; deletion/startup/recovery tests | 0.2.9 |
 | 03 | Identity and authentication | mandatory unit/instrumentation cases; validator `unit`/`instrumentation` | 0.2.9 |
-| 04 | Cryptographic library integration | ADR + `scripts/check_e2ee_policy.py`; vectors and binding tests | 0.3.0 |
+| 04 | Cryptographic library integration | ADR + `scripts/check_e2ee_policy.py` (policy and decision only); five milestones; vectors and binding tests; reports `PARTIAL` until all are complete | 0.3.0 |
 | 05 | Local storage and deletion | F12/LocalWipe tests; wipe verification evidence | 0.2.9 |
 | 06 | Message delivery correctness | 0.3.0 relay/ack/idempotency/offline matrix | 0.3.0 |
 | 07 | Network reliability | 0.3.1 interruption/retry/restart/10k matrix | 0.3.1 |
@@ -288,7 +298,9 @@ automated clean run alone cannot establish Signal equivalence.
    deletion coordinator extraction, 14 component packages, screens split out, and
    `MainActivity.kt` at 869 lines (target ≤ 1,500).
 6. **Select maintained E2EE implementation and resolve licensing** — ADR-0001 recorded;
-   OpenMLS spike gate before dependency commit.
+   library selection complete (OpenMLS 0.9.2, MIT); licensing review, Android
+   integration, protocol interoperability and production verification pending;
+   loop 04 reports `PARTIAL`; OpenMLS spike gate before dependency commit.
 7. **Build encrypted relay and offline delivery service** — planned after 0.3.0 library
    and protocol boundary are fixed.
 8. **Two physical Android phones exchanging encrypted text** — acceptance gate for 0.3.0.
@@ -314,7 +326,8 @@ python3 scripts/check_dependencies.py
 python3 scripts/check_lint_policy.py
 python3 tools/ss-devtools/size.py
 
-# 16-loop gate report
+# loop gate semantics self-test and 16-loop report
+python3 scripts/loop_gate.py --self-test
 python3 scripts/loop_gate.py --all --json-out /tmp/ss-loops.json
 
 # physical F05 checklist (two physical phones, different manufacturers)

@@ -1,10 +1,24 @@
 # ADR-0001 — E2EE protocol library selection and licensing gate
 
-- **Status:** Proposed / provisional decision for the 0.3.0 implementation spike
+- **Status:** Accepted for the 0.3.0 evaluation spike; licensing review, Android integration, protocol interoperability and production verification remain pending
 - **Date:** 2026-12-22
 - **Decision owner:** Ian Smillie (release owner); engineering recommendation by Alice
 - **Scope:** Secret Squirrel 0.3.0 one-to-one encrypted messaging
 - **Baseline:** `development/0.3.0` from commit `6bef9a4`
+
+## Library integration status
+
+Loop 04 reports **PARTIAL** until every milestone below is complete. The automated policy
+check verifies the ADR and the no-home-written-protocol rule only; it is not evidence of
+Android integration, ABI compatibility or protocol interoperability.
+
+| Milestone | Status | Evidence or remaining work |
+|---|---|---|
+| Library selection | Complete | OpenMLS 0.9.2 (MIT) selected for the 0.3.0 evaluation spike |
+| Licensing review | Pending | OpenMLS MIT and transitive dependency review; UniFFI binding generator is MPL-2.0; NOTICE obligations; no dependency committed yet |
+| Android integration | Pending | Rust/UniFFI prototype builds and runs for arm64-v8a and x86_64 |
+| Protocol interoperability | Pending | RFC 9420 vectors plus OpenMLS round-trip, tamper and replay tests |
+| Production verification | Pending | Two-device encrypted exchange, temporary relay, offline recovery and independent review |
 
 ## Context
 
