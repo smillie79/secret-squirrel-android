@@ -1,0 +1,108 @@
+{
+  "check": "android-torlab-milestone7-live",
+  "date": "2026-12-23",
+  "branch": "development/0.3.0-torlab",
+  "code_commit": "d80f10a",
+  "scope": "development-only emulator validation without physical phone-to-phone testing",
+  "gateway": {
+    "host": "CT102 gw-01 (10.2.60.190, VLAN60, dev only)",
+    "gateway_service": "ss-torlab-gateway.service active on 127.0.0.1:9443",
+    "tor": "0.4.9.15 active; v3 onion service maps 443 to 127.0.0.1:9443",
+    "transport_epochs": {"tor": 303, "direct": 404, "messaging_identity": 101},
+    "certificates": "two publicly trusted Let's Encrypt ECDSA P-384 certificates (primary + backup, different keys, valid to 2027-03-22); primary served at start and end",
+    "onion_tls_smoke": {"http": 403, "ssl_verify_result": 0, "note": "expected 403 for unauthenticated path; TLS chain/hostname verified"},
+    "secrets_recorded": false
+  },
+  "clients": {
+    "emulator_a": "emulator-5554, API 34 x86_64, independent Keystore",
+    "emulator_b": "temporary emulator-5556, API 34 x86_64, independent Keystore, removed after tests",
+    "orbot": "17.9.5-RC-4-tor-0.4.9.11",
+    "gateway_credentials": "entered at runtime; values not recorded"
+  },
+  "results": {
+    "live_tor_route_a": {"result": "PASS", "output": "Relay reached via TOR"},
+    "live_tor_route_b": {"result": "PASS", "output": "Relay reached via TOR"},
+    "pairing_over_tor": {
+      "result": "PASS",
+      "steps": ["B Publish B key -> Request complete", "A Pair A with B -> Relay accepted 1", "B Receive -> Joined 1"]
+    },
+    "bidirectional_tor_messages": {
+      "result": "PASS",
+      "a_to_b": {"text": "M7-A2B-1", "result": "received 1; delivery receipt processed (receipts 1)"},
+      "b_to_a": {"text": "M7-B2A-1", "result": "received 1; delivery receipt processed (receipts 1)"}
+    },
+    "optional_read_receipt": {
+      "result": "PASS",
+      "detail": "with read receipts enabled on B, displaying an inbound message queued a read receipt; the next B Retry queue sent 1 and A next Receive reported receipts 1"
+    },
+    "offline_queue_and_restart": {
+      "result": "PASS",
+      "queued_before_restart": 2,
+      "after_restart": "Queued: 2, next route: TOR",
+      "after_tor_restored": "Relay accepted 2; B received M7-OFFLINE-1 then M7-OFFLINE-2 in order; A receipts 2"
+    },
+    "forced_tor_failure": {
+      "result": "PASS",
+      "actions": ["A Retry queue with Orbot stopped", "A Check route with Orbot stopped"],
+      "app_result": "Could not confirm. Check role, token, fingerprint and network. Show test identity before retrying. No automatic route change.",
+      "guest_tcpdump_packets": 2,
+      "packets": [
+        "127.0.0.1:58128 -> 127.0.0.1:9050 TCP SYN",
+        "127.0.0.1:9050 -> 127.0.0.1:58128 TCP RST"
+      ],
+      "dns_queries_for_relay": 0,
+      "direct_connections_to_relay": 0
+    },
+    "direct_wss": {
+      "result": "PASS",
+      "consent_dialog": "Expose this connection's IP? -> USE DIRECT WSS",
+      "route_check": "Relay reached via DIRECT with direct token",
+      "mode_label": "Direct WSS - relay can see IP - enter direct token",
+      "tor_token_on_direct": "rejected",
+      "direct_token_on_tor": "rejected",
+      "background_reset": "mode returned to Tor only and credential field cleared",
+      "tor_queue_head_blocks_direct_retry": "Stopped. Next envelope requires TOR.",
+      "direct_message": {"text": "M7-DIRECT-1", "result": "B received 1; A delivery receipt processed (receipts 1)"},
+      "test_plumbing": "temporary gw-01:443 TCP passthrough + host socat + emulator iptables DNAT + adb reverse; removed after testing"
+    },
+    "orbot_obfs4_builtin_bridges": {
+      "result": "PASS",
+      "transport": "Built-in Bridges (obfs4)",
+      "route_check": "Relay reached via TOR"
+    }
+  },
+  "pin_matrix": {
+    "method": "live direct WSS checks with real Let's Encrypt primary/backup certificates and lab APKs with altered pin sets",
+    "cases": [
+      {"server": "primary", "client_pins": "primary+backup", "result": "PASS"},
+      {"server": "primary", "client_pins": "primary+wrong_backup", "result": "PASS"},
+      {"server": "primary", "client_pins": "wrong_primary+backup", "result": "FAIL"},
+      {"server": "backup", "client_pins": "primary+backup", "result": "PASS"},
+      {"server": "backup", "client_pins": "wrong_primary+backup", "result": "PASS"},
+      {"server": "backup", "client_pins": "primary+wrong_backup", "result": "FAIL"},
+      {"server": "backup", "client_pins": "wrong_primary+wrong_backup", "result": "FAIL"}
+    ],
+    "restored": "gateway restored to primary certificate; good-pin APK reinstalled"
+  },
+  "cleanup": [
+    "temporary gw-01 direct passthrough service stopped and script removed",
+    "host socat forwarder stopped",
+    "emulator iptables DNAT rules removed",
+    "adb reverse tunnels removed",
+    "second emulator and temporary AVD removed",
+    "gateway restored to primary certificate",
+    ".torlab-local restored to real certificate pins (gitignored)"
+  ],
+  "pending": [
+    "physical two-phone Tor pairing/messaging and S24 physical run",
+    "physical two-device Nearby matrix F05",
+    "WebTunnel via custom bridges (not in this Orbot build's built-in list)",
+    "Wi-Fi to mobile handover, Doze/battery optimisation, 24-hour reliability",
+    "production vault fold, deletion wipe, chat UI and scalable ledger remain on hold"
+  ],
+  "limitations": [
+    "emulator validation only; direct WSS was tested through a local restricted passthrough, not the public WAN",
+    "separate Tor/direct credentials, epochs and mailboxes do not make the same MLS identity unlinkable across routes",
+    "no operational E2EE claim is made"
+  ]
+}
