@@ -1,0 +1,27 @@
+{
+  "status": "PASS",
+  "revision": "111d30db8685bd1ba4f5d00432e67b6792a1a2a8",
+  "dirty": false,
+  "validator_sha256": "3e229f6afb7a651ab88e8bf3f87f04a55f53eee15e571b4e0f95599cfe5b9234",
+  "mode": "debug",
+  "server": true,
+  "runs": [
+    {
+      "run": 1,
+      "self_test": "report validator self-test passed (13 rejection cases + 2 valid cases)",
+      "server": "passed",
+      "unit": "12 report files; 84 tests, 84 passed, 0 failures, 0 errors, 0 skipped (optional: none); 20 mandatory test cases verified",
+      "lint": "0 errors, 42 warnings",
+      "debug_apk_sha256": "b9f243499f11a91bb842cb4fe96965f52c3fe92c15a443c3d82227a760d8303b"
+    },
+    {
+      "run": 2,
+      "self_test": "report validator self-test passed (13 rejection cases + 2 valid cases)",
+      "server": "passed",
+      "unit": "12 report files; 84 tests, 84 passed, 0 failures, 0 errors, 0 skipped (optional: none); 20 mandatory test cases verified",
+      "lint": "0 errors, 42 warnings",
+      "debug_apk_sha256": "b9f243499f11a91bb842cb4fe96965f52c3fe92c15a443c3d82227a760d8303b"
+    }
+  ],
+  "release_approval": false
+}
