@@ -1,0 +1,74 @@
+name: Secret Squirrel CI
+
+on:
+  push:
+    branches:
+      - main
+      - release/0.2.8
+      - development/0.3.0
+  pull_request:
+    branches:
+      - main
+      - development/0.3.0
+
+permissions:
+  contents: read
+
+concurrency:
+  group: secret-squirrel-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android platform 36
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Validator self-test (F11 regression)
+        run: python3 scripts/validate_test_reports.py --self-test
+
+      - name: E2EE policy and ADR gate
+        run: python3 scripts/check_e2ee_policy.py
+
+      - name: Dependency checker self-test
+        run: python3 scripts/check_dependencies.py --self-test
+
+      - name: OSV direct dependency check
+        run: python3 scripts/check_dependencies.py
+
+      - name: Two consecutive clean verification runs (loop 13)
+        run: python3 tools/ss-devtools/check.py --runs 2
+
+      - name: Validate JVM report and lint review
+        run: |
+          python3 scripts/validate_test_reports.py unit
+          python3 scripts/check_lint_policy.py
+
+      - name: Architecture/modularity gate
+        run: python3 scripts/check_architecture.py
+
+      - name: 16-loop gate report
+        run: python3 scripts/loop_gate.py --loop 01,03,04,09,12,15 --json-out build/ci-loops.json
+
+      - name: Upload CI evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: secret-squirrel-ci-evidence
+          path: |
+            build/ci-loops.json
+            app/build/reports/lint-results-debug.txt
+            app/build/test-results/testDebugUnitTest
+          if-no-files-found: ignore

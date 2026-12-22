@@ -1,5 +1,11 @@
 package au.com.whiterabbit.secretsquirrels
 
+import au.com.whiterabbit.secretsquirrels.deletion.CleanupBlockState
+import au.com.whiterabbit.secretsquirrels.deletion.CleanupPendingRecord
+import au.com.whiterabbit.secretsquirrels.deletion.DirectoryRemovalStatus
+import au.com.whiterabbit.secretsquirrels.deletion.LocalDeletionMessages
+import au.com.whiterabbit.secretsquirrels.deletion.LocalDeletionOutcome
+import au.com.whiterabbit.secretsquirrels.deletion.LocalWipeResult
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
