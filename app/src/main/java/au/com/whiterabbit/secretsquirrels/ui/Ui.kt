@@ -1,5 +1,6 @@
-package au.com.whiterabbit.secretsquirrels
+package au.com.whiterabbit.secretsquirrels.ui
 
+import au.com.whiterabbit.secretsquirrels.R
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
