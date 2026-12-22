@@ -78,6 +78,8 @@ reinstalled. The temporary wrong-pin APKs were kept only outside the repository.
 - Stage timing instrumentation and an emulator-only **7E** baseline are recorded separately in
   `docs/verification/2026-12-23-milestone7e-latency-baseline.md`; 7E remains pending physical
   devices, and the whole-file encrypted ledger remains excluded from production integration.
+- The 7B–7F physical-device acceptance plan is recorded in
+  `docs/verification/2026-12-23-milestone7b-f-acceptance-plan.md`.
 - The documented metadata-isolation limit still stands: separate Tor/direct credentials,
   epochs and mailboxes reduce accidental reuse but do not make the same MLS identity
   unlinkable across routes; direct WSS exposes the tester IP.
