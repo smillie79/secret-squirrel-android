@@ -11,6 +11,21 @@ import java.util.Base64
 import java.util.Locale
 import javax.net.ssl.HttpsURLConnection
 
+/** Outcome of a directory profile registration attempt. */
+enum class DirectoryRegisterResult {
+    REGISTERED,
+    HANDLE_TAKEN,
+    FAILED,
+}
+
+/** Outcome of a directory profile removal attempt. */
+enum class DirectoryUnregisterResult {
+    REMOVED,
+    ALREADY_ABSENT,
+    UNCONFIRMED,
+    UNAVAILABLE,
+}
+
 /** A single person returned by the Secret Squirrel directory search. */
 data class DirectoryResult(
     val handle: String,
@@ -49,6 +64,8 @@ object DirectoryClient {
     private const val USER_AGENT = "SecretSquirrel/0.2.8 (Android)"
     private const val CONNECT_TIMEOUT_MS = 8000
     private const val READ_TIMEOUT_MS = 8000
+    private const val UNREGISTER_CONNECT_TIMEOUT_MS = 2500
+    private const val UNREGISTER_READ_TIMEOUT_MS = 2500
 
     class DirectoryUnavailable(message: String) : Exception(message)
 
@@ -130,38 +147,107 @@ object DirectoryClient {
         )
     }
 
-    /** Register or update this identity in the directory. Returns true on success. */
-    fun register(identity: Identity, settings: SettingsState): Boolean {
-        if (identity.handle.isBlank() || identity.fingerprint.isBlank()) return false
-        val publicKey = IdentityKeyStore.publicKeyBase64() ?: return false
+    /** Register or update this identity in the directory. */
+    fun register(identity: Identity, settings: SettingsState): DirectoryRegisterResult {
+        if (identity.handle.isBlank() || identity.fingerprint.isBlank()) return DirectoryRegisterResult.FAILED
+        val publicKey = IdentityKeyStore.publicKeyBase64() ?: return DirectoryRegisterResult.FAILED
         val base = buildProfileRequest(identity, settings)
-        val request = base.copy(publicKey = publicKey)
-        val signature = IdentityKeyStore.signSha256(request.canonical().toByteArray(Charsets.UTF_8)) ?: return false
+        val profileRequest = base.copy(publicKey = publicKey)
+        val signature = IdentityKeyStore.signSha256(profileRequest.canonical().toByteArray(Charsets.UTF_8))
+            ?: return DirectoryRegisterResult.FAILED
         val publicSignature = IdentityKeyStore.signSha256(
-            request.publicCardCanonical().toByteArray(Charsets.UTF_8)
-        ) ?: return false
-        val body = request.toJson(signature, publicSignature).toString().toByteArray(Charsets.UTF_8)
-        post("/profile", body)
-        return true
+            profileRequest.publicCardCanonical().toByteArray(Charsets.UTF_8)
+        ) ?: return DirectoryRegisterResult.FAILED
+        val body = profileRequest.toJson(signature, publicSignature).toString().toByteArray(Charsets.UTF_8)
+        val response = try {
+            request("POST", "/profile", body)
+        } catch (_: Exception) {
+            return DirectoryRegisterResult.FAILED
+        }
+        return parseRegisterResponse(response.code, response.body)
     }
 
-    /** Remove this identity from the directory (called when the identity is deleted). */
-    fun unregister(identity: Identity): Boolean {
-        if (identity.handle.isBlank() || identity.fingerprint.isBlank()) return false
-        val publicKey = IdentityKeyStore.publicKeyBase64() ?: return false
-        val handle = identity.handle.trim().lowercase(Locale.US)
-        val fingerprint = identity.fingerprint.trim().lowercase(Locale.US)
-        val message = listOf("ss-unregister-v1", handle, fingerprint, publicKey).joinToString("\n")
-        val signature = IdentityKeyStore.signSha256(message.toByteArray(Charsets.UTF_8)) ?: return false
-        val body = JSONObject()
-            .put("handle", handle)
-            .put("fingerprint", fingerprint)
+    fun parseRegisterResponse(code: Int, body: String): DirectoryRegisterResult {
+        if (code in 200..299) return DirectoryRegisterResult.REGISTERED
+        if (code == 409) {
+            val error = try {
+                JSONObject(body).optString("error")
+            } catch (_: Exception) {
+                ""
+            }
+            if (error == "handle_taken") return DirectoryRegisterResult.HANDLE_TAKEN
+        }
+        return DirectoryRegisterResult.FAILED
+    }
+
+    fun unregisterCanonical(handle: String, fingerprint: String, publicKey: String): String {
+        val cleanHandle = handle.trim().lowercase(Locale.US)
+        return if (cleanHandle.isNotBlank()) {
+            listOf("ss-unregister-v1", cleanHandle, fingerprint, publicKey).joinToString("\n")
+        } else {
+            listOf("ss-unregister-v2", fingerprint, publicKey).joinToString("\n")
+        }
+    }
+
+    /**
+     * Remove this identity from the directory. When the vault is locked the handle is
+     * unavailable; the key-only v2 form authenticates removal using the Keystore
+     * fingerprint and public key. The caller must destroy the local identity only after
+     * this attempt completes or times out.
+     */
+    fun unregister(
+        handle: String,
+        fingerprint: String = "",
+        connectTimeoutMs: Int = UNREGISTER_CONNECT_TIMEOUT_MS,
+        readTimeoutMs: Int = UNREGISTER_READ_TIMEOUT_MS,
+    ): DirectoryUnregisterResult {
+        val publicKey = IdentityKeyStore.publicKeyBase64() ?: return DirectoryUnregisterResult.UNCONFIRMED
+        val cleanFingerprint = fingerprint.trim().lowercase(Locale.US)
+            .ifBlank { IdentityKeyStore.publicFingerprint()?.trim()?.lowercase(Locale.US).orEmpty() }
+        if (cleanFingerprint.isBlank()) return DirectoryUnregisterResult.UNCONFIRMED
+        val cleanHandle = handle.trim().lowercase(Locale.US)
+        val message = unregisterCanonical(cleanHandle, cleanFingerprint, publicKey)
+        val signature = IdentityKeyStore.signSha256(message.toByteArray(Charsets.UTF_8))
+            ?: return DirectoryUnregisterResult.UNCONFIRMED
+        val json = JSONObject()
+            .put("fingerprint", cleanFingerprint)
             .put("public_key", publicKey)
             .put("signature", signature)
-            .toString()
-            .toByteArray(Charsets.UTF_8)
-        post("/unregister", body)
-        return true
+        if (cleanHandle.isNotBlank()) json.put("handle", cleanHandle)
+        val response = try {
+            request(
+                "POST",
+                "/unregister",
+                json.toString().toByteArray(Charsets.UTF_8),
+                connectTimeoutMs = connectTimeoutMs,
+                readTimeoutMs = readTimeoutMs,
+            )
+        } catch (_: Exception) {
+            return DirectoryUnregisterResult.UNAVAILABLE
+        }
+        return parseUnregisterResponse(response.code, response.body)
+    }
+
+    fun parseUnregisterResponse(code: Int, body: String): DirectoryUnregisterResult {
+        if (code in 200..299) {
+            return try {
+                val json = JSONObject(body)
+                val deleted = json.opt("deleted")
+                if (deleted !is Number) return DirectoryUnregisterResult.UNCONFIRMED
+                when {
+                    deleted.toInt() > 0 -> DirectoryUnregisterResult.REMOVED
+                    deleted.toInt() == 0 -> DirectoryUnregisterResult.ALREADY_ABSENT
+                    else -> DirectoryUnregisterResult.UNCONFIRMED
+                }
+            } catch (_: Exception) {
+                DirectoryUnregisterResult.UNCONFIRMED
+            }
+        }
+        return if (code >= 500 || code == 429) {
+            DirectoryUnregisterResult.UNAVAILABLE
+        } else {
+            DirectoryUnregisterResult.UNCONFIRMED
+        }
     }
 
     /** Search the directory by exact #handle, display name, phone or email. */
@@ -184,9 +270,11 @@ object DirectoryClient {
             val handle = Handles.canonical(o.optString("handle")) ?: continue
             val fingerprint = o.optString("fingerprint").trim().lowercase(Locale.US)
             if (!FINGERPRINT_RE.matches(fingerprint)) continue
-            val avatar = o.optString("avatar").trim().let {
-                if (DirectoryResult.AVATAR_RE.matches(it)) it else "ss_pip"
-            }
+            // Verify the exact raw avatar value covered by the signed card. A blank
+            // value represents an uploaded photo (never uploaded) and must not be
+            // replaced with ss_pip before signature verification; safeAvatar() handles
+            // display fallback separately.
+            val avatar = o.optString("avatar").trim()
             val displayName = o.optString("display_name").trim().take(40)
             val publicKey = o.optString("public_key").trim()
             val publicSignature = o.optString("public_signature").trim()
@@ -264,47 +352,26 @@ object DirectoryClient {
         }
     }
 
+    private data class HttpResult(val code: Int, val body: String)
+
     private fun get(path: String): String {
-        val conn = open("GET", path)
-        return try {
-            val code = conn.responseCode
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
-            if (code !in 200..299) throw DirectoryUnavailable("Directory HTTP $code")
-            text
-        } catch (e: DirectoryUnavailable) {
-            throw e
-        } catch (e: Exception) {
-            throw DirectoryUnavailable("Could not reach the directory")
-        } finally {
-            conn.disconnect()
-        }
+        val response = request("GET", path)
+        if (response.code !in 200..299) throw DirectoryUnavailable("Directory HTTP ${response.code}")
+        return response.body
     }
 
-    private fun post(path: String, body: ByteArray) {
-        val conn = open("POST", path)
-        try {
-            conn.doOutput = true
-            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            conn.setFixedLengthStreamingMode(body.size)
-            conn.outputStream.use { it.write(body) }
-            val code = conn.responseCode
-            if (code !in 200..299) throw DirectoryUnavailable("Directory HTTP $code")
-        } catch (e: DirectoryUnavailable) {
-            throw e
-        } catch (e: Exception) {
-            throw DirectoryUnavailable("Could not reach the directory")
-        } finally {
-            conn.disconnect()
-        }
-    }
-
-    private fun open(method: String, path: String): HttpsURLConnection {
+    private fun request(
+        method: String,
+        path: String,
+        body: ByteArray? = null,
+        connectTimeoutMs: Int = CONNECT_TIMEOUT_MS,
+        readTimeoutMs: Int = READ_TIMEOUT_MS,
+    ): HttpResult {
         val url = URL(BASE_URL + path)
-        return (url.openConnection() as HttpsURLConnection).apply {
+        val conn = (url.openConnection() as HttpsURLConnection).apply {
             requestMethod = method
-            connectTimeout = CONNECT_TIMEOUT_MS
-            readTimeout = READ_TIMEOUT_MS
+            connectTimeout = connectTimeoutMs
+            readTimeout = readTimeoutMs
             instanceFollowRedirects = false
             useCaches = false
             setRequestProperty("Accept", "application/json")
@@ -312,6 +379,22 @@ object DirectoryClient {
             // Fail closed on pin mismatch/expiry (the platform config alone ignores an
             // expired pin-set and falls back to ordinary CA validation).
             sslSocketFactory = CertificatePinner.pinnedSocketFactory(url.host)
+        }
+        return try {
+            if (body != null) {
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                conn.setFixedLengthStreamingMode(body.size)
+                conn.outputStream.use { it.write(body) }
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+            HttpResult(code, text)
+        } catch (e: Exception) {
+            throw DirectoryUnavailable("Could not reach the directory")
+        } finally {
+            conn.disconnect()
         }
     }
 

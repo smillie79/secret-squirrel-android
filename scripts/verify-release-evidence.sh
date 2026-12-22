@@ -6,6 +6,12 @@
 #   SS_KS_PASS   keystore/key password
 #   SS_KS_ALIAS  key alias (default key0)
 #
+# Optional:
+#   EXPECTED_CERT_SHA256              production signing certificate SHA-256 (lowercase hex)
+#   SS_RELEASE_TEST_SERIAL            adb serial to use (defaults to first attached device)
+#   SS_ALLOW_REAL_DEVICE_RELEASE_TEST set to 1 to permit destructive release smoke install on
+#                                     a non-emulator device (uninstalls the app first)
+#
 # Usage:
 #   scripts/verify-release-evidence.sh [output.md]
 #
@@ -30,6 +36,24 @@ if [[ -n "$(git status --porcelain)" ]]; then
   exit 2
 fi
 
+if ! command -v adb >/dev/null 2>&1; then
+  echo "ERROR: adb is required for instrumented and release-candidate functional testing." >&2
+  exit 1
+fi
+mapfile -t ADB_DEVICES < <(adb devices | awk 'NR>1 && $2=="device" {print $1}')
+if [[ "${#ADB_DEVICES[@]}" -eq 0 ]]; then
+  echo "ERROR: no attached Android device or emulator." >&2
+  echo "Release evidence requires connectedDebugAndroidTest results and an install/launch/UI" >&2
+  echo "functional smoke test of the signed release candidate." >&2
+  exit 1
+fi
+SERIAL="${SS_RELEASE_TEST_SERIAL:-${ADB_DEVICES[0]}}"
+if ! adb -s "$SERIAL" get-state >/dev/null 2>&1; then
+  echo "ERROR: selected release-test device '$SERIAL' is not attached." >&2
+  exit 1
+fi
+export ANDROID_SERIAL="$SERIAL"
+
 COMMIT="$(git rev-parse HEAD)"
 COMMIT_TIME="$(git show -s --format=%cI HEAD)"
 OUT="${1:-$ROOT/docs/release-evidence/0.2.8-${COMMIT:0:12}.md}"
@@ -39,20 +63,76 @@ SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/opt/android-sdk}}"
 BUILD_TOOLS="$(find "$SDK/build-tools" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -n 1)"
 APKSIGNER="$BUILD_TOOLS/apksigner"
 JARSIGNER="${JAVA_HOME:+$JAVA_HOME/bin/}jarsigner"
+KEYTOOL="${JAVA_HOME:+$JAVA_HOME/bin/}keytool"
 if [[ ! -x "$APKSIGNER" ]]; then
   echo "BLOCKED: apksigner not found under $SDK/build-tools" >&2
   exit 2
 fi
+if ! command -v "$JARSIGNER" >/dev/null 2>&1 || ! command -v "$KEYTOOL" >/dev/null 2>&1; then
+  echo "BLOCKED: jarsigner/keytool not found (set JAVA_HOME or PATH)." >&2
+  exit 2
+fi
 
-echo "Running tests, lint and signed release builds..."
-./gradlew --console=plain clean testDebugUnitTest lintDebug assembleRelease bundleRelease
+echo "Running unit tests, lint, signed release builds and device instrumentation on $SERIAL..."
+./gradlew --console=plain clean testDebugUnitTest lintDebug assembleRelease bundleRelease connectedDebugAndroidTest
 
-if command -v adb >/dev/null 2>&1 && [[ -n "$(adb devices | awk 'NR>1 && $2==\"device\" {print $1}')" ]]; then
-  echo "Running instrumented tests on attached device(s)..."
-  ./gradlew --console=plain connectedDebugAndroidTest
-  INSTRUMENTED="passed on $(adb devices | awk 'NR>1 && $2==\"device\" {print $1}' | paste -sd, -)"
-else
-  INSTRUMENTED="not run (no attached device)"
+# Validate reports explicitly: a missing or empty report must fail evidence generation.
+UNIT_SUMMARY="$(python3 - <<'PY'
+import glob
+import sys
+import xml.etree.ElementTree as ET
+
+paths = sorted(glob.glob('app/build/test-results/testDebugUnitTest/*.xml'))
+if not paths:
+    sys.exit('ERROR: JVM unit test reports are missing (no XML files).')
+tests = failures = errors = skipped = 0
+for path in paths:
+    root = ET.parse(path).getroot()
+    tests += int(root.attrib.get('tests', 0))
+    failures += int(root.attrib.get('failures', 0))
+    errors += int(root.attrib.get('errors', 0))
+    skipped += int(root.attrib.get('skipped', 0))
+if tests == 0:
+    sys.exit('ERROR: JVM unit test reports contain zero tests.')
+if failures or errors:
+    sys.exit(f'ERROR: JVM unit test reports contain failures={failures}, errors={errors}.')
+print(f'{len(paths)} report files; {tests} tests, {failures} failures, {errors} errors, {skipped} skipped')
+PY
+)" || { echo "ERROR: JVM unit test report validation failed." >&2; exit 1; }
+
+CONNECTED_SUMMARY="$(python3 - <<'PY'
+import glob
+import sys
+import xml.etree.ElementTree as ET
+
+paths = sorted(glob.glob('app/build/outputs/androidTest-results/connected/**/*.xml', recursive=True))
+if not paths:
+    sys.exit('ERROR: connected instrumentation test reports are missing (no XML files).')
+tests = failures = errors = skipped = 0
+for path in paths:
+    root = ET.parse(path).getroot()
+    tests += int(root.attrib.get('tests', 0))
+    failures += int(root.attrib.get('failures', 0))
+    errors += int(root.attrib.get('errors', 0))
+    skipped += int(root.attrib.get('skipped', 0))
+if tests == 0:
+    sys.exit('ERROR: connected instrumentation reports contain zero tests.')
+if failures or errors:
+    sys.exit(f'ERROR: connected instrumentation reports contain failures={failures}, errors={errors}.')
+print(f'{len(paths)} report files; {tests} tests, {failures} failures, {errors} errors, {skipped} skipped')
+PY
+)" || { echo "ERROR: connected instrumentation report validation failed." >&2; exit 1; }
+
+LINT_REPORT="$ROOT/app/build/reports/lint-results-debug.txt"
+if [[ ! -s "$LINT_REPORT" ]]; then
+  echo "ERROR: lint report missing or empty: $LINT_REPORT" >&2
+  exit 1
+fi
+LINT_COUNT="$(grep -c 'Warning:' "$LINT_REPORT" || true)"
+LINT_ERRORS="$(grep -c 'Error:' "$LINT_REPORT" || true)"
+if [[ "$LINT_ERRORS" != "0" ]]; then
+  echo "ERROR: lint report contains $LINT_ERRORS errors." >&2
+  exit 1
 fi
 
 APK="$ROOT/app/build/outputs/apk/release/app-release.apk"
@@ -74,21 +154,49 @@ grep -q "Verified using v3 scheme (APK Signature Scheme v3): true" <<<"$APKSIGNE
 CERT_SHA256="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<<"$APKSIGNER_OUT" | head -n 1)"
 EXPECTED_CERT_SHA256="${EXPECTED_CERT_SHA256:-b46d37be7376d7d9d4cfbfaf70839be5cb353ab248d612f0bfca60050d4a6f94}"
 if [[ "$CERT_SHA256" != "$EXPECTED_CERT_SHA256" ]]; then
-  echo "ERROR: signing certificate mismatch." >&2
+  echo "ERROR: APK signing certificate mismatch." >&2
   echo "  got:      $CERT_SHA256" >&2
   echo "  expected: $EXPECTED_CERT_SHA256" >&2
   echo "Set EXPECTED_CERT_SHA256 if a documented key rotation occurred." >&2
   exit 1
 fi
 
+# AAB JAR signature and certificate must match the APK's production certificate.
 JARSIGNER_OUT="$("$JARSIGNER" -verify -strict -certs "$AAB" 2>&1)"
 if ! grep -q "jar verified" <<<"$JARSIGNER_OUT"; then
   echo "ERROR: AAB signature verification failed" >&2
   echo "$JARSIGNER_OUT" >&2
   exit 1
 fi
+KEYTOOL_OUT="$("$KEYTOOL" -printcert -jarfile "$AAB" 2>&1)"
+AAB_CERT_SHA256="$(sed -n 's/^[[:space:]]*SHA256: //p' <<<"$KEYTOOL_OUT" | head -n 1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+if [[ -z "$AAB_CERT_SHA256" ]]; then
+  echo "ERROR: could not read the AAB signing certificate SHA-256 fingerprint." >&2
+  echo "$KEYTOOL_OUT" >&2
+  exit 1
+fi
+if [[ "$AAB_CERT_SHA256" != "$EXPECTED_CERT_SHA256" ]]; then
+  echo "ERROR: AAB signing certificate mismatch." >&2
+  echo "  got:      $AAB_CERT_SHA256" >&2
+  echo "  expected: $EXPECTED_CERT_SHA256" >&2
+  exit 1
+fi
 
+# Provenance must be identical in both release artifacts and match HEAD.
 PROVENANCE="$(unzip -p "$APK" assets/build-provenance.txt)"
+AAB_PROVENANCE="$(unzip -p "$AAB" base/assets/build-provenance.txt)"
+if [[ -z "$PROVENANCE" ]]; then
+  echo "ERROR: APK build-provenance asset is missing or empty." >&2
+  exit 1
+fi
+if [[ -z "$AAB_PROVENANCE" ]]; then
+  echo "ERROR: AAB build-provenance asset is missing or empty." >&2
+  exit 1
+fi
+if [[ "$AAB_PROVENANCE" != "$PROVENANCE" ]]; then
+  echo "ERROR: AAB embedded provenance does not match the APK provenance." >&2
+  exit 1
+fi
 PROV_COMMIT="$(sed -n 's/^git_commit=//p' <<<"$PROVENANCE")"
 PROV_DIRTY="$(sed -n 's/^git_dirty=//p' <<<"$PROVENANCE")"
 PROV_CODE="$(sed -n 's/^version_code=//p' <<<"$PROVENANCE")"
@@ -96,20 +204,60 @@ PROV_NAME="$(sed -n 's/^version_name=//p' <<<"$PROVENANCE")"
 [[ "$PROV_COMMIT" == "$COMMIT" ]] || { echo "ERROR: APK provenance commit mismatch ($PROV_COMMIT != $COMMIT)" >&2; exit 1; }
 [[ "$PROV_DIRTY" == "0" ]] || { echo "ERROR: APK provenance reports dirty tree ($PROV_DIRTY)" >&2; exit 1; }
 
-UNIT_COUNT="$(python3 - <<'PY'
-import glob, xml.etree.ElementTree as ET
-tests = failures = errors = skipped = 0
-for path in glob.glob('app/build/test-results/testDebugUnitTest/*.xml'):
-    root = ET.parse(path).getroot()
-    tests += int(root.attrib.get('tests', 0))
-    failures += int(root.attrib.get('failures', 0))
-    errors += int(root.attrib.get('errors', 0))
-    skipped += int(root.attrib.get('skipped', 0))
-print(f"{tests} total, {failures} failures, {errors} errors, {skipped} skipped")
-PY
-)"
-LINT_COUNT="$(grep -c 'Warning:' app/build/reports/lint-results-debug.txt || true)"
-LINT_ERRORS="$(grep -c 'Error:' app/build/reports/lint-results-debug.txt || true)"
+# Functional smoke test of the actual signed release candidate. Only an emulator is
+# used by default so a personal device is never wiped implicitly.
+if [[ "$SERIAL" != emulator-* && "${SS_ALLOW_REAL_DEVICE_RELEASE_TEST:-0}" != "1" ]]; then
+  echo "ERROR: refusing destructive release-candidate smoke install on non-emulator '$SERIAL'." >&2
+  echo "Use an emulator or set SS_ALLOW_REAL_DEVICE_RELEASE_TEST=1 for a dedicated test device." >&2
+  exit 1
+fi
+echo "Running release-candidate install/launch/first-run UI smoke test on $SERIAL..."
+adb -s "$SERIAL" uninstall au.com.whiterabbit.secretsquirrels >/dev/null 2>&1 || true
+adb -s "$SERIAL" install "$APK" >/dev/null
+adb -s "$SERIAL" shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
+adb -s "$SERIAL" shell wm dismiss-keyguard >/dev/null 2>&1 || true
+adb -s "$SERIAL" logcat -c
+START_OUT="$(adb -s "$SERIAL" shell am start -W -n au.com.whiterabbit.secretsquirrels/.MainActivity)"
+if ! grep -q "Status: ok" <<<"$START_OUT"; then
+  echo "ERROR: release candidate MainActivity failed to start:" >&2
+  echo "$START_OUT" >&2
+  exit 1
+fi
+sleep 2
+RELEASE_PID="$(adb -s "$SERIAL" shell pidof au.com.whiterabbit.secretsquirrels | tr -d '\r' | awk '{print $1}')"
+if [[ -z "$RELEASE_PID" ]]; then
+  echo "ERROR: release candidate process is not running after launch." >&2
+  exit 1
+fi
+TOP_OUT="$(adb -s "$SERIAL" shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | head -n 5 || true)"
+if ! grep -q "au.com.whiterabbit.secretsquirrels" <<<"$TOP_OUT"; then
+  echo "ERROR: release candidate is not the resumed foreground activity." >&2
+  echo "$TOP_OUT" >&2
+  exit 1
+fi
+UI_DUMP=""
+for _attempt in 1 2 3; do
+  if adb -s "$SERIAL" shell uiautomator dump /sdcard/ss-release-ui.xml >/dev/null 2>&1; then
+    UI_DUMP="$(adb -s "$SERIAL" shell cat /sdcard/ss-release-ui.xml 2>/dev/null || true)"
+    if grep -q 'text="Get started"' <<<"$UI_DUMP"; then
+      break
+    fi
+  fi
+  sleep 1
+done
+adb -s "$SERIAL" shell rm -f /sdcard/ss-release-ui.xml >/dev/null 2>&1 || true
+if ! grep -q 'text="Get started"' <<<"$UI_DUMP"; then
+  echo "ERROR: release-candidate first-run UI did not show the expected Get started screen." >&2
+  exit 1
+fi
+CRASH_LOG="$(adb -s "$SERIAL" logcat -d -v brief | grep -E 'FATAL EXCEPTION|Process: au\.com\.whiterabbit\.secretsquirrels' || true)"
+if [[ -n "$CRASH_LOG" ]]; then
+  echo "ERROR: release candidate logged a crash during the functional smoke test." >&2
+  echo "$CRASH_LOG" >&2
+  exit 1
+fi
+RELEASE_SMOKE="passed on $SERIAL — signed release APK installed, MainActivity launched (PID $RELEASE_PID), first-run Welcome UI ('Get started') rendered, no crash logged"
+
 APK_SHA="$(sha256sum "$APK" | awk '{print $1}')"
 AAB_SHA="$(sha256sum "$AAB" | awk '{print $1}')"
 
@@ -121,15 +269,17 @@ cat > "$OUT" <<EOF
 - Commit time: \`$COMMIT_TIME\`
 - Working tree at build: clean (\`git_dirty=$PROV_DIRTY\`)
 - Version: \`$PROV_NAME\` (build \`$PROV_CODE\`)
-- Instrumented tests: $INSTRUMENTED
-- JVM unit tests: $UNIT_COUNT
+- JVM unit tests: $UNIT_SUMMARY
+- Connected instrumentation tests (debug app): $CONNECTED_SUMMARY
+- Release-candidate functional smoke test: $RELEASE_SMOKE
 - Android lint: $LINT_ERRORS errors, $LINT_COUNT warnings (triage: \`docs/LINT.md\`)
-- Release signing certificate SHA-256: \`$CERT_SHA256\`
+- Release signing certificate SHA-256 (APK and AAB): \`$CERT_SHA256\`
 - APK signature schemes: v2=true, v3=true; v1=false (per \`build.gradle\`)
 - AAB jar signature: verified (\`jarsigner -verify -strict -certs\`)
+- AAB signing certificate SHA-256: \`$AAB_CERT_SHA256\` (matches APK and expected production certificate)
 - APK SHA-256: \`$APK_SHA\`
 - AAB SHA-256: \`$AAB_SHA\`
-- Provenance asset: \`schema=echo-chamber-build-provenance-v1\`, commit and clean state match HEAD.
+- Provenance asset: \`schema=echo-chamber-build-provenance-v1\`, identical in APK and AAB, commit and clean state match HEAD.
 
 ## apksigner output
 
@@ -137,7 +287,7 @@ cat > "$OUT" <<EOF
 $APKSIGNER_OUT
 \`\`\`
 
-## Provenance embedded in APK
+## Provenance embedded in APK and AAB
 
 \`\`\`
 $PROVENANCE
@@ -145,8 +295,9 @@ $PROVENANCE
 
 ## Pre-publication confirmation
 
-- [ ] Signature verified against the production certificate above (script enforces v2/v3 and cert digest).
-- [ ] Provenance commit matches the reviewed branch commit and reports clean tree.
+- [ ] Signature verified against the production certificate above (script enforces APK v2/v3, AAB certificate, and cert digest).
+- [ ] Provenance commit matches the reviewed branch commit, reports clean tree, and is identical in APK and AAB.
+- [ ] Unit, instrumentation, lint, and release-candidate functional reports are present and passing.
 - [ ] Play Data Safety declaration reviewed against \`PLAY-DATA-SAFETY.md\` (Nearby transmissions, optional search, ephemeral processing included).
 - [ ] Release is held until outstanding two-device physical Nearby testing is signed off.
 - [ ] Do not claim operational E2EE or Signal-equivalent security for 0.2.8.

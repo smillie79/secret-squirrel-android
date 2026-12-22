@@ -188,4 +188,102 @@ class DirectoryClientTest {
         assertEquals("#legacy", results[1].handle)
         assertFalse(results[1].cardVerified)
     }
+
+    @Test
+    fun signedResultWithPhotoAvatarIsVerifiedUsingRawBlankAvatar() {
+        val pair = KeyPairGenerator.getInstance("EC").apply { initialize(256) }.generateKeyPair()
+        val publicKey = Base64.getEncoder().encodeToString(pair.public.encoded)
+        val fp = MessageDigest.getInstance("SHA-256")
+            .digest(pair.public.encoded)
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        // A photo avatar is represented by an empty string in the signed public card.
+        val card = DirectoryClient.publicCardCanonical("#pinkelephant", "Ian", fp, publicKey, "")
+        val signer = Signature.getInstance("SHA256withECDSA").apply {
+            initSign(pair.private)
+            update(card.toByteArray(Charsets.UTF_8))
+        }
+        val signature = Base64.getEncoder().encodeToString(signer.sign())
+        val body = JSONObject().put(
+            "results",
+            JSONArray().put(
+                JSONObject()
+                    .put("handle", "#pinkelephant")
+                    .put("display_name", "Ian")
+                    .put("fingerprint", fp)
+                    .put("avatar", "")
+                    .put("match", "handle")
+                    .put("public_key", publicKey)
+                    .put("public_signature", signature)
+            )
+        ).toString()
+        val results = DirectoryClient.parseSearchResults(body)
+        assertEquals(1, results.size)
+        assertTrue("photo-avatar signed card must not be dropped", results[0].cardVerified)
+        assertEquals("", results[0].avatar)
+        assertEquals("ss_pip", results[0].safeAvatar())
+    }
+
+    @Test
+    fun registerResponseDistinguishesHandleCollision() {
+        assertEquals(
+            DirectoryRegisterResult.REGISTERED,
+            DirectoryClient.parseRegisterResponse(200, "{\"ok\":true}")
+        )
+        assertEquals(
+            DirectoryRegisterResult.HANDLE_TAKEN,
+            DirectoryClient.parseRegisterResponse(409, "{\"error\":\"handle_taken\"}")
+        )
+        assertEquals(
+            DirectoryRegisterResult.FAILED,
+            DirectoryClient.parseRegisterResponse(409, "{\"error\":\"other\"}")
+        )
+        assertEquals(
+            DirectoryRegisterResult.FAILED,
+            DirectoryClient.parseRegisterResponse(503, "{\"error\":\"server_error\"}")
+        )
+    }
+
+    @Test
+    fun unregisterCanonicalSupportsHandleAndKeyOnlyForms() {
+        assertEquals(
+            "ss-unregister-v1\n#pinkelephant\n$fingerprint\nPUB",
+            DirectoryClient.unregisterCanonical("#PinkElephant", fingerprint, "PUB")
+        )
+        assertEquals(
+            "ss-unregister-v2\n$fingerprint\nPUB",
+            DirectoryClient.unregisterCanonical("", fingerprint, "PUB")
+        )
+    }
+
+    @Test
+    fun unregisterResponseDistinguishesRemovedAbsentUnconfirmedAndUnavailable() {
+        assertEquals(
+            DirectoryUnregisterResult.REMOVED,
+            DirectoryClient.parseUnregisterResponse(200, "{\"ok\":true,\"deleted\":1}")
+        )
+        assertEquals(
+            DirectoryUnregisterResult.ALREADY_ABSENT,
+            DirectoryClient.parseUnregisterResponse(200, "{\"ok\":true,\"deleted\":0}")
+        )
+        assertEquals(
+            DirectoryUnregisterResult.UNCONFIRMED,
+            DirectoryClient.parseUnregisterResponse(200, "{\"ok\":true}")
+        )
+        assertEquals(
+            DirectoryUnregisterResult.UNCONFIRMED,
+            DirectoryClient.parseUnregisterResponse(200, "not json")
+        )
+        assertEquals(
+            DirectoryUnregisterResult.UNCONFIRMED,
+            DirectoryClient.parseUnregisterResponse(401, "{\"error\":\"bad_signature\"}")
+        )
+        assertEquals(
+            DirectoryUnregisterResult.UNAVAILABLE,
+            DirectoryClient.parseUnregisterResponse(503, "{\"error\":\"server_error\"}")
+        )
+        assertEquals(
+            DirectoryUnregisterResult.UNAVAILABLE,
+            DirectoryClient.parseUnregisterResponse(429, "{\"error\":\"rate_limited\"}")
+        )
+    }
 }

@@ -1,0 +1,94 @@
+package au.com.whiterabbit.secretsquirrels
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ContactPolicyTest {
+    private val oldFp = "ab".repeat(32)
+    private val newFp = "cd".repeat(32)
+
+    @Test
+    fun directoryAndNearbyContactsNeverStartAsFriends() {
+        for (via in listOf("directory", "nearby", "handle")) {
+            val contact = ContactPolicy.newDiscoveredContact(
+                handle = "#pinkelephant",
+                displayName = "Ian",
+                avatar = "ss_shadow",
+                fingerprint = oldFp,
+                discoveredVia = via,
+            )
+            assertFalse("$via discovery must not grant friend status", contact.isFriend)
+            assertFalse("$via discovery must not count as invite admission", contact.invited)
+            assertTrue(contact.localOnly)
+            assertEquals(oldFp, contact.fingerprint)
+        }
+    }
+
+    @Test
+    fun inviteWithinOwnFlowIsInvitedButNotAFriend() {
+        val contact = ContactPolicy.newDiscoveredContact(
+            handle = "#pinkelephant",
+            displayName = "",
+            avatar = "ss_pip",
+            fingerprint = oldFp,
+            discoveredVia = "invite",
+            invited = true,
+        )
+        assertFalse(contact.isFriend)
+        assertTrue(contact.invited)
+    }
+
+    @Test
+    fun verifiedContactKeySwapViaInviteIsDetectedAndDowngraded() {
+        val contact = Contact(
+            handle = "#pinkelephant",
+            displayName = "Ian",
+            fingerprint = oldFp,
+            verified = true,
+            profileSigned = true,
+            isFriend = true,
+        )
+        assertTrue(ContactPolicy.changesSavedKey(contact, newFp))
+        val changed = ContactPolicy.applyFingerprint(contact, newFp, profileSigned = false)
+        assertTrue(changed)
+        assertEquals(newFp, contact.fingerprint)
+        assertTrue(contact.keyChanged)
+        assertFalse("a swapped key must lose verified status", contact.verified)
+        assertFalse("an invite link is not a signed profile", contact.profileSigned)
+    }
+
+    @Test
+    fun sameInviteFingerprintDoesNotRaiseKeyChangeWarning() {
+        val contact = Contact(
+            handle = "#pinkelephant",
+            fingerprint = oldFp,
+            verified = true,
+            profileSigned = true,
+            isFriend = true,
+        )
+        assertFalse(ContactPolicy.changesSavedKey(contact, oldFp))
+        val changed = ContactPolicy.applyFingerprint(contact, oldFp, profileSigned = true)
+        assertFalse(changed)
+        assertFalse(contact.keyChanged)
+        assertTrue(contact.verified)
+        assertTrue(contact.profileSigned)
+    }
+
+    @Test
+    fun signedDirectoryRefreshPreservesVerifiedWhenKeyMatches() {
+        val contact = Contact(
+            handle = "#pinkelephant",
+            fingerprint = oldFp,
+            verified = true,
+            profileSigned = false,
+            isFriend = true,
+        )
+        val changed = ContactPolicy.applyFingerprint(contact, oldFp, profileSigned = true)
+        assertFalse(changed)
+        assertTrue(contact.verified)
+        assertTrue(contact.profileSigned)
+        assertFalse(contact.keyChanged)
+    }
+}

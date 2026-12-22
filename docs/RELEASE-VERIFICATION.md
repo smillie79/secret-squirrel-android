@@ -9,15 +9,13 @@ hold until a person/CI job with the production signing credentials runs the evid
 script below.
 
 > The current release build outputs are **unsigned** (`app-release-unsigned.apk` and an
-> unsigned AAB) from an R8 compile check of the dirty working tree; they are not release
-> evidence and must not be published. A stale 0.2.7 (9) signed APK from commit `c9d4c25`
-> was previously in `app/build/outputs`; it was also not 0.2.8 evidence and is no longer
-> present after the release build.
+> unsigned AAB); they are not release evidence and must not be published.
 
 ## How to produce the signed evidence
 
-From a clean checkout of the reviewed branch commit (no uncommitted files) with the
-production signing environment set:
+From a clean checkout of the reviewed branch commit (no uncommitted files), with an
+Android emulator or dedicated test device attached, and the production signing
+environment set:
 
 ```bash
 export SS_KEYSTORE=/path/to/release.keystore   # value is never printed
@@ -26,32 +24,58 @@ export SS_KS_ALIAS=key0                        # optional default
 scripts/verify-release-evidence.sh
 ```
 
+Optional settings:
+
+- `SS_RELEASE_TEST_SERIAL=<adb-serial>` selects a specific attached device/emulator.
+- `EXPECTED_CERT_SHA256=<hex>` is only for a documented key rotation.
+- `SS_ALLOW_REAL_DEVICE_RELEASE_TEST=1` permits the destructive release smoke install on
+  a non-emulator device; by default the script refuses to uninstall the app on a
+  physical device and only smoke-tests an emulator.
+
 The script:
 
-1. refuses to run if signing credentials are missing or the tree is dirty;
-2. runs `clean testDebugUnitTest lintDebug assembleRelease bundleRelease` and, when an
-   Android device/emulator is attached, `connectedDebugAndroidTest`;
-3. verifies the APK with `apksigner verify --verbose --print-certs`, requiring v2 and
+1. refuses to run if signing credentials are missing or the tree is dirty, and refuses
+   to produce evidence without an attached Android device/emulator;
+2. runs `clean testDebugUnitTest lintDebug assembleRelease bundleRelease
+   connectedDebugAndroidTest` on the selected serial;
+3. explicitly validates the reports after the build: unit test XML and connected
+   instrumentation XML must exist, contain at least one test, and report zero failures
+   and zero errors; lint report must exist and contain zero errors. Missing or empty
+   reports fail evidence generation;
+4. verifies the APK with `apksigner verify --verbose --print-certs`, requiring v2 and
    v3 signatures (v1 disabled per `app/build.gradle`) and the expected production
    certificate SHA-256
    `b46d37be7376d7d9d4cfbfaf70839be5cb353ab248d612f0bfca60050d4a6f94`
    (override only for a documented key rotation);
-4. verifies the AAB with `jarsigner -verify -strict -certs`;
-5. reads `assets/build-provenance.txt` from the APK and requires
-   `git_commit` to equal `HEAD` and `git_dirty=0`;
-6. writes Markdown evidence (commit, certificate digest, APK/AAB SHA-256, signature
-   result, test counts, lint summary, provenance, and pre-publication checklist) to
-   `docs/release-evidence/0.2.8-<shortcommit>.md`.
+5. verifies the AAB with `jarsigner -verify -strict -certs` and reads the AAB signing
+   certificate fingerprint with `keytool -printcert -jarfile`, requiring it to match the
+   APK/production certificate;
+6. extracts `assets/build-provenance.txt` from the APK and
+   `base/assets/build-provenance.txt` from the AAB, requires the two copies to be
+   identical, and requires `git_commit` to equal `HEAD` and `git_dirty=0`;
+7. performs a functional smoke test of the actual signed release candidate: uninstalls
+   the app on the test emulator, installs the signed release APK, launches
+   `MainActivity`, verifies the process is alive and the activity is resumed, dumps the
+   UI hierarchy and requires the first-run Welcome screen (`Get started`), and fails if
+   logcat recorded a crash;
+8. writes Markdown evidence (commit, certificate digests, APK/AAB SHA-256, signature
+   result, test and lint summaries, release smoke result, provenance, and
+   pre-publication checklist) to `docs/release-evidence/0.2.8-<shortcommit>.md`.
 
 ## Evidence required before Play publication
 
 - [ ] Signed `docs/release-evidence/0.2.8-<commit>.md` generated from the final reviewed
       commit with the script above.
-- [ ] APK and AAB signature verification pass, certificate digest matches production.
-- [ ] Embedded provenance commit matches the reviewed GitHub branch commit and
-      `git_dirty=0`.
-- [ ] Unit tests, lint, instrumented loopback Nearby test and (separately)
-      two-device physical Nearby test results attached/recorded.
+- [ ] APK and AAB signature verification pass; APK and AAB certificate digests match the
+      production certificate.
+- [ ] Embedded provenance is identical in APK and AAB, its commit matches the reviewed
+      GitHub branch commit, and it reports `git_dirty=0`.
+- [ ] Unit tests, lint, connected instrumentation (including approval, decline and
+      timeout Nearby paths), and the signed release-candidate install/launch/first-run
+      UI smoke test have present passing reports.
+- [ ] Two-device **physical** Nearby test results attached/recorded (Wi-Fi discovery,
+      background/foreground, approval/rejection, cancellation, different manufacturers,
+      network changes).
 - [ ] Play Data Safety declaration applied/verified against `PLAY-DATA-SAFETY.md`,
       including Nearby transmissions, optional search history and ephemeral processing.
 - [ ] Release held until the reviewer lifts the hold and 0.2.8 is approved; no
@@ -59,19 +83,25 @@ The script:
 
 ## Interim verification completed without signing credentials
 
-- JVM unit tests: 58 passed (including Nearby crypto/tamper tests, DirectorySync
-  coordinator tests, directory/pinning/model tests).
-- Instrumented tests on `emulator-5554` (API 34): 2 passed, including full loopback
-  discovery + approved encrypted reveal signed by Android Keystore.
+- JVM unit tests: 78 passed (including deletion target/status tests for cold-start locked
+  vaults and automatic PIN erasure, invite key-swap policy, photo-avatar signed-card
+  verification, handle-collision policy, phone normalisation, Nearby crypto/tamper
+  tests, DirectorySync coordinator tests, and directory/pinning/model tests).
+- Instrumented tests on `emulator-5554` (API 34): 6 total — 4 passed (launch smoke;
+  Nearby v3 approved reveal signed by Android Keystore; declined reveal; unanswered
+  reveal timeout) and 2 manual two-instance bridge roles skipped as designed during
+  normal connected runs.
 - Two-instance Nearby v3 test (`docs/verification/2026-12-22-nearby-two-instance.md`):
   responder on `emulator-5554` and requester on a separate `emulator-5556` AVD, each with
   an independent Keystore identity, full probe/hello/reveal/decrypt/verify exchange over
   bridged UDP — PASS on both roles.
 - Android lint: 0 errors, 42 warnings, triaged in `docs/LINT.md`.
 - Unsigned R8 release check: `./gradlew assembleRelease bundleRelease` succeeded, producing
-  `app-release-unsigned.apk` and an unsigned AAB (provenance version 0.2.8, dirty tree);
-  R8/resource shrinking compiles, but these are not release-signed evidence.
-- Directory server unit tests: 12 passed.
-- Physical two-phone same-Wi-Fi broadcast/multicast test: pending hardware; do not mark
-  complete until run on two real devices on the same LAN (the two-emulator bridge test
-  does not exercise Wi-Fi broadcast/multicast across vendor stacks).
+  `app-release-unsigned.apk` and an unsigned AAB (provenance version 0.2.8); R8/resource
+  shrinking compiles, but these are not release-signed evidence.
+- Directory server unit tests: 16 passed, including key-only unregister for locked-vault
+  deletion and `+61`/leading-`0` phone search equivalence.
+- Physical two-phone same-Wi-Fi broadcast/multicast test and physical test matrix:
+  pending hardware; do not mark complete until run on two real devices on the same LAN
+  (the two-emulator bridge test does not exercise Wi-Fi broadcast/multicast across vendor
+  stacks, background/foreground transitions, approval/rejection UI, or network changes).

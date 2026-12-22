@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -13,8 +14,42 @@ import java.net.InetAddress
 
 @RunWith(AndroidJUnit4::class)
 class NearbyRevealInstrumentedTest {
-    @Test
-    fun approvedRevealUsesKeystoreSignatureAndEncryptedProtocol() {
+    private fun probeLocalResponder(): NearbyAdvertiser {
+        val probeNonce = NearbyWire.newId()
+        val probeText = NearbyWire.buildProbe(probeNonce).toByteArray(Charsets.UTF_8)
+        val probeSocket = DatagramSocket().apply { soTimeout = 3000 }
+        val hello = try {
+            probeSocket.send(
+                DatagramPacket(
+                    probeText,
+                    probeText.size,
+                    InetAddress.getByName("127.0.0.1"),
+                    NearbyWire.PORT,
+                )
+            )
+            val buffer = ByteArray(NearbyWire.MAX_PACKET)
+            val packet = DatagramPacket(buffer, buffer.size)
+            probeSocket.receive(packet)
+            NearbyWire.parseHello(
+                JSONObject(String(packet.data, packet.offset, packet.length, Charsets.UTF_8)),
+                probeNonce,
+            )
+        } finally {
+            probeSocket.close()
+        }
+        assertNotNull("responder did not return a hello", hello)
+        return NearbyAdvertiser(
+            id = hello!!.id,
+            challenge = hello.challenge,
+            address = InetAddress.getByName("127.0.0.1"),
+            port = NearbyWire.PORT,
+        )
+    }
+
+    private fun withLocalResponder(
+        onRevealRequested: (NearbyRevealRequest) -> Unit,
+        body: (NearbyPeer) -> Unit,
+    ) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         IdentityKeyStore.createFresh()
         val fingerprint = IdentityKeyStore.publicFingerprint()!!
@@ -23,42 +58,25 @@ class NearbyRevealInstrumentedTest {
 
         NearbyDiscovery.localProfile = peer
         NearbyDiscovery.allowLocalProbeForTest = true
-        NearbyDiscovery.onRevealRequested = { request ->
-            NearbyDiscovery.approveReveal(request.requestId)
-        }
+        NearbyDiscovery.onRevealRequested = onRevealRequested
         try {
             NearbyDiscovery.startResponder(context)
+            body(peer)
+        } finally {
+            NearbyDiscovery.stopResponder()
+            NearbyDiscovery.allowLocalProbeForTest = false
+            NearbyDiscovery.onRevealRequested = null
+            NearbyDiscovery.localProfile = null
+            IdentityKeyStore.deleteKey()
+        }
+    }
 
-            val probeNonce = NearbyWire.newId()
-            val probeText = NearbyWire.buildProbe(probeNonce).toByteArray(Charsets.UTF_8)
-            val probeSocket = DatagramSocket().apply { soTimeout = 3000 }
-            val hello = try {
-                probeSocket.send(
-                    DatagramPacket(
-                        probeText,
-                        probeText.size,
-                        InetAddress.getByName("127.0.0.1"),
-                        NearbyWire.PORT,
-                    )
-                )
-                val buffer = ByteArray(NearbyWire.MAX_PACKET)
-                val packet = DatagramPacket(buffer, buffer.size)
-                probeSocket.receive(packet)
-                NearbyWire.parseHello(
-                    JSONObject(String(packet.data, packet.offset, packet.length, Charsets.UTF_8)),
-                    probeNonce,
-                )
-            } finally {
-                probeSocket.close()
-            }
-            assertTrue("responder did not return a hello", hello != null)
-
-            val advertiser = NearbyAdvertiser(
-                id = hello!!.id,
-                challenge = hello.challenge,
-                address = InetAddress.getByName("127.0.0.1"),
-                port = NearbyWire.PORT,
-            )
+    @Test
+    fun approvedRevealUsesKeystoreSignatureAndEncryptedProtocol() {
+        withLocalResponder({ request ->
+            NearbyDiscovery.approveReveal(request.requestId)
+        }) { peer ->
+            val advertiser = probeLocalResponder()
             val outcome = NearbyDiscovery.requestReveal(advertiser, 10_000L)
             assertTrue(
                 "expected encrypted reveal, got $outcome",
@@ -68,12 +86,26 @@ class NearbyRevealInstrumentedTest {
             assertEquals(peer.handle, revealed.handle)
             assertEquals(peer.fingerprint, revealed.fingerprint)
             assertEquals(peer.publicKey, revealed.publicKey)
-        } finally {
-            NearbyDiscovery.stopResponder()
-            NearbyDiscovery.allowLocalProbeForTest = false
-            NearbyDiscovery.onRevealRequested = null
-            NearbyDiscovery.localProfile = null
-            IdentityKeyStore.deleteKey()
+        }
+    }
+
+    @Test
+    fun declinedRevealReturnsDeclinedWithoutSharingIdentity() {
+        withLocalResponder({ request ->
+            NearbyDiscovery.denyReveal(request.requestId)
+        }) { _ ->
+            val advertiser = probeLocalResponder()
+            val outcome = NearbyDiscovery.requestReveal(advertiser, 10_000L)
+            assertEquals(NearbyRevealOutcome.Declined, outcome)
+        }
+    }
+
+    @Test
+    fun unansweredRevealTimesOut() {
+        withLocalResponder({ _ -> }) { _ ->
+            val advertiser = probeLocalResponder()
+            val outcome = NearbyDiscovery.requestReveal(advertiser, 750L)
+            assertEquals(NearbyRevealOutcome.TimedOut, outcome)
         }
     }
 }
