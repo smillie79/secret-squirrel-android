@@ -134,3 +134,16 @@ The script:
   pending hardware; do not mark complete until run on two real devices on the same LAN
   (the two-emulator bridge test does not exercise Wi-Fi broadcast/multicast across vendor
   stacks, background/foreground transitions, approval/rejection UI, or network changes).
+
+## 0.3.0 foundation architecture check (2026-12-22)
+
+- `python3 scripts/check_architecture.py --strict`: **PASS**.
+  - `MainActivity.kt`: **869 lines** (0.2.9 target ≤ 1,500; frozen baseline 4,809).
+  - 14/14 component areas present: `identity`, `authentication`, `vault`, `contacts`,
+    `discovery`, `messaging`, `transport`, `attachments`, `notifications`, `calling`,
+    `privacy`, `security`, `deletion`, `ui`.
+  - Direct crypto primitive calls in `MainActivity.kt`: **0**.
+  - Largest file: `messaging/ChatsScreens.kt` 1,075 lines (budget 1,200).
+- F11/F12 validator and marker regressions still pass; JVM 84/84; instrumentation
+  15 total (13 passed, 2 documented optional bridge roles skipped); lint 0 errors,
+  42 reviewed warnings.

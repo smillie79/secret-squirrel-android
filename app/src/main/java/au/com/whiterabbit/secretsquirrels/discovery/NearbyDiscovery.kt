@@ -1,5 +1,9 @@
-package au.com.whiterabbit.secretsquirrels
+package au.com.whiterabbit.secretsquirrels.discovery
 
+import au.com.whiterabbit.secretsquirrels.R
+import au.com.whiterabbit.secretsquirrels.*
+import au.com.whiterabbit.secretsquirrels.security.NearbyCrypto
+import au.com.whiterabbit.secretsquirrels.identity.IdentityKeyStore
 import android.content.Context
 import android.net.wifi.WifiManager
 import org.json.JSONObject

@@ -1,5 +1,11 @@
 package au.com.whiterabbit.secretsquirrels
-
+import au.com.whiterabbit.secretsquirrels.attachments.*import au.com.whiterabbit.secretsquirrels.authentication.*import au.com.whiterabbit.secretsquirrels.calling.*import au.com.whiterabbit.secretsquirrels.messaging.*import au.com.whiterabbit.secretsquirrels.notifications.*import au.com.whiterabbit.secretsquirrels.privacy.*
+import au.com.whiterabbit.secretsquirrels.contacts.*
+import au.com.whiterabbit.secretsquirrels.discovery.*
+import au.com.whiterabbit.secretsquirrels.identity.*
+import au.com.whiterabbit.secretsquirrels.security.*
+import au.com.whiterabbit.secretsquirrels.transport.*
+import au.com.whiterabbit.secretsquirrels.vault.*
 import android.Manifest
 import au.com.whiterabbit.secretsquirrels.deletion.CleanupBlockState
 import au.com.whiterabbit.secretsquirrels.deletion.DeletionCoordinator
@@ -192,7 +198,7 @@ class MainActivity : AppCompatActivity() {
         pendingAvatarTarget = null
         if (uri == null || target == null) return@registerForActivityResult
         io.execute {
-            val processed = prepareAvatarPhoto(uri)
+            val processed = MediaFiles.prepareAvatarPhoto(this, uri)
             val mediaId = processed?.let {
                 try {
                     store.saveMedia(it)

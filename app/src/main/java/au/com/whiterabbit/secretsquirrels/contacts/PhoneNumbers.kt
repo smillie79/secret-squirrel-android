@@ -1,5 +1,7 @@
-package au.com.whiterabbit.secretsquirrels
+package au.com.whiterabbit.secretsquirrels.contacts
 
+import au.com.whiterabbit.secretsquirrels.R
+import au.com.whiterabbit.secretsquirrels.*
 /** Phone normalisation and lookup variants matching the directory server policy. */
 object PhoneNumbers {
     private val ALLOWED = Regex("^[0-9+\\s().-]+$")

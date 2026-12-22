@@ -1,5 +1,7 @@
-package au.com.whiterabbit.secretsquirrels
+package au.com.whiterabbit.secretsquirrels.security
 
+import au.com.whiterabbit.secretsquirrels.R
+import au.com.whiterabbit.secretsquirrels.*
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build

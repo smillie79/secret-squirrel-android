@@ -1,5 +1,7 @@
-package au.com.whiterabbit.secretsquirrels
+package au.com.whiterabbit.secretsquirrels.contacts
 
+import au.com.whiterabbit.secretsquirrels.R
+import au.com.whiterabbit.secretsquirrels.*
 import java.util.Locale
 
 /** Contact creation and key-change rules shared by directory, Nearby and invite flows. */

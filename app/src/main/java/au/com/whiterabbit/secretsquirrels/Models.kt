@@ -1,5 +1,7 @@
 package au.com.whiterabbit.secretsquirrels
 
+import au.com.whiterabbit.secretsquirrels.messaging.MsgKind
+import au.com.whiterabbit.secretsquirrels.notifications.NotificationPrivacy
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLDecoder
@@ -36,14 +38,6 @@ object ConnectionPolicy {
         !blocked && (!friendsOnly || isFriend || invited)
 }
 
-object MsgKind {
-    const val TEXT = "TEXT"
-    const val PHOTO = "PHOTO"
-    const val FILE = "FILE"
-    const val VOICE = "VOICE"
-    const val SYSTEM = "SYSTEM"
-    const val CALL = "CALL"
-}
 
 data class Identity(
     var handle: String = "",
@@ -726,32 +720,6 @@ object SafetyNumbers {
     fun grouped(digits: String): String = digits.chunked(5).joinToString(" ")
 }
 
-/** Removes disappearing messages that have expired, across every chat. */
-object Disappearing {
-    class Purge(val removed: Int, val mediaIds: List<String>, val chatIds: Set<String>)
-
-    fun purgeExpired(data: VaultData, now: Long): Purge {
-        var removed = 0
-        val media = mutableListOf<String>()
-        val chats = mutableSetOf<String>()
-        for (chat in data.chats) {
-            if (chat.disappearingSeconds <= 0) continue
-            val cutoff = now - chat.disappearingSeconds * 1000L
-            val it = chat.messages.iterator()
-            while (it.hasNext()) {
-                val m = it.next()
-                if (m.kind != MsgKind.SYSTEM && m.timestamp < cutoff) {
-                    if (m.mediaId.isNotBlank()) media.add(m.mediaId)
-                    it.remove()
-                    removed++
-                    chats.add(chat.id)
-                }
-            }
-        }
-        return Purge(removed, media, chats)
-    }
-}
-
 /**
  * Unlock attempt limiting. The first [FREE_ATTEMPTS] wrong PINs cost nothing; after
  * that each failure locks the unlock screen for 30 s, doubling up to 1 hour.
@@ -848,11 +816,7 @@ object Formatting {
         else -> "Wi-Fi only"
     }
 
-    fun previewLabel(value: String): String = when (value) {
-        "full" -> "Full preview"
-        "hidden" -> "Hidden"
-        else -> "Sender only"
-    }
+    fun previewLabel(value: String): String = NotificationPrivacy.previewLabel(value)
 }
 
 object Exports {

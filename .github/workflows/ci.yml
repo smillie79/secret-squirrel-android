@@ -62,7 +62,7 @@ jobs:
           python3 scripts/check_lint_policy.py
 
       - name: Architecture/modularity gate
-        run: python3 scripts/check_architecture.py
+        run: python3 scripts/check_architecture.py --strict
 
       - name: 16-loop gate report
         run: python3 scripts/loop_gate.py --loop 01,03,04,09,12,15 --json-out build/ci-loops.json

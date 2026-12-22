@@ -1,5 +1,11 @@
 package au.com.whiterabbit.secretsquirrels.ui
-
+import au.com.whiterabbit.secretsquirrels.attachments.*import au.com.whiterabbit.secretsquirrels.authentication.*import au.com.whiterabbit.secretsquirrels.calling.*import au.com.whiterabbit.secretsquirrels.messaging.*import au.com.whiterabbit.secretsquirrels.notifications.*import au.com.whiterabbit.secretsquirrels.privacy.*import au.com.whiterabbit.secretsquirrels.attachments.*import au.com.whiterabbit.secretsquirrels.authentication.*import au.com.whiterabbit.secretsquirrels.calling.*import au.com.whiterabbit.secretsquirrels.messaging.*import au.com.whiterabbit.secretsquirrels.notifications.*import au.com.whiterabbit.secretsquirrels.privacy.*
+import au.com.whiterabbit.secretsquirrels.contacts.*
+import au.com.whiterabbit.secretsquirrels.discovery.*
+import au.com.whiterabbit.secretsquirrels.identity.*
+import au.com.whiterabbit.secretsquirrels.security.*
+import au.com.whiterabbit.secretsquirrels.transport.*
+import au.com.whiterabbit.secretsquirrels.vault.*
 import au.com.whiterabbit.secretsquirrels.*
 import au.com.whiterabbit.secretsquirrels.MainActivity
 import au.com.whiterabbit.secretsquirrels.MainActivity.Dest
@@ -116,7 +122,7 @@ internal fun MainActivity.finishExport(kind: String, uri: Uri?) {
                 when (kind) {
                     "chats" -> writeTextToUri(uri, Exports.allChatsTranscript(snapshot))
                     "contacts" -> writeTextToUri(uri, Exports.contactsVCard(snapshot.contacts))
-                    else -> writeMediaZip(uri, snapshot)
+                    else -> MediaFiles.writeMediaZip(this, uri, snapshot) { store.readMedia(it) }
                 }
                 true
             } catch (e: Exception) {
@@ -133,51 +139,6 @@ internal fun MainActivity.finishExport(kind: String, uri: Uri?) {
 internal fun MainActivity.writeTextToUri(uri: Uri, text: String) {
         val out = contentResolver.openOutputStream(uri) ?: throw IOException("no output stream")
         out.use { it.write(text.toByteArray(Charsets.UTF_8)) }
-    }
-
-internal fun MainActivity.writeMediaZip(uri: Uri, snapshot: VaultData) {
-        val out = contentResolver.openOutputStream(uri) ?: throw IOException("no output stream")
-        ZipOutputStream(out).use { zip ->
-            zip.putNextEntry(ZipEntry("README.txt"))
-            zip.write(
-                ("Secret Squirrel media export\n" +
-                    "Saved: ${Formatting.fullTimestamp(System.currentTimeMillis())}\n" +
-                    "These files are not protected by Secret Squirrel's encryption.\n").toByteArray(Charsets.UTF_8)
-            )
-            zip.closeEntry()
-            val index = StringBuilder()
-            index.append("Secret Squirrel media index\n\n")
-            var count = 0
-            for (chat in snapshot.chats) {
-                val contact = snapshot.contactById(chat.contactId)
-                for (m in chat.messages) {
-                    if (m.mediaId.isBlank()) continue
-                    val bytes = store.readMedia(m.mediaId) ?: continue
-                    val ext = when {
-                        m.fileName.contains('.') -> m.fileName.substringAfterLast('.').take(8).filter { it.isLetterOrDigit() }
-                        m.kind == MsgKind.VOICE && m.mime == MainActivity.VOICE_MIME -> "aac"
-                        m.kind == MsgKind.VOICE -> "m4a"
-                        m.kind == MsgKind.PHOTO -> "jpg"
-                        else -> "bin"
-                    }.ifBlank { "bin" }
-                    val safeContact = (contact?.handle ?: "unknown").removePrefix("#").replace(Regex("[^a-zA-Z0-9_-]"), "_")
-                    val entryName = "media/${safeContact}_${m.timestamp}_${m.id.take(8)}.$ext"
-                    zip.putNextEntry(ZipEntry(entryName))
-                    zip.write(bytes)
-                    zip.closeEntry()
-                    index.append("$entryName | ${m.kind} | ${contact?.label() ?: "Unknown"} | ${Formatting.fullTimestamp(m.timestamp)}\n")
-                    count++
-                }
-            }
-            zip.putNextEntry(ZipEntry("media-index.txt"))
-            zip.write(index.toString().toByteArray(Charsets.UTF_8))
-            zip.closeEntry()
-            if (count == 0) {
-                zip.putNextEntry(ZipEntry("media/EMPTY.txt"))
-                zip.write("No stored media found on this phone.\n".toByteArray(Charsets.UTF_8))
-                zip.closeEntry()
-            }
-        }
     }
 
 internal fun MainActivity.renderDeleteIdentity(): LinearLayout {
@@ -290,55 +251,6 @@ internal fun MainActivity.avatarView(avatarKey: String, avatarMediaId: String, s
             if (bmp != null) return Ui.avatarPhoto(this, bmp, sizeDp, description)
         }
         return Ui.avatar(this, avatarKey, sizeDp, description)
-    }
-
-    /** Decodes, orients, centre-crops to a square 512 px and re-encodes as JPEG, stripping metadata. */
-internal fun MainActivity.prepareAvatarPhoto(uri: Uri): ByteArray? {
-        return try {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-            if (bounds.outWidth.toLong() * bounds.outHeight.toLong() > 100_000_000L) return null
-            var sample = 1
-            while (bounds.outWidth / sample > 1024 || bounds.outHeight / sample > 1024) sample *= 2
-            val decoded = contentResolver.openInputStream(uri)?.use { input ->
-                BitmapFactory.decodeStream(input, null, BitmapFactory.Options().apply { inSampleSize = sample })
-            } ?: return null
-            val orientation = try {
-                contentResolver.openInputStream(uri)?.use { input ->
-                    ExifInterface(input).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
-                } ?: ExifInterface.ORIENTATION_NORMAL
-            } catch (e: Exception) {
-                ExifInterface.ORIENTATION_NORMAL
-            }
-            val matrix = Matrix()
-            when (orientation) {
-                ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
-                ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
-                ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
-                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
-                ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
-                ExifInterface.ORIENTATION_TRANSPOSE -> {
-                    matrix.postRotate(90f)
-                    matrix.postScale(-1f, 1f)
-                }
-                ExifInterface.ORIENTATION_TRANSVERSE -> {
-                    matrix.postRotate(270f)
-                    matrix.postScale(-1f, 1f)
-                }
-            }
-            val oriented = if (orientation == ExifInterface.ORIENTATION_NORMAL) decoded
-            else Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
-            val side = minOf(oriented.width, oriented.height)
-            if (side <= 0) return null
-            val cropped = Bitmap.createBitmap(oriented, (oriented.width - side) / 2, (oriented.height - side) / 2, side, side)
-            val scaled = cropped.scale(512, 512)
-            val out = ByteArrayOutputStream()
-            scaled.compress(Bitmap.CompressFormat.JPEG, 85, out)
-            out.toByteArray()
-        } catch (e: Exception) {
-            null
-        }
     }
 
 internal fun MainActivity.launchAvatarPhotoPicker(target: String) {

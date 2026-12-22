@@ -1,5 +1,9 @@
-package au.com.whiterabbit.secretsquirrels
+package au.com.whiterabbit.secretsquirrels.transport
 
+import au.com.whiterabbit.secretsquirrels.R
+import au.com.whiterabbit.secretsquirrels.*
+import au.com.whiterabbit.secretsquirrels.identity.IdentityKeyStore
+import au.com.whiterabbit.secretsquirrels.security.CertificatePinner
 import org.json.JSONObject
 import java.net.URL
 import java.net.URLEncoder
