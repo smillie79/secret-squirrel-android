@@ -1,0 +1,37 @@
+{
+  "checks": {
+    "alice_handle_matches": true,
+    "group_id_matches": true,
+    "mlsrs_accepts_openmls_welcome": true,
+    "mlsrs_ciphertext_hides_plaintext_canary": true,
+    "mlsrs_rejects_openmls_replay": true,
+    "mlsrs_roster_has_two_members": true,
+    "mlsrs_to_openmls_decrypts": true,
+    "openmls_accepts_mlsrs_key_package": true,
+    "openmls_ciphertext_hides_plaintext_canary": true,
+    "openmls_followup_after_mlsrs_reply_decrypts": true,
+    "openmls_rejects_mlsrs_replay": true,
+    "openmls_snapshot_matches_group": true,
+    "openmls_to_mlsrs_decrypts": true
+  },
+  "ciphersuite": "MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519",
+  "generated_at_unix": 1797927036,
+  "implementations": {
+    "a": {
+      "crate": "ss_mls",
+      "handle": "#interop-openmls-alice",
+      "name": "OpenMLS",
+      "role": "alice",
+      "version": "0.9.2"
+    },
+    "b": {
+      "crypto_provider": "mls-rs-crypto-rustcrypto 0.24.0",
+      "handle": "#interop-mlsrs-bob",
+      "name": "mls-rs",
+      "role": "bob",
+      "version": "0.58.2"
+    }
+  },
+  "result": "PASS",
+  "schema": "secret-squirrel-openmls-cross-impl-interop-v1"
+}

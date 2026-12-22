@@ -15,6 +15,13 @@ input, not legal advice.
   at the committed `Cargo.lock` (OpenMLS 0.9.2, UniFFI 0.33.0). Full sorted list:
   [`evidence/cargo-licenses.txt`](evidence/cargo-licenses.txt) — **159 crate
   versions**.
+- Host-only cross-implementation interop crate
+  (`interop/mls-rs/`, `mls-rs 0.58.2` + `mls-rs-crypto-rustcrypto 0.24.0`) is
+  **test-only and not shipped**. Its separate normal-dependency inventory (207 crate
+  versions, mostly MIT/Apache-2.0) is in
+  [`evidence/cargo-licenses-interop-mls-rs.txt`](evidence/cargo-licenses-interop-mls-rs.txt)
+  for transparency; if mls-rs is ever promoted into the app it needs its own
+  licensing review like OpenMLS.
 - Android harness: JNA `5.19.1` AAR (`net.java.dev.jna:jna:5.19.1@aar`).
 - Existing app dependencies are unchanged; AndroidX/Kotlin are already covered by
   the app's existing Apache-2.0 notices.

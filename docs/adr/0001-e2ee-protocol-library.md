@@ -1,6 +1,6 @@
 # ADR-0001 — E2EE protocol library selection and licensing gate
 
-- **Status:** Accepted for the 0.3.0 evaluation spike; licensing review, Android integration, protocol interoperability and production verification remain pending
+- **Status:** Accepted for the 0.3.0 evaluation spike; licensing review, Android integration and production verification remain pending (protocol interoperability has direct RFC 9420 and mls-rs host evidence)
 - **Date:** 2026-12-22
 - **Decision owner:** Ian Smillie (release owner); engineering recommendation by Alice
 - **Scope:** Secret Squirrel 0.3.0 one-to-one encrypted messaging
@@ -17,7 +17,7 @@ Android integration, ABI compatibility or protocol interoperability.
 | Library selection | Complete | OpenMLS 0.9.2 (MIT) selected for the 0.3.0 evaluation spike |
 | Licensing review | Pending | Draft inventory in `spike/openmls/LICENSING.md` (159 Rust crates + JNA); MPL-2.0 items (hpke-rs, UniFFI) and JNA Apache-2.0 election flagged; release-owner/legal approval pending; no dependency committed yet |
 | Android integration | Pending | `spike/openmls`: arm64-v8a and x86_64 builds; x86_64 emulator probe, UniFFI Kotlin bridge and emulator+host relay peers pass (21 checks including cold restart); ARM64 physical run pending |
-| Protocol interoperability | Pending | Official RFC 9420 vector KATs pass (15/15, pinned IETF vectors); host round-trip, tamper, replay and identity-binding tests pass; live cross-implementation interop pending |
+| Protocol interoperability | Complete for this spike | Official RFC 9420 vector KATs pass (15/15, pinned IETF vectors); host round-trip, tamper, replay and identity-binding tests pass; direct OpenMLS 0.9.2 <-> mls-rs 0.58.2 (RustCrypto 0.24.0) interop passes 13/13 (`spike/openmls/evidence/cross-impl-mls-rs.json`); IETF `mls-interop` gRPC harness and reverse creator role not yet run |
 | Production verification | Pending | Temporary relay offline/recovery pass on host; emulator+host peers and cold-restart state recovery pass; two physical phones, physical matrix and independent review pending |
 
 ## Context
