@@ -3,6 +3,10 @@ plugins {
     id 'org.jetbrains.kotlin.android'
 }
 
+// Development-only OpenMLS integration. Off by default so production/release builds
+// and CI remain unchanged unless explicitly built with -PssMlsSpike=true.
+def mlsSpike = (project.findProperty("ssMlsSpike") ?: "false").toString().toBoolean()
+
 android {
     namespace 'au.com.whiterabbit.secretsquirrels'
     compileSdk 36
@@ -14,6 +18,13 @@ android {
         versionCode 10
         versionName "0.2.8"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        if (mlsSpike) {
+            applicationIdSuffix ".mlsdev"
+            versionNameSuffix "-mlsdev"
+            ndk {
+                abiFilters "arm64-v8a", "x86_64"
+            }
+        }
     }
 
     def ksPath = System.getenv("SS_KEYSTORE")
@@ -41,6 +52,18 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             if (ksPath) {
                 signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    if (mlsSpike) {
+        sourceSets {
+            main {
+                java.srcDirs += ["${rootDir}/spike/openmls/bindings/kotlin", "src/mlsSpike/java"]
+                jniLibs.srcDirs += ["${rootDir}/spike/openmls/jniLibs"]
+            }
+            androidTest {
+                java.srcDirs += ["src/mlsSpikeAndroidTest/java"]
             }
         }
     }
@@ -135,4 +158,7 @@ dependencies {
     androidTestImplementation 'androidx.test:runner:1.6.2'
     androidTestImplementation 'androidx.test:rules:1.6.1'
     androidTestImplementation 'androidx.test:core-ktx:1.6.1'
+    if (mlsSpike) {
+        implementation 'net.java.dev.jna:jna:5.19.1@aar'
+    }
 }
