@@ -39,6 +39,7 @@ private class PairStore(
         try { ids.forEach { session.markRead(it) } } finally { session.close() }
     }
     fun run(op:String, fingerprint:String, message:String, ticket:Route.Ticket, wire:Wire):String {
+        val opStartedAt=LabTiming.now()
         val mode=ticket.mode.name
         ticket.check(mode)
         fun request(action:String, body:JSONObject=JSONObject())=wire.call(ticket,token,me,action,body)
@@ -54,6 +55,7 @@ private class PairStore(
                     "Queued: ${q.size} • next route: ${q.firstOrNull()?.route ?: "none"} • undisplayed delivered: $pending"
             }
             fun flush():String {
+                val flushStart=LabTiming.now()
                 var n=0
                 for(item in session.outboxEnvelopes()) {
                     if(item.route!=mode) return "Stopped. Next envelope requires ${item.route}.\n"+summary()
@@ -63,9 +65,14 @@ private class PairStore(
                         .put("ciphertext_b64",item.ciphertext.b64()))
                     val relayId=result.getString("id")
                     check(relayId.matches(Regex("[0-9a-f]{32}")))
+                    val ackStart=LabTiming.now()
                     check(session.ackOutbox(item.id, relayId))
+                    LabTiming.record(me, "local_ack_persist", LabTiming.elapsedMs(ackStart), "flush", mode, me,
+                        JSONObject().put("kind",item.kind))
                     n++
                 }
+                LabTiming.record(me, "flush_total", LabTiming.elapsedMs(flushStart), "flush", mode, me,
+                    JSONObject().put("accepted",n))
                 return "Relay accepted $n (state: relay accepted; delivery not yet confirmed).\n"+summary()
             }
             val valid=fingerprint.matches(Regex("[a-f0-9]{64}"))
@@ -89,12 +96,19 @@ private class PairStore(
                 }
                 "Queue text","Send text" -> {
                     val plain=message.toByteArray()
+                    val plaintextBytes=plain.size
                     check(message.isNotBlank() && plain.size<=4096 && session.outboxEnvelopes().size<50)
-                    try { session.encryptAndQueue(peer,plain,mode) } finally { plain.fill(0) }
+                    val encryptStart=LabTiming.now()
+                    try { session.encryptAndQueue(peer,plain,mode) } finally {
+                        plain.fill(0)
+                        LabTiming.record(me, "local_encrypt_persist", LabTiming.elapsedMs(encryptStart), op, mode, me,
+                            JSONObject().put("bytes",plaintextBytes))
+                    }
                     if(op=="Queue text") return "Queued via $mode.\n"+summary()
                     return try { flush() } catch (_:Exception) { "Send unconfirmed. Check queue before retry.\n"+summary() }
                 }
                 "Receive" -> {
+                    val receiveStartedAt=LabTiming.now()
                     val rows=request("inbox").getJSONArray("envelopes")
                     val incoming=ArrayList<MlsDevEnvelope>()
                     val receipts=ArrayList<String>()
@@ -108,23 +122,42 @@ private class PairStore(
                         incoming.add(MlsDevEnvelope.create(peer,me,kind,
                             row.getString("ciphertext_b64").bytes64(),identityEpoch,if(welcome) fingerprint else "").copy(route=mode))
                     }
+                    val decryptStart=LabTiming.now()
                     session.receive(incoming)
                     val result=session.drainInbox()
+                    val decryptDoneAt=LabTiming.now()
+                    val receiveCounts=JSONObject().put("messages",result.messages.size)
+                        .put("receipts",result.receipts.size).put("joined",result.joinedGroups.size)
+                        .put("rejected",result.rejected.size)
+                    LabTiming.record(me, "recipient_decrypt_persist", (decryptDoneAt-decryptStart)/1_000_000.0, "Receive", mode, me, receiveCounts)
+                    LabTiming.record(me, "recipient_retrieval_decrypt_total", (decryptDoneAt-receiveStartedAt)/1_000_000.0, "Receive", mode, me, receiveCounts)
+                    if(result.receipts.isNotEmpty()) {
+                        LabTiming.record(me, "receipt_return_fetch", (decryptDoneAt-receiveStartedAt)/1_000_000.0, "Receive", mode, me,
+                            JSONObject().put("receipts",result.receipts.size))
+                    }
                     // Never acknowledge rejected or unrecognised items. Acknowledged
                     // only after the encrypted durable ledger commit inside drainInbox.
                     val accepted=(result.messages.map { it.envelopeId }+result.alreadyDelivered+result.receipts.map { it.envelopeId }).toSet()
                     var pending=0
+                    val ackStartedAt=LabTiming.now()
                     for((i,item) in incoming.withIndex()) {
                         if(item.id !in accepted && !(item.kind==MlsDevEnvelope.KIND_WELCOME &&
                             result.joinedGroups.isNotEmpty() && result.rejected.none { it.envelopeId==item.id })) continue
                         try { check(request("ack",JSONObject().put("id",receipts[i])).getBoolean("acked")) }
                         catch (_:Exception) { pending++ }
                     }
+                    if(incoming.isNotEmpty()) {
+                        LabTiming.record(me, "ack_requests_total", LabTiming.elapsedMs(ackStartedAt), "Receive", mode, me,
+                            JSONObject().put("pending",pending))
+                    }
                     // Send any encrypted delivery receipts queued by drainInbox, and any
                     // optional read receipts left from earlier display, on this route.
-                    val receiptFlush=if(session.outboxEnvelopes().isNotEmpty())
-                        runCatching { flush() }.getOrElse { "Receipts queued; use Retry queue." }
-                    else ""
+                    val receiptFlush=if(session.outboxEnvelopes().isNotEmpty()) {
+                        val receiptFlushStart=LabTiming.now()
+                        val flushed=runCatching { flush() }.getOrElse { "Receipts queued; use Retry queue." }
+                        LabTiming.record(me, "receipt_flush_total", LabTiming.elapsedMs(receiptFlushStart), "Receive", mode, me)
+                        flushed
+                    } else ""
                     // Recover received-but-undisplayed messages from the ledger and
                     // show each envelope id at most once.
                     val shown=LinkedHashMap<String,MlsDevMessaging.DecryptedMessage>()
@@ -144,7 +177,10 @@ private class PairStore(
                 else -> error("Unexpected operation")
             }
             return "Request complete.\n"+summary()
-        } finally { session.close() }
+        } finally {
+            LabTiming.record(me, "op_total", LabTiming.elapsedMs(opStartedAt), op, mode, me)
+            session.close()
+        }
     }
 }
 

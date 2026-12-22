@@ -72,6 +72,36 @@ bash gradlew -PssMlsSpike=true -PssTorLab=true :app:connectedDebugAndroidTest \
 
 Check the default APK before the lab build overwrites the output. Verify no lab activity, endpoints or MLS binaries there (including the release APK via `tools/torlab/test/verify_apk.py`). Verify lab arm64-v8a and x86_64 libraries including 16 KB alignment. Run the existing MLS instrumentation suite too.
 
+## Stage timing and capacity measurement
+
+Lab builds log structured `SS_LATENCY` records to logcat (tag `SS_LATENCY`); records contain
+only numeric timings and fixed route/op labels, never message content, credentials or
+envelope ids. The gateway also returns `processing_ms` in each accepted response.
+
+- `local_encrypt_persist` — sender MLS encryption plus outbox/journal persistence.
+- `tor_connect` — local SOCKS connect and onion stream establishment (`OnionSockets`).
+- `tls_websocket` — TLS handshake and WebSocket upgrade after the Tor stream opens.
+- `gateway_processing` — gateway server time for the accepted request (from `processing_ms`).
+- `gateway_roundtrip` — client send to response received (gateway plus return path).
+- `recipient_decrypt_persist` — receiver MLS decrypt plus durable ledger commit (including receipt queueing).
+- `recipient_retrieval_decrypt_total` — inbox request through decrypt/persist.
+- `receipt_flush_total` / `receipt_return_fetch` — delivery receipt send and receipt fetch.
+- `local_ack_persist` / `ack_requests_total` / `flush_total` — local acknowledgement and flush timings.
+- `ws_open_total` / `wire_total` / `op_total` — totals for orientation.
+
+Clear logcat before a measurement run, then capture both devices and summarise:
+
+```sh
+adb -s emulator-5554 logcat -c
+adb -s emulator-5554 logcat -d -v brief -s SS_LATENCY:I > a.log
+adb -s emulator-5556 logcat -d -v brief -s SS_LATENCY:I > b.log
+python3 tools/torlab/test/latency_report.py a.log b.log --out latencies.json
+```
+
+`latency_report.py` outputs count, min, mean, p50, p95 and max by stage and by
+phase/stage/op/route/role. Percentiles are nearest-rank. Use the same capture on physical
+devices for Milestone 7E; emulator measurements are a baseline only.
+
 ## Crash recovery, journal resilience and delivery states
 
 `MlsDevMessaging` commits MLS state, outbox, inbox and the encrypted message ledger through an encrypted write-ahead journal (`MlsDevStateJournal`) before replacing the individual files; recovery replays the journal idempotently then clears it. `MlsDevCrashRecoveryInstrumentedTest` injects one crash per persistence boundary and requires 100 consecutive successful recovery cycles per scenario: before MLS state save, after MLS save before queue append, after queue append before transmission, after relay acceptance before local acknowledgement, after decryption before inbox update, and after remote acknowledgement.

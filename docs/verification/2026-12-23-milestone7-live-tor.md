@@ -1,8 +1,12 @@
 # Milestone 7 live Tor validation (emulator, no phone-to-phone) — 2026-12-23
 
-**Branch:** `development/0.3.0-torlab` at `d80f10a` (docs/evidence committed after)  
+**Branch:** `development/0.3.0-torlab` at `d80f10a` (evidence committed at `db643fd`, redacted at `e85538e`)
+
+**Milestone status:** **7A — Live Tor emulator validation: COMPLETE**. Pending: **7B** physical two-phone validation, **7C** network transition and recovery, **7D** battery and endurance, **7E** capacity and performance, **7F** WebTunnel validation.
+
 **Scope:** development-only Tor Text Lab validation without physical phone-to-phone testing.
-Production tracks, vault, chat UI and production E2EE claims are unchanged.
+Production tracks, vault, chat UI and production E2EE claims are unchanged. The development
+whole-file encrypted ledger remains out of scope for production integration.
 
 ## Environment
 
@@ -71,6 +75,9 @@ reinstalled. The temporary wrong-pin APKs were kept only outside the repository.
 - Not yet exercised: WebTunnel (not offered in this Orbot build's built-in bridge list; custom
   bridges would be needed), Wi-Fi ↔ mobile-network handover, Doze/battery optimisation, a
   24-hour reliability run, and physical-device Keystore/backup behaviour.
+- Stage timing instrumentation and an emulator-only **7E** baseline are recorded separately in
+  `docs/verification/2026-12-23-milestone7e-latency-baseline.md`; 7E remains pending physical
+  devices, and the whole-file encrypted ledger remains excluded from production integration.
 - The documented metadata-isolation limit still stands: separate Tor/direct credentials,
   epochs and mailboxes reduce accidental reuse but do not make the same MLS identity
   unlinkable across routes; direct WSS exposes the tester IP.

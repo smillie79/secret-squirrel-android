@@ -7,7 +7,7 @@ credential/epoch reuse and route mailbox mixing, but does not guarantee
 unlinkability if the same MLS identity, ciphertexts or traffic patterns are
 exposed on both routes. Keep this gateway dev-only.
 """
-import argparse, hmac, json, logging, os, re, ssl, sys, threading
+import argparse, hmac, json, logging, os, re, ssl, sys, threading, time
 from pathlib import Path
 from websockets.sync.server import serve
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/"spike/openmls/relay"))
@@ -111,8 +111,11 @@ def server(lab,port,cert,key):
             auth=lab.role(ws.request)
             require(auth)
             route,who=auth
-            data=lab.execute(route,who,json.loads(ws.recv(timeout=15)))
-            result=dict(data,ok=True,role=who,route=route,epoch=lab.epochs[route])
+            request=json.loads(ws.recv(timeout=15))
+            started=time.perf_counter()
+            data=lab.execute(route,who,request)
+            processing_ms=round((time.perf_counter()-started)*1000,3)
+            result=dict(data,ok=True,role=who,route=route,epoch=lab.epochs[route],processing_ms=processing_ms)
         except Exception:result={"ok":False}
         ws.send(json.dumps(result,separators=(",",":")))
     log=logging.getLogger("ss.lab.silent")
