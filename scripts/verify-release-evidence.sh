@@ -146,10 +146,15 @@ if ! grep -q "Verifies" <<<"$APKSIGNER_OUT"; then
   echo "ERROR: APK signature verification failed" >&2
   exit 1
 fi
-grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" <<<"$APKSIGNER_OUT" || {
-  echo "ERROR: APK is not v2 signed" >&2; exit 1; }
-grep -q "Verified using v3 scheme (APK Signature Scheme v3): true" <<<"$APKSIGNER_OUT" || {
-  echo "ERROR: APK is not v3 signed" >&2; exit 1; }
+V1_SCHEME="$(sed -n 's/^Verified using v1 scheme (JAR signing): //p' <<<"$APKSIGNER_OUT" | head -n 1)"
+V2_SCHEME="$(sed -n 's/^Verified using v2 scheme (APK Signature Scheme v2): //p' <<<"$APKSIGNER_OUT" | head -n 1)"
+V3_SCHEME="$(sed -n 's/^Verified using v3 scheme (APK Signature Scheme v3): //p' <<<"$APKSIGNER_OUT" | head -n 1)"
+# minSdk 29 supports APK Signature Scheme v3; AGP signs v3-only when both v2 and v3
+# are enabled. Require v3 (and record the actual v1/v2/v3 statuses in evidence).
+if [[ "$V3_SCHEME" != "true" ]]; then
+  echo "ERROR: APK is not v3 signed" >&2
+  exit 1
+fi
 
 CERT_SHA256="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<<"$APKSIGNER_OUT" | head -n 1)"
 EXPECTED_CERT_SHA256="${EXPECTED_CERT_SHA256:-b46d37be7376d7d9d4cfbfaf70839be5cb353ab248d612f0bfca60050d4a6f94}"
@@ -274,7 +279,7 @@ cat > "$OUT" <<EOF
 - Release-candidate functional smoke test: $RELEASE_SMOKE
 - Android lint: $LINT_ERRORS errors, $LINT_COUNT warnings (triage: \`docs/LINT.md\`)
 - Release signing certificate SHA-256 (APK and AAB): \`$CERT_SHA256\`
-- APK signature schemes: v2=true, v3=true; v1=false (per \`build.gradle\`)
+- APK signature schemes: v1=$V1_SCHEME, v2=$V2_SCHEME, v3=$V3_SCHEME (v3 required; minSdk 29 permits v3-only signing)
 - AAB jar signature: verified (\`jarsigner -verify -strict -certs\`)
 - AAB signing certificate SHA-256: \`$AAB_CERT_SHA256\` (matches APK and expected production certificate)
 - APK SHA-256: \`$APK_SHA\`
@@ -295,7 +300,7 @@ $PROVENANCE
 
 ## Pre-publication confirmation
 
-- [ ] Signature verified against the production certificate above (script enforces APK v2/v3, AAB certificate, and cert digest).
+- [ ] Signature verified against the production certificate above (script enforces APK v3, AAB certificate, and cert digest).
 - [ ] Provenance commit matches the reviewed branch commit, reports clean tree, and is identical in APK and AAB.
 - [ ] Unit, instrumentation, lint, and release-candidate functional reports are present and passing.
 - [ ] Play Data Safety declaration reviewed against \`PLAY-DATA-SAFETY.md\` (Nearby transmissions, optional search, ephemeral processing included).
