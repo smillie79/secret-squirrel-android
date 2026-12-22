@@ -4,6 +4,13 @@
 **App name:** Secret Squirrel
 **Package:** `au.com.whiterabbit.secretsquirrels`
 
+> **0.2.8 implementation caveat.** This is the target design brief. In 0.2.8 the
+> message relay, E2EE transport and calls are not connected; any copy below claiming
+> operational end-to-end encryption or peer-to-peer calls is target copy for 0.3.0 and
+> must not be shown as current capability. Implemented 0.2.8 trust labels are:
+> **Unverified identity**, **Signed profile**, **Verified contact**, and
+> **Identity changed — verification required**.
+
 This document defines the complete screen set, flows, visual language, copy tone and
 accessibility expectations so artwork and assets can be produced before the messaging
 and media code is written.

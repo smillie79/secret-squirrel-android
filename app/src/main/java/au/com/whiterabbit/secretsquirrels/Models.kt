@@ -148,7 +148,12 @@ data class Contact(
     var displayName: String = "",
     var avatar: String = "ss_pip",
     var fingerprint: String = "",
+    /** True only after independent (out-of-band) safety-number confirmation. */
     var verified: Boolean = false,
+    /** True when a valid self-signed profile/card was received; not the same as verified. */
+    var profileSigned: Boolean = false,
+    /** True after a confirmed key change until the user verifies the new safety number. */
+    var keyChanged: Boolean = false,
     var blocked: Boolean = false,
     var discoveredVia: String = "",
     var firstContactDone: Boolean = false,
@@ -177,6 +182,8 @@ data class Contact(
         .put("avatar", avatar)
         .put("fingerprint", fingerprint)
         .put("verified", verified)
+        .put("profileSigned", profileSigned)
+        .put("keyChanged", keyChanged)
         .put("blocked", blocked)
         .put("discoveredVia", discoveredVia)
         .put("firstContactDone", firstContactDone)
@@ -197,6 +204,8 @@ data class Contact(
             avatar = o.optString("avatar", "ss_pip"),
             fingerprint = o.optString("fingerprint"),
             verified = o.optBoolean("verified"),
+            profileSigned = o.optBoolean("profileSigned"),
+            keyChanged = o.optBoolean("keyChanged"),
             blocked = o.optBoolean("blocked"),
             discoveredVia = o.optString("discoveredVia"),
             firstContactDone = o.optBoolean("firstContactDone"),

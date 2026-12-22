@@ -11,7 +11,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Matrix
-import android.media.ExifInterface
 import android.media.MediaDataSource
 import android.media.MediaPlayer
 import android.media.MediaRecorder
@@ -43,9 +42,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.graphics.scale
+import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.exifinterface.media.ExifInterface
 import com.google.android.material.button.MaterialButton
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -56,6 +58,8 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 class MainActivity : AppCompatActivity() {
+
+    private enum class DirectoryRemovalStatus { NOT_APPLICABLE, CONFIRMED, UNCONFIRMED }
 
     private sealed class Dest {
         object Welcome : Dest()
@@ -97,11 +101,9 @@ class MainActivity : AppCompatActivity() {
     private val nearbyIo = Executors.newSingleThreadExecutor()
     private val uiHandler = Handler(Looper.getMainLooper())
 
-    /** Incremented whenever the desired directory state changes; stale responses are ignored. */
-    private var directorySyncGeneration = 0
+    /** Tracks privacy-state generation and identity epoch across threads. */
+    private val directorySync = DirectorySyncCoordinator()
     private var directorySyncRetryScheduled = false
-    @Volatile
-    private var identityEpoch = 0
     @Volatile
     private var nearbyRevealInFlight = false
     private var nearbyFlowGeneration = 0
@@ -603,7 +605,7 @@ class MainActivity : AppCompatActivity() {
             val proof = Ui.card(this)
             proof.addView(proofRow(R.drawable.ss_lock, "No phone or email needed. No contact upload."))
             proof.addView(proofRow(R.drawable.ss_person, "Just a unique #handle like #pinkelephant."))
-            proof.addView(proofRow(R.drawable.ss_shield, "End-to-end encrypted. Nothing kept on our servers."))
+            proof.addView(proofRow(R.drawable.ss_shield, "Encrypted on this phone. No server copy or account."))
             col.addView(proof)
             col.addView(Ui.primaryButton(this, "Get started") {
                 draftHandle = Handles.generate()
@@ -918,11 +920,11 @@ class MainActivity : AppCompatActivity() {
                 val pin = pinField.text.toString().trim()
                 pinField.setText("")
                 if (!Regex("^\\d{6}$").matches(pin)) {
-                    error.text = "Enter your 6-digit PIN."
+                    error.text = this@MainActivity.getString(R.string.pin_enter_six)
                     return@primaryButton
                 }
                 pinBusy = true
-                error.text = "Checking…"
+                error.text = this@MainActivity.getString(R.string.pin_checking)
                 // PIN key derivation is deliberately slow; keep it off the main thread.
                 io.execute {
                     val outcome = try {
@@ -956,11 +958,12 @@ class MainActivity : AppCompatActivity() {
                             val state = store.recordPinFailure(failedAt)
                             val limit = store.wipeAfterFailures()
                             if (limit > 0 && state.failures >= limit) {
-                                resetEverything()
+                                val removal = resetEverything()
                                 Ui.alert(
                                     this,
                                     "Secret Squirrel was erased",
-                                    "There were $limit incorrect PINs in a row, so your identity and all chats on this phone were deleted, as set in Settings."
+                                    "There were $limit incorrect PINs in a row, so your identity and all chats on this phone were deleted, as set in Settings.\n\n" +
+                                        directoryRemovalMessage(removal)
                                 )
                                 return@runOnUiThread
                             }
@@ -983,31 +986,39 @@ class MainActivity : AppCompatActivity() {
                     "There is no recovery. Resetting the app deletes your identity, keys and all chats on this phone.",
                     "Reset app"
                 ) {
-                    resetEverything()
+                    val removal = resetEverything()
+                    Ui.alert(this, "App reset", directoryRemovalMessage(removal))
                 }
             })
         }
     }
 
-    private fun resetEverything() {
+    private fun resetEverything(): DirectoryRemovalStatus {
         // Invalidate any queued/in-flight directory sync for the identity being deleted.
-        identityEpoch++
-        directorySyncGeneration++
+        directorySync.invalidateIdentity()
         directorySyncRetryScheduled = false
         nearbyRevealInFlight = false
         val identityForDirectory = data.identity.copy()
+        var removal = DirectoryRemovalStatus.NOT_APPLICABLE
         if (identityForDirectory.handle.isNotBlank() && identityForDirectory.fingerprint.isNotBlank()) {
+            var unregisterOk = false
             val unregisterThread = Thread {
-                try {
+                unregisterOk = try {
                     DirectoryClient.unregister(identityForDirectory)
                 } catch (_: Exception) {
                     // The local identity is still deleted even if the directory is unreachable.
+                    false
                 }
             }
             unregisterThread.start()
             try {
                 unregisterThread.join(2000)
             } catch (_: InterruptedException) {
+            }
+            removal = if (!unregisterThread.isAlive && unregisterOk) {
+                DirectoryRemovalStatus.CONFIRMED
+            } else {
+                DirectoryRemovalStatus.UNCONFIRMED
             }
         }
         uiHandler.removeCallbacksAndMessages(null)
@@ -1031,6 +1042,16 @@ class MainActivity : AppCompatActivity() {
         backStack.clear()
         current = Dest.Welcome
         render()
+        return removal
+    }
+
+    private fun directoryRemovalMessage(status: DirectoryRemovalStatus): String = when (status) {
+        DirectoryRemovalStatus.CONFIRMED ->
+            "Local identity deleted. Directory removal confirmed."
+        DirectoryRemovalStatus.UNCONFIRMED ->
+            "Local identity deleted. Directory removal is unconfirmed — if the directory was not reached, the profile expires automatically within 90 days."
+        DirectoryRemovalStatus.NOT_APPLICABLE ->
+            "Local identity deleted."
     }
 
     // --------------------------------------------------------------------- tabs
@@ -1133,14 +1154,19 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         nameRow.addView(Ui.text(this, contact.label(), 16f, Ui.color(this, R.color.ss_text), bold = true))
-        if (contact.verified) {
-            nameRow.addView(Ui.icon(this, R.drawable.ss_shield, "Verified", 15, Ui.color(this, R.color.ss_outgoing)).apply {
+        if (contact.verified && !contact.keyChanged) {
+            nameRow.addView(Ui.icon(this, R.drawable.ss_shield, "Verified contact", 15, Ui.color(this, R.color.ss_outgoing)).apply {
                 setPadding(dp(6), 0, 0, 0)
             })
         }
         middle.addView(nameRow)
         if (contact.isComsend()) {
             middle.addView(Ui.text(this, ComsendDisclosure.HEADER, 11f, Ui.color(this, R.color.ss_warning), bold = true).apply {
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            })
+        } else {
+            middle.addView(Ui.text(this, contactTrustLabel(contact), 11f, contactTrustColor(contact), bold = contact.verified || contact.keyChanged).apply {
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
             })
@@ -1202,7 +1228,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun openPolicyUrl(url: String) {
         try {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
         } catch (e: Exception) {
             Ui.toast(this, url)
         }
@@ -1392,7 +1418,7 @@ class MainActivity : AppCompatActivity() {
             }
             col.addView(image)
             col.addView(Ui.heading(this, "No calls yet", 22f).apply { gravity = Gravity.CENTER_HORIZONTAL })
-            col.addView(Ui.body(this, "Calls are made app-to-app, end-to-end encrypted, and never recorded. They will appear here after they connect. The peer-to-peer relay is not connected in this build.", 14f).apply {
+            col.addView(Ui.body(this, "Calling is planned for a future release and is never recorded. The peer-to-peer relay is not connected in this build, so calls cannot connect yet.", 14f).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
             })
             col.addView(Ui.primaryButton(this, "Start a call") { pickContactForCall(video = false) })
@@ -1640,7 +1666,7 @@ class MainActivity : AppCompatActivity() {
             }
         })
         chatsMedia.addView(settingRow("Voice note length", "Up to 5 minutes per note", null) {
-            Ui.alert(this, "Voice notes", "Voice notes can be up to 5 minutes long. They are encrypted on this phone before they are stored or sent, and there is no transcription or archive.")
+            Ui.alert(this, "Voice notes", "Voice notes can be up to 5 minutes long. They are encrypted on this phone before they are stored, and there is no transcription or archive.")
         })
         chatsMedia.addView(settingRow("Contacts", data.contacts.size.toString(), null) { navigate(Dest.Contacts) })
         chatsMedia.addView(settingRow("Save a copy", "Export chats, media or contacts yourself", null) { navigate(Dest.SaveCopy) })
@@ -1662,14 +1688,14 @@ class MainActivity : AppCompatActivity() {
         about.addView(settingRow("Privacy policy", "", null) {
             showPolicyDialog(
                 "Privacy policy",
-                "Secret Squirrel keeps your identity, messages, media and contacts encrypted on this phone. No phone number, email or contact upload is required. Optional profile phone/email and local contacts stay on the phone. If you turn on a discovery switch, the Secret Squirrel directory stores your handle, public key fingerprint and only that opted-in field (display name, or a keyed hash for phone/email); no raw phone or email is stored. Discoverable nearby answers same-Wi-Fi searches with your handle, display name and key fingerprint while the app is open.\n\nFriends only is on by default: only contacts you add as friends or people who accept your active invite link can start a chat or call with you. Invite links carry a random token, expire after 7 days and can be revoked and replaced. Discovery switches only make you findable and do not override Friends only.\n\nThere is no account recovery, cloud backup or restore. Directory searches are not logged. Reports are the only time conversation content is sent to the service for review.\n\nMixed Comsend chats: ${ComsendDisclosure.WARNING} ${ComsendDisclosure.WITHHELD} What you send can identify you, your #handle is the same across chats, and the bridge sees network details needed to deliver messages.",
+                "Secret Squirrel keeps your identity, messages, media and contacts encrypted on this phone. No phone number, email or contact upload is required. Optional profile phone/email and local contacts stay on the phone. If you turn on a discovery switch, the Secret Squirrel directory stores your handle, public key fingerprint and only that opted-in field (display name, or a keyed hash for phone/email); no raw phone or email is stored. Nearby discovery answers same-Wi-Fi probes with only a one-time random ID; your handle, display name, public key and key fingerprint are shared only after you approve a reveal request, encrypted and signed in v3.\n\nFriends only is on by default: only contacts you add as friends or people who accept your active invite link can start a chat or call with you. Invite links carry a random token, expire after 7 days and can be revoked and replaced. Discovery switches only make you findable and do not override Friends only.\n\nThere is no account recovery or app cloud backup. Directory searches are not logged; operational directory snapshots are root-only, kept at most 30 days, and expired rows are purged on restore. Report transmission is not connected in this preview, so reports stay on this phone.\n\nMixed Comsend chats: ${ComsendDisclosure.WARNING} ${ComsendDisclosure.WITHHELD} What you send can identify you, your #handle is the same across chats, and the bridge sees network details needed to deliver messages.",
                 ComsendDisclosure.PRIVACY_URL
             )
         })
         about.addView(settingRow("Terms & conditions", "", null) {
             showPolicyDialog(
                 "Terms & conditions",
-                "Secret Squirrel is for private conversations. Do not use it for unlawful threats, harassment or illegal content. You are responsible for files you save or share outside the app. This build has the Secret Squirrel directory connected for people search; the message relay, Comsend bridge and calls are not connected.\n\nFriends only is on by default: only friends or people you invite can start a chat or call with you. Invite links expire after 7 days and can be revoked and replaced. Discovery switches make you findable in directory search only when you turn them on; you can turn them off at any time.\n\nEnd-to-end encryption applies between Secret Squirrel users. ${ComsendDisclosure.WARNING} ${ComsendDisclosure.WITHHELD} What you send can identify you, your #handle is the same across chats, and the Comsend bridge sees network details needed to deliver messages. Mixed Comsend chats are opt-in, and the app warns you before you add a Comsend contact, accept a mixed chat or turn on Comsend discovery. By opting in you accept that Comsend records the mixed chat.",
+                "Secret Squirrel is for private conversations. Do not use it for unlawful threats, harassment or illegal content. You are responsible for files you save or share outside the app. This build has the Secret Squirrel directory connected for people search; the message relay, Comsend bridge and calls are not connected.\n\nFriends only is on by default: only friends or people you invite can start a chat or call with you. Invite links expire after 7 days and can be revoked and replaced. Discovery switches make you findable in directory search only when you turn them on; you can turn them off at any time.\n\nEnd-to-end encrypted messaging is designed for the future 0.3.0 transport; in this 0.2.8 preview messages stay on this phone and the relay is not connected, so do not treat it as operational E2EE or Signal-equivalent security. ${ComsendDisclosure.WARNING} ${ComsendDisclosure.WITHHELD} What you send can identify you, your #handle is the same across chats, and the Comsend bridge sees network details needed to deliver messages. Mixed Comsend chats are opt-in, and the app warns you before you add a Comsend contact, accept a mixed chat or turn on Comsend discovery. By opting in you accept that Comsend records the mixed chat.",
                 ComsendDisclosure.TERMS_URL
             )
         })
@@ -1686,6 +1712,16 @@ class MainActivity : AppCompatActivity() {
                 ComsendDisclosure.WARNING + "\n\n" + ComsendDisclosure.WITHHELD + "\n\nWhat you send can identify you. Your #handle is the same across chats, and the Comsend bridge sees network details needed to deliver messages. Comsend and Secret Squirrel are operated by White Rabbit Project (trading as Comsend).",
                 ComsendDisclosure.MIXED_CHAT_URL
             )
+        })
+        about.addView(settingRow(
+            "Directory sync",
+            if (data.settings.directorySyncPending) "Pending — retrying automatically" else "Confirmed",
+            null
+        ) {
+            if (data.settings.directorySyncPending) {
+                Ui.toast(this, "Retrying directory sync…")
+                syncDirectoryProfile()
+            }
         })
         about.addView(settingRow("App version", "0.2.8 (10) · local preview", null) {
             Ui.alert(this, "Secret Squirrel", "Version 0.2.8 (10)\nPackage au.com.whiterabbit.secretsquirrels\n\nLocal-first preview. The Secret Squirrel directory is connected for people search; the message relay, Comsend bridge and calls are not connected yet.")
@@ -1806,8 +1842,8 @@ class MainActivity : AppCompatActivity() {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         })
-        if (contact.verified) {
-            nameRow.addView(Ui.icon(this, R.drawable.ss_shield, "Verified", 14, Ui.color(this, R.color.ss_outgoing)).apply {
+        if (contact.verified && !contact.keyChanged) {
+            nameRow.addView(Ui.icon(this, R.drawable.ss_shield, "Verified contact", 14, Ui.color(this, R.color.ss_outgoing)).apply {
                 setPadding(dp(5), 0, 0, 0)
             })
         }
@@ -1817,7 +1853,8 @@ class MainActivity : AppCompatActivity() {
                 maxLines = 2
             })
         } else {
-            info.addView(Ui.muted(this, "End-to-end encrypted", 11f))
+            info.addView(Ui.text(this, contactTrustLabel(contact), 11f, contactTrustColor(contact), bold = contact.verified || contact.keyChanged))
+            info.addView(Ui.muted(this, "Local preview · relay not connected", 11f))
         }
         bar.addView(info)
         bar.addView(Ui.iconButton(this, R.drawable.ss_call, "Voice call") {
@@ -2549,18 +2586,18 @@ class MainActivity : AppCompatActivity() {
         val strip = Ui.row(this).apply {
             gravity = Gravity.CENTER
             addView(Ui.icon(this@MainActivity, R.drawable.ss_lock, "", 16, Ui.color(this@MainActivity, R.color.ss_outgoing)))
-            addView(Ui.muted(this@MainActivity, "  End-to-end encrypted · peer-to-peer", 12f))
+            addView(Ui.muted(this@MainActivity, "  Local preview · calls not connected", 12f))
         }
         col.addView(strip)
         col.addView(Ui.spacer(this, 18))
         val card = Ui.card(this, 14)
-        card.addView(Ui.body(this, "Calls are made app-to-app, end-to-end encrypted and never recorded by Secret Squirrel. The relay and peer-to-peer calling are not connected in this local build, so this call cannot connect yet.", 14f))
+        card.addView(Ui.body(this, "Calls are planned as app-to-app, end-to-end encrypted and never recorded by Secret Squirrel. The relay and peer-to-peer calling are not connected yet, so this call cannot connect.", 14f))
         col.addView(card)
         col.addView(Ui.primaryButton(this, "End call") { goBack() })
         root.addView(col)
         uiHandler.postDelayed({
             if (!isFinishing && !isDestroyed && current is Dest.CallScreen) {
-                status.text = "Could not connect — relay not configured."
+                status.text = this@MainActivity.getString(R.string.call_relay_not_configured)
             }
         }, 2200L)
         return root
@@ -2572,21 +2609,20 @@ class MainActivity : AppCompatActivity() {
         if (!data.settings.onboardingDone || data.identity.handle.isBlank() || data.identity.fingerprint.isBlank()) return
         val identity = data.identity.copy()
         val settings = data.settings.copy()
-        val epoch = identityEpoch
-        val generation = ++directorySyncGeneration
+        val request = directorySync.begin()
         directorySyncRetryScheduled = false
         if (!data.settings.directorySyncPending) {
             data.settings.directorySyncPending = true
             save()
         }
         io.execute {
-            if (generation != directorySyncGeneration || epoch != identityEpoch) return@execute
+            if (!directorySync.isCurrent(request)) return@execute
             val ok = try {
                 DirectoryClient.register(identity, settings)
             } catch (_: Exception) {
                 false
             }
-            if (epoch != identityEpoch) {
+            if (!directorySync.isIdentityCurrent(request)) {
                 // The identity was deleted while this request was in flight; remove the
                 // stale directory row it may just have created.
                 if (ok) {
@@ -2597,14 +2633,17 @@ class MainActivity : AppCompatActivity() {
                 }
                 return@execute
             }
-            if (generation != directorySyncGeneration) {
+            if (!directorySync.isCurrent(request)) {
                 // A newer profile/discovery state is already queued on this executor.
                 return@execute
             }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
+                // Revalidate epoch + generation on the UI thread immediately before touching
+                // pending state: a privacy change may have happened while this callback was queued.
+                if (!directorySync.isCurrent(request)) return@runOnUiThread
                 if (ok) {
-                    if (data.settings.directorySyncPending) {
+                    if (directorySync.shouldClearPending(request, data.settings.directorySyncPending)) {
                         data.settings.directorySyncPending = false
                         save()
                     }
@@ -2612,7 +2651,7 @@ class MainActivity : AppCompatActivity() {
                     directorySyncRetryScheduled = true
                     uiHandler.postDelayed({
                         directorySyncRetryScheduled = false
-                        if (generation == directorySyncGeneration &&
+                        if (directorySync.isCurrent(request) &&
                             data.settings.directorySyncPending &&
                             data.settings.onboardingDone &&
                             hasIdentity && sessionUnlocked
@@ -2632,7 +2671,8 @@ class MainActivity : AppCompatActivity() {
                 handle = data.identity.handle,
                 displayName = if (showName) data.identity.displayName.trim() else "",
                 fingerprint = data.identity.fingerprint.lowercase(),
-                avatar = if (data.identity.avatarMediaId.isBlank()) data.identity.avatar else ""
+                avatar = if (data.identity.avatarMediaId.isBlank()) data.identity.avatar else "",
+                publicKey = IdentityKeyStore.publicKeyBase64().orEmpty(),
             )
         } else {
             null
@@ -2817,7 +2857,7 @@ class MainActivity : AppCompatActivity() {
             "email" -> "Email match"
             else -> "Discoverable name"
         }
-        val trust = if (result.cardVerified) "signed identity" else "unverified · older app"
+        val trust = if (result.cardVerified) "Signed profile" else "Unverified identity"
         info.addView(Ui.muted(this, "Directory · $via · $trust", 11f))
         row.addView(info)
         row.addView(Ui.icon(this, R.drawable.ss_next, "", 18, Ui.color(this, R.color.ss_secondary)))
@@ -2834,8 +2874,8 @@ class MainActivity : AppCompatActivity() {
         ) {
             Ui.confirm(
                 this,
-                "Identity key changed",
-                "The directory now lists a different identity key for ${result.handle}. Only continue if they reinstalled or replaced their phone. Verify the safety number before trusting this contact.",
+                "Identity changed — verification required",
+                "The directory now lists a different identity key for ${result.handle}. Only continue if they reinstalled or replaced their phone. The contact will be marked as needing safety-number verification.",
                 "Replace key and continue"
             ) {
                 saveDirectoryContact(existing, result)
@@ -2854,8 +2894,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun saveDirectoryContact(contact: Contact, result: DirectoryResult) {
+        val fingerprintChanged = contact.fingerprint.isNotBlank() &&
+            result.fingerprint.isNotBlank() &&
+            !contact.fingerprint.equals(result.fingerprint, ignoreCase = true)
+        if (fingerprintChanged) {
+            contact.keyChanged = true
+            contact.verified = false
+        }
         if (result.displayName.isNotBlank()) contact.displayName = result.displayName
         if (result.fingerprint.isNotBlank()) contact.fingerprint = result.fingerprint
+        contact.profileSigned = result.cardVerified
         save()
         navigate(Dest.FirstContact(contact.id))
     }
@@ -2894,18 +2942,20 @@ class MainActivity : AppCompatActivity() {
                             if (outcome.peer.fingerprint.equals(data.identity.fingerprint, ignoreCase = true)) {
                                 container.addView(Ui.muted(this, "That is this device.", 13f))
                             } else {
-                                container.addView(Ui.sectionLabel(this, "Identity revealed"))
+                                container.addView(Ui.sectionLabel(this, "Signed profile revealed"))
                                 container.addView(nearbyResultRow(outcome.peer))
+                                container.addView(Ui.muted(this, "Ask them to confirm the safety number before sharing anything private.", 12f).apply {
+                                    setPadding(0, dp(6), 0, 0)
+                                })
                             }
                         }
                         NearbyRevealOutcome.Declined ->
                             container.addView(Ui.muted(this, "They declined to share their identity.", 13f))
                         NearbyRevealOutcome.TimedOut ->
                             container.addView(Ui.muted(this, "No response — the request expired.", 13f))
+                        NearbyRevealOutcome.AuthenticationFailed ->
+                            container.addView(Ui.muted(this, "The nearby response could not be authenticated.", 13f))
                     }
-                    container.addView(Ui.muted(this, "Ask them to confirm the safety number before sharing anything private.", 12f).apply {
-                        setPadding(0, dp(6), 0, 0)
-                    })
                 }
             }
         })
@@ -2926,7 +2976,7 @@ class MainActivity : AppCompatActivity() {
         }
         info.addView(Ui.text(this, peer.label(), 15f, Ui.color(this, R.color.ss_text), bold = true))
         if (peer.handle != peer.label()) info.addView(Ui.muted(this, peer.handle, 12f))
-        info.addView(Ui.muted(this, "Nearby · same network", 11f))
+        info.addView(Ui.muted(this, "Nearby · Signed profile · confirm safety number", 11f))
         row.addView(info)
         row.addView(Ui.icon(this, R.drawable.ss_next, "", 18, Ui.color(this, R.color.ss_secondary)))
         card.addView(row)
@@ -2942,8 +2992,8 @@ class MainActivity : AppCompatActivity() {
         ) {
             Ui.confirm(
                 this,
-                "Identity key changed",
-                "The nearby device now presents a different identity key for ${peer.handle}. Only continue if they reinstalled or replaced their phone. Verify the safety number before trusting this contact.",
+                "Identity changed — verification required",
+                "The nearby device now presents a different identity key for ${peer.handle}. Only continue if they reinstalled or replaced their phone. The contact will be marked as needing safety-number verification.",
                 "Replace key and continue"
             ) {
                 saveNearbyContact(existing, peer)
@@ -2962,10 +3012,33 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun saveNearbyContact(contact: Contact, peer: NearbyPeer) {
+        val fingerprintChanged = contact.fingerprint.isNotBlank() &&
+            peer.fingerprint.isNotBlank() &&
+            !contact.fingerprint.equals(peer.fingerprint, ignoreCase = true)
+        if (fingerprintChanged) {
+            contact.keyChanged = true
+            contact.verified = false
+        }
         if (peer.displayName.isNotBlank()) contact.displayName = peer.displayName
         if (peer.fingerprint.isNotBlank()) contact.fingerprint = peer.fingerprint
+        contact.profileSigned = peer.publicKey.isNotBlank()
         save()
         navigate(Dest.FirstContact(contact.id))
+    }
+
+    /** Trust terminology kept distinct across every contact/messaging screen. */
+    private fun contactTrustLabel(c: Contact): String = when {
+        c.isComsend() -> ComsendDisclosure.TITLE
+        c.keyChanged -> "Identity changed — verification required"
+        c.verified -> "Verified contact"
+        c.profileSigned -> "Signed profile"
+        else -> "Unverified identity"
+    }
+
+    private fun contactTrustColor(c: Contact): Int = when {
+        c.isComsend() || c.keyChanged -> Ui.color(this, R.color.ss_warning)
+        c.verified -> Ui.color(this, R.color.ss_outgoing)
+        else -> Ui.color(this, R.color.ss_secondary)
     }
 
     private fun contactRow(c: Contact): LinearLayout {
@@ -2985,16 +3058,19 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         nameRow.addView(Ui.text(this, c.label(), 15f, Ui.color(this, R.color.ss_text), bold = true))
-        if (c.verified) {
-            nameRow.addView(Ui.icon(this, R.drawable.ss_shield, "Verified", 14, Ui.color(this, R.color.ss_outgoing)).apply {
+        if (c.verified && !c.keyChanged) {
+            nameRow.addView(Ui.icon(this, R.drawable.ss_shield, "Verified contact", 14, Ui.color(this, R.color.ss_outgoing)).apply {
                 setPadding(dp(5), 0, 0, 0)
             })
         }
         info.addView(nameRow)
         if (c.isComsend()) {
             info.addView(Ui.text(this, ComsendDisclosure.HEADER, 11f, Ui.color(this, R.color.ss_warning), bold = true))
-        } else if (c.handle.isNotBlank() && c.handle != c.label()) {
-            info.addView(Ui.muted(this, c.handle, 12f))
+        } else {
+            if (c.handle.isNotBlank() && c.handle != c.label()) {
+                info.addView(Ui.muted(this, c.handle, 12f))
+            }
+            info.addView(Ui.text(this, contactTrustLabel(c), 11f, contactTrustColor(c), bold = c.verified || c.keyChanged))
         }
         when {
             c.invited -> info.addView(Ui.text(this, "Invited", 11f, Ui.color(this, R.color.ss_outgoing), bold = true))
@@ -3161,16 +3237,8 @@ class MainActivity : AppCompatActivity() {
             } else {
                 col.addView(Ui.spacer(this, 6))
             }
-            val pillText = when {
-                contact.isComsend() -> ComsendDisclosure.TITLE
-                contact.verified -> "Verified"
-                else -> "Not verified yet"
-            }
-            val pillColor = when {
-                contact.isComsend() -> Ui.color(this, R.color.ss_warning)
-                contact.verified -> Ui.color(this, R.color.ss_outgoing)
-                else -> Ui.color(this, R.color.ss_secondary)
-            }
+            val pillText = contactTrustLabel(contact)
+            val pillColor = contactTrustColor(contact)
             col.addView(Ui.text(this, pillText, 12f, pillColor, bold = true).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
                 setPadding(dp(10), dp(4), dp(10), dp(4))
@@ -3396,9 +3464,18 @@ class MainActivity : AppCompatActivity() {
                 })
                 col.addView(card)
                 val status = Ui.card(this, 14)
-                status.addView(Ui.body(this, if (contact.verified) "Verified" else "Not verified yet", 15f))
-                if (contact.verified) {
-                    status.addView(Ui.muted(this, "Verified contacts show a shield beside their name.", 12f))
+                val verifyState = when {
+                    contact.keyChanged -> "Identity changed — verification required"
+                    contact.verified -> "Verified contact"
+                    contact.profileSigned -> "Signed profile · safety number not verified yet"
+                    else -> "Unverified identity"
+                }
+                status.addView(Ui.body(this, verifyState, 15f))
+                if (contact.keyChanged) {
+                    status.addView(Ui.muted(this, "This key differs from the one previously saved. Compare the safety number in person or over a channel you already trust before marking it verified.", 12f))
+                }
+                if (contact.verified && !contact.keyChanged) {
+                    status.addView(Ui.muted(this, "Independently verified contacts show a shield beside their name.", 12f))
                     status.addView(Ui.secondaryButton(this, "Remove verification") {
                         contact.verified = false
                         save()
@@ -3407,6 +3484,7 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     status.addView(Ui.primaryButton(this, "Mark as verified") {
                         contact.verified = true
+                        contact.keyChanged = false
                         save()
                         render()
                     })
@@ -3731,11 +3809,11 @@ class MainActivity : AppCompatActivity() {
                 val body = if (chat != null) Exports.chatTranscript(contact, chat) else "No conversation is stored with this contact."
                 Ui.alert(this, "Conversation preview", body)
             })
-            snapshotCard.addView(Ui.text(this, "This conversation leaves end-to-end encryption and will be seen by moderators. It may include your own messages and personal details too.", 12f, Color.rgb(154, 98, 22)))
+            snapshotCard.addView(Ui.text(this, "A submitted snapshot leaves Secret Squirrel's encrypted vault and will be seen by moderators. It may include your own messages and personal details too. Report transmission is not connected in this preview, so reports stay on this phone.", 12f, Color.rgb(154, 98, 22)))
             col.addView(snapshotCard)
 
             val blockCard = Ui.card(this, 14)
-            blockCard.addView(Ui.body(this, "Sending this report will block ${contact.handle} from messaging or calling you again. Secret Squirrel will record their IP address and restrict it as part of the report.", 14f))
+            blockCard.addView(Ui.body(this, "Submitting this report blocks ${contact.handle} locally on this phone. Report transmission is not connected in this preview, so no data leaves the phone yet; once the report channel is connected, the relay will record and restrict their IP address as part of the report.", 14f))
             col.addView(blockCard)
 
             col.addView(Ui.muted(this, "Reply email (optional)", 12f))
@@ -3744,7 +3822,7 @@ class MainActivity : AppCompatActivity() {
             col.addView(Ui.muted(this, "Only if you want an update on this report. Not used for login.", 12f))
 
             val ack = CheckBox(this).apply {
-                text = "I understand this conversation will be sent for review and this contact will be blocked"
+                text = this@MainActivity.getString(R.string.report_ack)
                 textSize = 13f
                 setTextColor(Ui.color(this@MainActivity, R.color.ss_text))
                 minimumHeight = dp(48)
@@ -3820,7 +3898,7 @@ class MainActivity : AppCompatActivity() {
                 exportContacts.launch("secret-squirrel-contacts.vcf")
             })
             val warning = Ui.card(this, 14)
-            warning.addView(Ui.text(this, "Saved copies are not protected by Secret Squirrel's end-to-end encryption. Anyone who gets the file can read it. Keep it private.", 13f, Color.rgb(154, 98, 22)))
+            warning.addView(Ui.text(this, "Saved copies are not protected by Secret Squirrel's encrypted vault. Anyone who gets the file can read it. Keep it private.", 13f, Color.rgb(154, 98, 22)))
             col.addView(warning)
             col.addView(Ui.muted(this, "There is no restore or import in v1. Keep this phone if you want to keep your #handle.", 12f))
         }
@@ -3921,16 +3999,16 @@ class MainActivity : AppCompatActivity() {
             }
             col.addView(image)
             col.addView(Ui.heading(this, "Delete everything on this phone?", 22f).apply { gravity = Gravity.CENTER_HORIZONTAL })
-            col.addView(Ui.body(this, "This erases your identity, keys, messages, photos, voice notes, files and settings from this phone. Secret Squirrel has no backup, no recovery and no server copy. Your contacts will not be able to reach this identity again, and the #handle cannot be reclaimed.", 14f))
+            col.addView(Ui.body(this, "This erases your identity, keys, messages, photos, voice notes, files and settings from this phone. Secret Squirrel has no backup, no recovery and no server copy. Your contacts will not be able to reach this identity again, and the #handle cannot be reclaimed. Directory removal is attempted immediately; if the phone is offline or the directory cannot be reached, the profile expires automatically within 90 days.", 14f))
             val ack = CheckBox(this).apply {
-                text = "I understand this cannot be undone"
+                text = this@MainActivity.getString(R.string.delete_ack)
                 textSize = 14f
                 setTextColor(Ui.color(this@MainActivity, R.color.ss_text))
                 minimumHeight = dp(48)
             }
             col.addView(ack)
             val button = MaterialButton(this).apply {
-                text = "Delete identity and history"
+                text = this@MainActivity.getString(R.string.delete_identity_button)
                 isAllCaps = false
                 textSize = 16f
                 typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
@@ -3951,7 +4029,14 @@ class MainActivity : AppCompatActivity() {
                         "Delete identity?",
                         "This permanently deletes your identity, keys and all chats on this phone. It cannot be undone.",
                         "Delete everything"
-                    ) { resetEverything() }
+                    ) {
+                        val removal = resetEverything()
+                        Ui.alert(
+                            this@MainActivity,
+                            "Identity deleted",
+                            directoryRemovalMessage(removal)
+                        )
+                    }
                 }
             }
             col.addView(button)
@@ -3973,15 +4058,15 @@ class MainActivity : AppCompatActivity() {
             }
             col.addView(image)
             val sections = listOf(
-                "Locked on your phone" to "Your messages, photos and voice notes are encrypted on your device before they are stored or sent. Your local history is encrypted at rest with keys held in Android Keystore.",
-                "Only you and your contact have the key" to "Secret Squirrel does not hold the keys needed to read your messages or listen to your calls.",
-                "We do not keep a copy" to "The relay holds an encrypted message only until it is delivered or its short expiry passes, then deletes it. There is no server-side chat history, no contact upload and no advertising profile.",
+                "Locked on your phone" to "Your messages, photos and voice notes are encrypted on your device before they are stored on this phone. Your local history is encrypted at rest with keys held in Android Keystore.",
+                "Only you can read your local vault" to "Your vault keys stay in Android Keystore on this phone. End-to-end encrypted messaging is planned for the future 0.3.0 transport; the message relay is not connected in 0.2.8, so do not treat this preview as an operational E2EE messenger or Signal-equivalent security.",
+                "We do not keep a copy" to "The message relay is not connected in this preview. When it is added, it will hold an encrypted message only until delivery or its short expiry passes, then delete it. There is no server-side chat history, no contact upload and no advertising profile.",
                 "No recovery or cloud backup" to "Your identity and messages are cached encrypted on this phone only. If you clear Secret Squirrel's storage in Android settings, uninstall the app, or lose or reset the phone, your chats are gone; we cannot reset or restore them. You can save your own copy of chats, media or contacts from Settings — saved files are no longer protected by Secret Squirrel.",
                 "Optional phone and email" to "No phone number or email is needed. If you add them in Edit profile they stay encrypted on this phone; the directory stores only a keyed lookup hash and only when you turn on that discovery switch, which is off by default.",
-                "People search" to "The Secret Squirrel directory lets you find people by exact #handle, or by display name, phone or email only when they turned that discovery switch on. Registration stores your handle, public key fingerprint and only the fields you chose to share; searches and raw phone or email values are not logged or stored by the directory, and inactive profiles expire automatically. Results carry a self-signed identity card that your phone verifies; entries from older app versions are labelled unverified. Discoverable nearby returns only a one-time random ID until you approve a reveal request; nothing leaves the local network.",
-                "Reporting abuse" to "We do not record chats. If you report someone, your app collects the conversation you have with them on this phone — messages, media and call events still stored — and sends it for review. Sending the report blocks them from messaging or calling you again and records and restricts their IP address. Blocking without a report stays on your phone. We do not scan chats.",
-                "Calls and voice notes" to "Voice notes are encrypted like messages. Calls are made app-to-app where your network allows, end-to-end encrypted, and never recorded by Secret Squirrel; the relay only helps connect them.",
-                "What encryption does not hide" to "Like any messenger, encrypted content does not hide basic connection metadata such as when you are online or the IP address used to connect. We keep that data to the minimum needed to deliver messages. A reported account's IP is recorded only with a report and used for the block restriction.",
+                "People search" to "The Secret Squirrel directory lets you find people by exact #handle, or by display name, phone or email only when they turned that discovery switch on. Registration stores your handle, public key fingerprint and only the fields you chose to share; searches and raw phone or email values are not logged or stored by the directory, and inactive profiles expire automatically. Results carry a self-signed identity card that your phone verifies, with distinct labels: Unverified identity, Signed profile, Verified contact, and Identity changed — verification required. Discoverable nearby returns only a one-time random ID until you approve a reveal request; the approved reveal is encrypted and signed in v3 and stays on the local network.",
+                "Reporting abuse" to "We do not record chats. If you report someone, your app collects the conversation you have with them on this phone — messages, media and call events still stored — and stores a local report. Report transmission is not connected in this preview, so nothing is sent yet and no IP is recorded. Blocking without a report stays on your phone. We do not scan chats.",
+                "Calls and voice notes" to "Voice notes are encrypted on this phone like messages. App-to-app end-to-end encrypted calls are planned for a future release and are never recorded by Secret Squirrel; the relay and peer-to-peer calling are not connected yet.",
+                "What encryption does not hide" to "When the encrypted transport is connected, encrypted content will not hide basic connection metadata such as when you are online or the IP address used to connect. The only server-side collection now is people-search directory data described above; the relay is not connected. A reported account's IP will be recorded only with a report and used for the block restriction.",
                 "Verify who you are talking to" to "Compare the safety number or QR code out of band before sharing anything private. A display name alone is not proof of who someone is.",
                 "Certificate pinning" to "Directory lookups use HTTPS to ${CertificatePinner.RELAY_PIN_SET.domains.joinToString(" and ")} and enforce the built-in SPKI pins (${CertificatePinner.RELAY_PIN_SET.pins.size} pins: ${CertificatePinner.RELAY_PIN_SET.pins.joinToString("; ") { it.label }}) fail-closed: a mismatch, or any connection after 31 December 2027 until the pin set is rotated, is refused. This is CA-root pinning until a dedicated relay endpoint exists. The message relay and calls are not connected yet."
             )
@@ -4087,7 +4172,7 @@ class MainActivity : AppCompatActivity() {
             val side = minOf(oriented.width, oriented.height)
             if (side <= 0) return null
             val cropped = Bitmap.createBitmap(oriented, (oriented.width - side) / 2, (oriented.height - side) / 2, side, side)
-            val scaled = Bitmap.createScaledBitmap(cropped, 512, 512, true)
+            val scaled = cropped.scale(512, 512)
             val out = ByteArrayOutputStream()
             scaled.compress(Bitmap.CompressFormat.JPEG, 85, out)
             out.toByteArray()

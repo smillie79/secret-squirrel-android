@@ -18,6 +18,8 @@ data class NearbyPeer(
     val displayName: String,
     val fingerprint: String,
     val avatar: String,
+    /** Identity public key (base64 DER SPKI); empty only in legacy unit fixtures. */
+    val publicKey: String = "",
 ) {
     fun label(): String = displayName.ifBlank { handle }
     fun safeAvatar(): String = if (AVATAR_RE.matches(avatar)) avatar else "ss_pip"
@@ -29,10 +31,11 @@ data class NearbyPeer(
         .put("name", displayName)
         .put("fp", fingerprint)
         .put("avatar", avatar)
+        .put("public_key", publicKey)
 
     companion object {
-        const val TYPE_PEER = "ss-nearby-reveal"
-        const val VERSION = 2
+        const val TYPE_PEER = "ss-nearby-peer"
+        const val VERSION = 3
         val AVATAR_RE = Regex("^ss_[a-z]{2,12}$")
         private val FINGERPRINT_RE = Regex("^[0-9a-f]{64}$")
 
@@ -44,11 +47,17 @@ data class NearbyPeer(
             val avatar = json.optString("avatar").trim().let {
                 if (AVATAR_RE.matches(it)) it else "ss_pip"
             }
+            val publicKey = json.optString("public_key").trim()
+            if (publicKey.isNotEmpty()) {
+                val derived = NearbyCrypto.fingerprintOfPublicKey(publicKey) ?: return null
+                if (!derived.equals(fingerprint, ignoreCase = false)) return null
+            }
             return NearbyPeer(
                 handle = handle,
                 displayName = json.optString("name").trim().take(40),
                 fingerprint = fingerprint,
                 avatar = avatar,
+                publicKey = publicKey,
             )
         }
     }
@@ -77,12 +86,13 @@ sealed class NearbyRevealOutcome {
     data class Revealed(val peer: NearbyPeer) : NearbyRevealOutcome()
     object Declined : NearbyRevealOutcome()
     object TimedOut : NearbyRevealOutcome()
+    object AuthenticationFailed : NearbyRevealOutcome()
 }
 
-/** Wire format for Nearby v2. No permanent identifier is ever broadcast unsolicited. */
+/** Wire format for Nearby v3: ephemeral discovery + authenticated encrypted reveal. */
 object NearbyWire {
     const val PORT = 47821
-    const val VERSION = 2
+    const val VERSION = 3
     const val MAX_PACKET = 1500
     const val MAX_RESULTS = 20
     const val DISCOVERY_TIMEOUT_MS = 4000L
@@ -93,6 +103,7 @@ object NearbyWire {
     const val TYPE_PROBE = "ss-nearby-probe"
     const val TYPE_HELLO = "ss-nearby-hello"
     const val TYPE_REQUEST = "ss-nearby-reveal-request"
+    const val TYPE_REVEAL = "ss-nearby-reveal"
     const val TYPE_DECLINE = "ss-nearby-reveal-decline"
 
     private val ID_RE = Regex("^[0-9a-f]{32}$")
@@ -105,6 +116,14 @@ object NearbyWire {
         val challenge: String,
         val fromId: String,
         val fromNonce: String,
+        val ephemeralPublicKey: String,
+    )
+
+    data class RevealEnvelope(
+        val responderEphemeralPublicKey: String,
+        val ivBase64: String,
+        val ciphertextBase64: String,
+        val signatureBase64: String,
     )
 
     fun newId(): String {
@@ -144,15 +163,21 @@ object NearbyWire {
         return Hello(id, challenge)
     }
 
-    fun buildRevealRequest(toId: String, challenge: String, fromId: String, fromNonce: String): String =
-        JSONObject()
-            .put("t", TYPE_REQUEST)
-            .put("v", VERSION)
-            .put("to", toId)
-            .put("challenge", challenge)
-            .put("from", fromId)
-            .put("nonce", fromNonce)
-            .toString()
+    fun buildRevealRequest(
+        toId: String,
+        challenge: String,
+        fromId: String,
+        fromNonce: String,
+        ephemeralPublicKey: String,
+    ): String = JSONObject()
+        .put("t", TYPE_REQUEST)
+        .put("v", VERSION)
+        .put("to", toId)
+        .put("challenge", challenge)
+        .put("from", fromId)
+        .put("nonce", fromNonce)
+        .put("eph", ephemeralPublicKey)
+        .toString()
 
     fun parseRevealRequest(json: JSONObject): RevealRequest? {
         if (json.optString("t") != TYPE_REQUEST || json.optInt("v") != VERSION) return null
@@ -160,20 +185,153 @@ object NearbyWire {
         val challenge = json.optString("challenge")
         val fromId = json.optString("from")
         val fromNonce = json.optString("nonce")
-        if (!isValidId(toId) || !isValidId(challenge) || !isValidId(fromId) || !isValidId(fromNonce)) {
+        val ephemeralPublicKey = json.optString("eph").trim()
+        if (!isValidId(toId) || !isValidId(challenge) || !isValidId(fromId) || !isValidId(fromNonce) ||
+            !NearbyCrypto.isValidPublicKey(ephemeralPublicKey)
+        ) {
             return null
         }
-        return RevealRequest(toId, challenge, fromId, fromNonce)
+        return RevealRequest(toId, challenge, fromId, fromNonce, ephemeralPublicKey)
     }
 
-    fun buildReveal(peer: NearbyPeer, toId: String, nonce: String): String = peer.toJson()
-        .put("to", toId)
-        .put("nonce", nonce)
-        .toString()
+    /**
+     * Encrypt and sign the approved identity for one requester. Returns null if the
+     * peer lacks an identity public key or the signer fails.
+     */
+    fun buildReveal(
+        peer: NearbyPeer,
+        toId: String,
+        nonce: String,
+        requesterEphemeralPublicKey: String,
+        signer: (ByteArray) -> String?,
+    ): String? {
+        if (peer.publicKey.isBlank() || !NearbyCrypto.isValidPublicKey(peer.publicKey) ||
+            !NearbyCrypto.isValidPublicKey(requesterEphemeralPublicKey)
+        ) {
+            return null
+        }
+        val responderEphemeral = NearbyCrypto.newEphemeralKey()
+        val iv = NearbyCrypto.randomBytes(NearbyCrypto.IV_BYTES)
+        val ivBase64 = NearbyCrypto.b64(iv)
+        val salt = NearbyCrypto.contextSalt(toId, nonce, requesterEphemeralPublicKey)
+        val key = NearbyCrypto.deriveKey(
+            responderEphemeral.privateKey,
+            requesterEphemeralPublicKey,
+            salt,
+        )
+        val payload = peer.toJson()
+            .put("to", toId)
+            .put("nonce", nonce)
+            .toString()
+            .toByteArray(Charsets.UTF_8)
+        val aad = NearbyCrypto.aad(
+            toId,
+            nonce,
+            requesterEphemeralPublicKey,
+            responderEphemeral.publicKeyBase64,
+            ivBase64,
+        )
+        val ciphertext = NearbyCrypto.encrypt(key, payload, iv, aad)
+        val ciphertextBase64 = NearbyCrypto.b64(ciphertext)
+        val transcript = NearbyCrypto.transcript(
+            toId,
+            nonce,
+            requesterEphemeralPublicKey,
+            responderEphemeral.publicKeyBase64,
+            ivBase64,
+            ciphertextBase64,
+        )
+        val signature = signer(transcript) ?: return null
+        return JSONObject()
+            .put("t", TYPE_REVEAL)
+            .put("v", VERSION)
+            .put("to", toId)
+            .put("nonce", nonce)
+            .put("eph", responderEphemeral.publicKeyBase64)
+            .put("iv", ivBase64)
+            .put("ct", ciphertextBase64)
+            .put("sig", signature)
+            .toString()
+    }
 
-    fun parseReveal(json: JSONObject, expectedTo: String, expectedNonce: String): NearbyPeer? {
+    fun parseRevealEnvelope(
+        json: JSONObject,
+        expectedTo: String,
+        expectedNonce: String,
+    ): RevealEnvelope? {
+        if (json.optString("t") != TYPE_REVEAL || json.optInt("v") != VERSION) return null
         if (json.optString("to") != expectedTo || json.optString("nonce") != expectedNonce) return null
-        return NearbyPeer.parse(json)
+        val eph = json.optString("eph").trim()
+        val iv = json.optString("iv").trim()
+        val ct = json.optString("ct").trim()
+        val sig = json.optString("sig").trim()
+        if (!NearbyCrypto.isValidPublicKey(eph) || iv.isEmpty() || ct.isEmpty() || sig.isEmpty()) {
+            return null
+        }
+        return RevealEnvelope(eph, iv, ct, sig)
+    }
+
+    /**
+     * Authenticate and decrypt an approved reveal response. The response must be bound to
+     * the requester's one-time ephemeral key/nonce, decrypt under GCM, and carry a valid
+     * ECDSA signature by the identity public key whose fingerprint is in the payload.
+     */
+    fun openReveal(
+        json: JSONObject,
+        expectedTo: String,
+        expectedNonce: String,
+        requesterEphemeral: NearbyCrypto.EphemeralKey,
+    ): NearbyPeer? {
+        val envelope = parseRevealEnvelope(json, expectedTo, expectedNonce) ?: return null
+        return try {
+            val salt = NearbyCrypto.contextSalt(
+                expectedTo,
+                expectedNonce,
+                requesterEphemeral.publicKeyBase64,
+            )
+            val key = NearbyCrypto.deriveKey(
+                requesterEphemeral.privateKey,
+                envelope.responderEphemeralPublicKey,
+                salt,
+            )
+            val iv = NearbyCrypto.b64d(envelope.ivBase64)
+            if (iv.size != NearbyCrypto.IV_BYTES) return null
+            val aad = NearbyCrypto.aad(
+                expectedTo,
+                expectedNonce,
+                requesterEphemeral.publicKeyBase64,
+                envelope.responderEphemeralPublicKey,
+                envelope.ivBase64,
+            )
+            val plaintext = NearbyCrypto.decrypt(
+                key,
+                NearbyCrypto.b64d(envelope.ciphertextBase64),
+                iv,
+                aad,
+            )
+            val payload = JSONObject(String(plaintext, Charsets.UTF_8))
+            if (payload.optString("to") != expectedTo || payload.optString("nonce") != expectedNonce) {
+                return null
+            }
+            val peer = NearbyPeer.parse(payload) ?: return null
+            if (peer.publicKey.isBlank() || !NearbyCrypto.isValidPublicKey(peer.publicKey)) return null
+            val derivedFingerprint = NearbyCrypto.fingerprintOfPublicKey(peer.publicKey) ?: return null
+            if (!derivedFingerprint.equals(peer.fingerprint, ignoreCase = false)) return null
+            val transcript = NearbyCrypto.transcript(
+                expectedTo,
+                expectedNonce,
+                requesterEphemeral.publicKeyBase64,
+                envelope.responderEphemeralPublicKey,
+                envelope.ivBase64,
+                envelope.ciphertextBase64,
+            )
+            if (!NearbyCrypto.verifySignature(peer.publicKey, transcript, envelope.signatureBase64)) {
+                return null
+            }
+            peer
+        } catch (_: Exception) {
+            null
+        }
     }
 
     fun buildDecline(toId: String, nonce: String): String = JSONObject()
@@ -207,13 +365,15 @@ object NearbyWire {
 }
 
 /**
- * Opt-in same-Wi-Fi discovery (v2).
+ * Opt-in same-Wi-Fi discovery (v3).
  *
  * A probe receives only a one-time random discovery id and challenge - never a handle,
  * display name, fingerprint or avatar. The discoverable user must explicitly approve a
- * reveal request before their profile is sent to the requester. Challenges and pending
- * requests expire automatically, replies are rate-limited, and nothing is retained when
- * the app is backgrounded or the switch is turned off.
+ * reveal request before their profile is sent. The approved response is encrypted and
+ * authenticated with ephemeral P-256 ECDH + HKDF-SHA256 + AES-256-GCM and signed by the
+ * identity key over the transcript, binding the approval to the requester's one-time key
+ * and nonce. Challenges and pending requests expire automatically, replies are rate
+ * limited, and nothing is retained when the app is backgrounded or the switch is off.
  */
 object NearbyDiscovery {
     const val PORT = NearbyWire.PORT
@@ -228,6 +388,7 @@ object NearbyDiscovery {
         val requestId: String,
         val fromId: String,
         val fromNonce: String,
+        val requesterEphemeralPublicKey: String,
         val address: InetAddress,
         val port: Int,
         val expiresAt: Long,
@@ -239,6 +400,13 @@ object NearbyDiscovery {
     /** Called on a responder thread when a nearby user asks to reveal this profile. */
     @Volatile
     var onRevealRequested: ((NearbyRevealRequest) -> Unit)? = null
+
+    /**
+     * Test-only switch allowing loopback probes in instrumentation tests. Production keeps
+     * this false so the responder ignores probes originating from its own device.
+     */
+    @Volatile
+    internal var allowLocalProbeForTest = false
 
     private val stateLock = Any()
     private var responderSocket: DatagramSocket? = null
@@ -322,7 +490,22 @@ object NearbyDiscovery {
         val request = pending ?: return
         val peer = profile ?: return
         if (!active || request.expiresAt <= System.currentTimeMillis()) return
-        sendTo(socket, NearbyWire.buildReveal(peer, request.fromId, request.fromNonce), request.address, request.port)
+        val response = NearbyWire.buildReveal(
+            peer,
+            request.fromId,
+            request.fromNonce,
+            request.requesterEphemeralPublicKey,
+        ) { data -> IdentityKeyStore.signSha256(data) }
+        if (response == null) {
+            sendTo(
+                socket,
+                NearbyWire.buildDecline(request.fromId, request.fromNonce),
+                request.address,
+                request.port,
+            )
+            return
+        }
+        sendTo(socket, response, request.address, request.port)
     }
 
     /** User declined a pending reveal prompt; notify the requester. */
@@ -393,7 +576,8 @@ object NearbyDiscovery {
 
     private fun handleProbe(socket: DatagramSocket, packet: DatagramPacket, json: JSONObject, now: Long) {
         val probeNonce = NearbyWire.parseProbe(json) ?: return
-        if (localProfile == null || NearbyWire.isLocalAddress(packet.address)) return
+        if (localProfile == null) return
+        if (!allowLocalProbeForTest && NearbyWire.isLocalAddress(packet.address)) return
         if (!allowRate("probe:${packet.address.hostAddress}", PROBE_REPLIES_PER_MIN, now)) return
         val id = NearbyWire.newId()
         val challenge = NearbyWire.newId()
@@ -416,6 +600,7 @@ object NearbyDiscovery {
             requestId = NearbyWire.newId(),
             fromId = request.fromId,
             fromNonce = request.fromNonce,
+            requesterEphemeralPublicKey = request.ephemeralPublicKey,
             address = packet.address,
             port = packet.port,
             expiresAt = now + NearbyWire.PROMPT_TTL_MS,
@@ -499,8 +684,8 @@ object NearbyDiscovery {
     }
 
     /**
-     * Broadcast a v2 probe and return ephemeral advertisers. No identity is returned
-     * until requestReveal() succeeds.
+     * Broadcast a v3 probe and return ephemeral advertisers. No identity is returned
+     * until requestReveal() succeeds in authenticating and decrypting the approved reply.
      */
     fun discover(
         timeoutMs: Long = NearbyWire.DISCOVERY_TIMEOUT_MS,
@@ -566,13 +751,16 @@ object NearbyDiscovery {
     ): NearbyRevealOutcome {
         val fromId = NearbyWire.newId()
         val fromNonce = NearbyWire.newId()
+        val requesterEphemeral = NearbyCrypto.newEphemeralKey()
         val request = NearbyWire.buildRevealRequest(
             advertiser.id,
             advertiser.challenge,
             fromId,
             fromNonce,
+            requesterEphemeral.publicKeyBase64,
         ).toByteArray(Charsets.UTF_8)
         var socket: DatagramSocket? = null
+        var sawAuthenticationFailure = false
         try {
             socket = DatagramSocket().apply { soTimeout = 250 }
             socket.send(DatagramPacket(request, request.size, advertiser.address, advertiser.port))
@@ -593,8 +781,17 @@ object NearbyDiscovery {
                     if (NearbyWire.parseDecline(json, fromId, fromNonce)) {
                         return NearbyRevealOutcome.Declined
                     }
-                    NearbyWire.parseReveal(json, fromId, fromNonce)?.let {
-                        return NearbyRevealOutcome.Revealed(it)
+                    if (NearbyWire.parseRevealEnvelope(json, fromId, fromNonce) != null) {
+                        val peer = NearbyWire.openReveal(
+                            json,
+                            fromId,
+                            fromNonce,
+                            requesterEphemeral,
+                        )
+                        if (peer != null) {
+                            return NearbyRevealOutcome.Revealed(peer)
+                        }
+                        sawAuthenticationFailure = true
                     }
                 } catch (_: SocketTimeoutException) {
                     // keep waiting until the deadline
@@ -609,7 +806,11 @@ object NearbyDiscovery {
             } catch (_: Exception) {
             }
         }
-        return NearbyRevealOutcome.TimedOut
+        return if (sawAuthenticationFailure) {
+            NearbyRevealOutcome.AuthenticationFailed
+        } else {
+            NearbyRevealOutcome.TimedOut
+        }
     }
 
     private fun broadcastTargets(): Set<InetAddress> {
