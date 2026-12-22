@@ -37,16 +37,28 @@ meta = dict(status='INCOMPLETE', revision=git('rev-parse','HEAD').stdout.strip()
             server=bool(a.server), runs=[], release_approval=False)
 def record():
     (out/'summary.json').write_text(json.dumps(meta, indent=2)+'\n')
-def run(label,cmd,cwd=None):
+def run(label,cmd,cwd=None,timeout=600):
     log=out/(label+'.log')
     print('Running',label,flush=True)
     env=os.environ.copy()
     for key in ('SS_KEYSTORE','SS_KS_PASS','SS_KS_ALIAS'):
         env.pop(key,None)
-    with log.open('w') as f:
-        rc=subprocess.run(cmd, cwd=cwd, stdout=f, stderr=subprocess.STDOUT, env=env).returncode
+    try:
+        with log.open('w') as f:
+            rc=subprocess.run(cmd, cwd=cwd, stdout=f, stderr=subprocess.STDOUT, env=env, timeout=timeout).returncode
+    except subprocess.TimeoutExpired:
+        rc=124
+        with log.open('a') as f:
+            f.write(f'\nTIMEOUT after {timeout}s\n')
     if rc:
-        raise RuntimeError(f'{label} exited {rc}, see {log}')
+        lines=log.read_text(errors='replace').splitlines()
+        tail='\n'.join(lines[-60:])
+        print(f'--- {label} log tail (last {len(lines[-60:])} lines) ---', flush=True)
+        print(tail, flush=True)
+        diagnostics=Path('build/check-logs')
+        diagnostics.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(log, diagnostics/f'{label}.log')
+        raise RuntimeError(f'{label} exited {rc}, see {log}; tail copied to build/check-logs/{label}.log')
 def validate(paths,kind):
     result=v.validate_report_paths([str(p) for p in paths],kind)
     print(result)

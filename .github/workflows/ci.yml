@@ -77,6 +77,7 @@ jobs:
           name: secret-squirrel-ci-evidence
           path: |
             build/ci-loops.json
+            build/check-logs
             app/build/reports/lint-results-debug.txt
             app/build/test-results/testDebugUnitTest
           if-no-files-found: ignore
