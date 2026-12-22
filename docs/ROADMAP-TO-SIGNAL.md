@@ -309,14 +309,17 @@ automated clean run alone cannot establish Signal equivalence.
    (`SM-S928B`, Android 17, arm64-v8a) + host independent-peer offline/recovery +
    cold-restart evidence, S24 ARM64 probe 14/14, official RFC 9420 vector KATs
    (15/15), direct OpenMLS <-> mls-rs 0.58.2 interop (13/13, test-only host crate),
-   host 10,000-message reliability (10,000/10,000, 0 failures), and development-only
-   app build integration (`-PssMlsSpike=true`, separate `.mlsdev` id) with
-   Android Keystore AES-256-GCM sealed-state instrumentation passing on emulator and
-   S24; default build contains no dev native libs. Next: wire chat outbox/inbox
-   behind the dev-only flag to `MlsDevStore`, then migrate state sealing into the
-   production vault/Keystore path. Two physical phones (holding for spouse
-   permission), IETF `mls-interop` harness / reverse group-creator role, sustained
-   relay/device 10k, physical matrix and independent review remain pending.
+   host 10,000-message reliability (10,000/10,000, 0 failures), development-only app
+   build integration (`-PssMlsSpike=true`, separate `.mlsdev` id) with Android
+   Keystore AES-256-GCM sealed-state instrumentation passing on emulator and S24, and
+   dev-only outbox/inbox cold-restart drain with replay and stale-identity-epoch
+   rejection passing on API 34 emulator; default build contains no dev native libs.
+   Next: fold state sealing into the production vault/Keystore path as a sibling
+   sealed file with handle + identity-epoch AAD, extend identity deletion wipe to
+   remove and verify absent MLS state/queues, then wire chat UI behind the dev flag.
+   Two physical phones (holding for spouse permission), IETF `mls-interop` harness /
+   reverse group-creator role, sustained relay/device 10k, physical matrix and
+   independent review remain pending.
 7. **Build encrypted relay and offline delivery service** — planned after 0.3.0 library
    and protocol boundary are fixed.
 8. **Two physical Android phones exchanging encrypted text** — acceptance gate for 0.3.0.
