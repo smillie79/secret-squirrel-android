@@ -137,25 +137,25 @@
           "id": "licensing_review",
           "label": "Licensing review",
           "status": "pending",
-          "evidence": "OpenMLS MIT, transitive dependencies and UniFFI (MPL-2.0) review; no dependency committed"
+          "evidence": "OpenMLS MIT; UniFFI 0.33.0 (MPL-2.0) and transitive dependency/NOTICE review; no dependency committed"
         },
         {
           "id": "android_integration",
           "label": "Android integration",
           "status": "pending",
-          "evidence": "Rust/UniFFI prototype builds and runs for arm64-v8a and x86_64"
+          "evidence": "spike/openmls: arm64-v8a + x86_64 UniFFI .so builds; x86_64 emulator probe and Kotlin bridge test PASS; ARM64 device run pending"
         },
         {
           "id": "protocol_interoperability",
           "label": "Protocol interoperability",
           "status": "pending",
-          "evidence": "RFC 9420 vectors plus OpenMLS round-trip, tamper and replay tests"
+          "evidence": "Host round-trip, tamper, replay and identity-binding tests PASS; official RFC 9420 vector adapter pending"
         },
         {
           "id": "production_verification",
           "label": "Production verification",
           "status": "pending",
-          "evidence": "Two-device encrypted exchange, temporary relay, offline recovery and independent review"
+          "evidence": "Temporary relay two-process offline/recovery PASS on host; two actual devices, physical matrix and independent review pending"
         }
       ],
       "checks": [
