@@ -38,3 +38,17 @@ __pycache__/
 *.pyc
 
 /.torlab-local/
+
+# Tor lab: gateway tokens, onion keys, databases and network captures
+tor-a
+tor-b
+direct-a
+direct-b
+ss-pair-*/
+hs_ed25519_*
+*.tor.[0-9]*
+*.direct.[0-9]*
+*.db
+*.db-*
+*.pcap
+*.pcapng
