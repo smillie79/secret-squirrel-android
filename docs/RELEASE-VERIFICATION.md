@@ -48,7 +48,8 @@ The script:
    expected production certificate SHA-256
    `b46d37be7376d7d9d4cfbfaf70839be5cb353ab248d612f0bfca60050d4a6f94`
    (override only for a documented key rotation);
-5. verifies the AAB with `jarsigner -verify -strict -certs` and reads the AAB signing
+5. verifies the AAB with `jarsigner -verify -certs` (self-signed release certificates
+   make `-strict` report a signer error even for a valid JAR) and reads the AAB signing
    certificate fingerprint with `keytool -printcert -jarfile`, requiring it to match the
    APK/production certificate;
 6. extracts `assets/build-provenance.txt` from the APK and
