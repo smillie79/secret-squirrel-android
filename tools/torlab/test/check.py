@@ -97,9 +97,22 @@ with tempfile.TemporaryDirectory() as tmp:
             direct_inbox=req("DIRECT",a,"inbox")["envelopes"]
             assert len(direct_inbox)==1 and direct_inbox[0]["sender"]==b
             assert not req("TOR",a,"inbox")["envelopes"]
-            req("TOR",b,"send",data)
+            tor_data=dict(data,ciphertext_b64="Y2lwaGVydGV4dA==")
+            req("TOR",b,"send",tor_data)
             tor_inbox=req("TOR",a,"inbox")["envelopes"]
             assert len(tor_inbox)==1 and tor_inbox[0]["sender"]==b
+            # 6F strict route affinity: Tor and direct mailboxes stay separate.
+            # Retrieving direct mail must not reveal the Tor envelope id.
+            assert all(row["id"]!=tor_inbox[0]["id"] for row in req("DIRECT",a,"inbox")["envelopes"])
+            # Alice sends on Tor while Bob checks only direct: the message stays
+            # in Bob's Tor mailbox; direct cannot see or ACK it.
+            req("TOR",a,"send",dict(kind="application",ciphertext_b64="YWxpY2UtdG9y"))
+            assert not req("DIRECT",b,"inbox")["envelopes"]
+            tor_for_bob=req("TOR",b,"inbox")["envelopes"]
+            assert len(tor_for_bob)==1 and tor_for_bob[0]["sender"]==a
+            req("DIRECT",b,"ack",dict(id=tor_for_bob[0]["id"]),ok=False)
+            req("TOR",b,"ack",dict(id=tor_for_bob[0]["id"]))
+            assert not req("TOR",b,"inbox")["envelopes"]
         finally:
             server.shutdown()
             thread.join()
@@ -112,6 +125,6 @@ with tempfile.TemporaryDirectory() as tmp:
     assert not lab.execute("TOR",a,dict(op="inbox",body={},epoch=101))["envelopes"]
     assert len(lab.execute("DIRECT",a,dict(op="inbox",body={},epoch=202))["envelopes"])==1
     lab.close()
-    for marker in [a,b,"#lab-a","#lab-b",*all_tokens,"127.0.0.1","PLAINTEXT_CANARY","YmxvYg==","cGtn"]:
+    for marker in [a,b,"#lab-a","#lab-b",*all_tokens,"127.0.0.1","PLAINTEXT_CANARY","YmxvYg==","Y2lwaGVydGV4dA==","YWxpY2UtdG9y","cGtn"]:
         assert marker not in logs.getvalue()
-print("PASS local TLS WSS route-separated credentials, epochs, mailboxes, schema, role, retry, ACK, restart, TTL and log canaries")
+print("PASS local TLS WSS route-separated credentials, epochs, mailboxes, schema, role, retry, ACK, restart, TTL, cross-route strict affinity and log canaries")

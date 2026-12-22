@@ -22,7 +22,8 @@ internal class MlsDevQueueStore(
     private val handle: String,
     private val box: String,
     fileName: String,
-    private val keystore: MlsDevKeystore
+    private val keystore: MlsDevKeystore,
+    private val faults: MlsDevFaults? = null
 ) {
     companion object {
         private const val SCHEMA = 1
@@ -89,10 +90,22 @@ internal class MlsDevQueueStore(
         val stream = atomicFile.startWrite()
         try {
             stream.write(sealed)
+            faults?.hitStorage(
+                if (box == "outbox") MlsDevStoragePoint.COMMIT_OUTBOX_WRITE
+                else MlsDevStoragePoint.COMMIT_INBOX_WRITE
+            )
             atomicFile.finishWrite(stream)
         } catch (error: Exception) {
             atomicFile.failWrite(stream)
             throw error
+        }
+    }
+
+    @Synchronized
+    fun deleteFiles() {
+        atomicFile.delete()
+        listOf(file, File(file.path + ".bak"), File(file.path + ".new")).forEach {
+            if (it.exists()) it.delete()
         }
     }
 }

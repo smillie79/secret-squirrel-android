@@ -1,0 +1,91 @@
+{
+  "schema": "secret-squirrel-torlab-6def-v1",
+  "generated_at": "2026-12-22T12:07:45Z",
+  "branch": "development/0.3.0-torlab",
+  "base_commit": "01e8c6b5f59155387daffe3cfeb412b90e9c7468",
+  "6d_journal_resilience": {
+    "interrupted_replay": "PASS 100/100 cycles",
+    "storage_failures": "PASS 120/120 cycles across journal-write, state-write, outbox-write, messages-write, journal-clear and inbox-write",
+    "corrupted_truncated_journal": "PASS 20/20 fail-closed cycles (truncate, empty, bit-flip, sealed invalid JSON; files byte-identical)",
+    "keystore_key_invalidation": "PASS 20/20 fail-closed cycles (no replacement key created; state/journal unchanged)",
+    "identity_deletion_during_pending_recovery": "PASS 20/20 cycles (wipe marker; interrupted after journal/data/key delete; no resurrection)",
+    "repeated_process_termination_during_recovery": "PASS 25 cycles x 4 recovery termination points = 100 terminations"
+  },
+  "6e_delivery_guarantees": {
+    "mechanism": "whole-file Keystore AES-GCM MlsDevMessageStore ledger keyed by envelope id; message state DELIVERED persisted with inbox removal and MLS state in one journal commit before drainInbox returns",
+    "durable_before_remote_ack": true,
+    "undisplayed_recovery": true,
+    "no_duplicate_entries": true,
+    "sealed_at_rest": true,
+    "states": ["QUEUED", "RELAY_ACCEPTED", "DELIVERED", "READ"],
+    "outbound_delivered_read_note": "local explicit transitions in lab; end-to-end encrypted receipts are not yet implemented and remain production integration work",
+    "textlab_receive": "acks only after drainInbox durable commit; shows result.messages + pendingInbound deduped by envelope id and marks READ after building display output",
+    "delivery_tests": {
+      "durable_before_ack_undisplayed_recovery": "PASS 50 cycles",
+      "explicit_state_transitions_no_duplicates": "PASS",
+      "undisplayed_repeated_restarts": "PASS 25 cycles x 3 restarts"
+    }
+  },
+  "6f_cross_route": {
+    "decision": "strict route affinity with manual route switching",
+    "communicate_on_opposite_routes": false,
+    "pairing_route_scoped": true,
+    "messages_can_be_stranded_until_same_route_or_ttl": true,
+    "cross_route_retrieval_exposes_other_mailbox": false,
+    "cross_route_ack_rejected": true,
+    "same_mls_identity_preserved_across_routes": true,
+    "linkability_limitation": "same identity/group across routes and shared gateway operator/infrastructure could still correlate; separate credentials alone do not guarantee unlinkability",
+    "host_gateway_test": "PASS cross-route strict affinity plus credentials/epochs/mailboxes/restart/TTL/log canaries"
+  },
+  "instrumentation": {
+    "device": "wr-api34(AVD) - 14",
+    "tests": 18,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "time_seconds": 141.75,
+    "case_times_seconds": {
+      "MlsDevCrashRecoveryInstrumentedTest.afterDecryptionBeforeInboxUpdateDoesNotDuplicate": 32.422,
+      "MlsDevCrashRecoveryInstrumentedTest.afterMlsSaveBeforeQueueAppendPreservesMessage": 10.124,
+      "MlsDevCrashRecoveryInstrumentedTest.afterQueueAppendBeforeTransmissionSurvivesRestart": 9.01,
+      "MlsDevCrashRecoveryInstrumentedTest.afterRelayAcceptanceBeforeLocalAckRetriesIdempotently": 8.858,
+      "MlsDevCrashRecoveryInstrumentedTest.beforeMlsStateSaveKeepsOriginalStateRecoverable": 9.186,
+      "MlsDevCrashRecoveryInstrumentedTest.afterRemoteAcknowledgementLeavesConsistentLocalState": 10.416,
+      "MlsDevJournalResilienceInstrumentedTest.interruptedJournalReplayReplaysExactlyOnce": 17.759,
+      "MlsDevJournalResilienceInstrumentedTest.identityDeletionWhileRecoveryPendingDoesNotResurrectMessages": 1.782,
+      "MlsDevJournalResilienceInstrumentedTest.storageFailuresDuringCommitPreserveConsistency": 19.236,
+      "MlsDevJournalResilienceInstrumentedTest.repeatedProcessTerminationDuringRecoveryCompletesOnce": 5.016,
+      "MlsDevJournalResilienceInstrumentedTest.corruptedOrTruncatedJournalFailsClosedWithoutMutation": 1.581,
+      "MlsDevJournalResilienceInstrumentedTest.missingOrInvalidatedKeystoreKeyFailsClosed": 1.029,
+      "MlsDevDeliveryGuaranteeInstrumentedTest.receivedUndisplayedSurviveRepeatedProcessRestarts": 3.838,
+      "MlsDevDeliveryGuaranteeInstrumentedTest.encryptedDurablePersistencePrecedesAckAndRecoversUndisplayed": 10.357,
+      "MlsDevDeliveryGuaranteeInstrumentedTest.explicitDeliveryStateTransitionsAndNoDuplicates": 0.276,
+      "TorRouteInstrumentedTest.queueKeepsRouteAcrossReopen": 0.026,
+      "MlsDevStoreInstrumentedTest.openMlsStateIsKeystoreSealedAndSurvivesReload": 0.052,
+      "MlsDevOutboxInboxInstrumentedTest.offlineQueueDrainsAfterColdRestartWithReplayAndEpochChecks": 0.352
+    }
+  },
+  "host_checks": {
+    "gateway_cross_route_integration": "PASS",
+    "config_epoch_pin_onion": "PASS",
+    "probe_route_epoch_credential_policy": "PASS",
+    "relay_unit_tests": "4/4 PASS",
+    "ci_tool_unit_tests": "7/7 PASS (includes deploy bootstrap_pair.sh)"
+  },
+  "gateway_preparation": {
+    "runbook": "tools/torlab/deploy/README.md",
+    "systemd_unit": "tools/torlab/deploy/ss-torlab-gateway.service",
+    "token_bootstrap": "tools/torlab/deploy/bootstrap_pair.sh",
+    "deployed": false
+  },
+  "pending": [
+    "live Tor/Orbot/bridges",
+    "dedicated gateway deployment with DNS/TLS certificate",
+    "packet capture/DNS leak with Orbot stopped",
+    "pin rejection/rotation on device",
+    "network transitions and sleep/battery",
+    "S24 physical run and two-phone test",
+    "production vault fold, deletion wipe, chat UI wiring, end-to-end encrypted receipts and production E2EE"
+  ],
+  "result": "PASS_LOCAL_EMULATOR_AND_HOST_PENDING_BRANCH_CI"
+}

@@ -30,8 +30,11 @@ private class PairStore(val context: Context, val me: String, val token: String)
             val id=session.identity()
             fun summary():String {
                 val q=session.outboxEnvelopes()
+                val pending=session.messageStatuses().count {
+                    it.direction==MlsDevMessageDirection.INBOUND && it.state==MlsDevDeliveryState.DELIVERED
+                }
                 return "$me • verify this on the other device\n${id.fingerprint}\n"+
-                    "Queued: ${q.size} • next route: ${q.firstOrNull()?.route ?: "none"}"
+                    "Queued: ${q.size} • next route: ${q.firstOrNull()?.route ?: "none"} • undisplayed delivered: $pending"
             }
             fun flush():String {
                 var n=0
@@ -41,11 +44,12 @@ private class PairStore(val context: Context, val me: String, val token: String)
                     check(item.from==me && item.to==peer && item.identityEpoch==identityEpoch)
                     val result=request("send",JSONObject().put("kind",item.kind)
                         .put("ciphertext_b64",item.ciphertext.b64()))
-                    check(result.getString("id").matches(Regex("[0-9a-f]{32}")))
-                    check(session.ackOutbox(item.id))
+                    val relayId=result.getString("id")
+                    check(relayId.matches(Regex("[0-9a-f]{32}")))
+                    check(session.ackOutbox(item.id, relayId))
                     n++
                 }
-                return "Relay accepted $n. Delivery unconfirmed.\n"+summary()
+                return "Relay accepted $n (state: relay accepted; delivery not yet confirmed).\n"+summary()
             }
             val valid=fingerprint.matches(Regex("[a-f0-9]{64}"))
             when(op) {
@@ -89,8 +93,9 @@ private class PairStore(val context: Context, val me: String, val token: String)
                     }
                     session.receive(incoming)
                     val result=session.drainInbox()
-                    // Never acknowledge rejected or unrecognised items.
-                    val accepted=result.messages.map { it.envelopeId }.toSet()
+                    // Never acknowledge rejected or unrecognised items. Acknowledged
+                    // only after the encrypted durable ledger commit inside drainInbox.
+                    val accepted=(result.messages.map { it.envelopeId }+result.alreadyDelivered).toSet()
                     var pending=0
                     for((i,item) in incoming.withIndex()) {
                         if(item.id !in accepted && !(item.kind==MlsDevEnvelope.KIND_WELCOME &&
@@ -98,10 +103,18 @@ private class PairStore(val context: Context, val me: String, val token: String)
                         try { check(request("ack",JSONObject().put("id",receipts[i])).getBoolean("acked")) }
                         catch (_:Exception) { pending++ }
                     }
-                    val lines=result.messages.joinToString("\n") {
+                    // Recover received-but-undisplayed messages from the ledger and
+                    // show each envelope id at most once.
+                    val shown=LinkedHashMap<String,MlsDevMessaging.DecryptedMessage>()
+                    result.messages.forEach { shown[it.envelopeId]=it }
+                    session.pendingInbound().forEach {
+                        if (!shown.containsKey(it.envelopeId)) shown[it.envelopeId]=it else it.plaintext.fill(0)
+                    }
+                    val lines=shown.values.joinToString("\n") {
                         try { String(it.plaintext,Charsets.UTF_8) } finally { it.plaintext.fill(0) }
                     }
-                    return "Joined ${result.joinedGroups.size} • received ${result.messages.size} • rejected ${result.rejected.size} • unconfirmed ACKs $pending\n"+lines
+                    shown.keys.forEach { session.markRead(it) }
+                    return "Joined ${result.joinedGroups.size} • received ${result.messages.size} • already delivered ${result.alreadyDelivered.size} • rejected ${result.rejected.size} • unconfirmed ACKs $pending\n"+lines
                 }
                 else -> error("Unexpected operation")
             }
@@ -139,6 +152,7 @@ class TextLab : Activity() {
         label("Secret Squirrel   /   Text lab").textSize=24f
         label("Development only. Use synthetic data. This screen covers test texts and keys only. No background delivery. Other features keep their existing routes.")
         label("Tor and direct use separate transport credentials, epochs and connection pools. They keep the same verified messaging identity; separate credentials do not guarantee unlinkability if the same mailbox, identity or traffic patterns are exposed on both routes.")
+        label("Strict route affinity: both phones must use the same route. A message stays on the route it was sent on and is not visible on the other route. States: queued → relay accepted → delivered (durably stored) → read.")
         mode=label("")
         status=label("").apply { setTextIsSelectable(true) }
         reset()
