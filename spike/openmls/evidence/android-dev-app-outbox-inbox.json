@@ -1,0 +1,89 @@
+{
+  "schema": "secret-squirrel-openmls-dev-outbox-inbox-v1",
+  "generated_at": "2026-12-22T09:24:04Z",
+  "gradle_property": "-PssMlsSpike=true",
+  "classes": [
+    "au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevEnvelope",
+    "au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevQueueStore",
+    "au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevMessaging"
+  ],
+  "state_ownership": "MlsDevStore remains the sole owner of OpenMLS client/group/ratchet state; queues hold only encrypted wire envelopes",
+  "queue_protection": {
+    "algorithm": "Android Keystore AES-256-GCM",
+    "aad": "ss-mls-dev-queue-v1:<outbox|inbox>:<handle>",
+    "persistence": "Android AtomicFile under app private filesDir",
+    "envelope_id": "SHA-256 of from, to, kind, identity epoch, sender fingerprint and ciphertext",
+    "schema": 1,
+    "identity_epoch_binding": "Queue file and every envelope carry the identity epoch; mismatches are rejected before decryption"
+  },
+  "device_test": {
+    "device": "wr-api34(AVD) - 14",
+    "class": "au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevOutboxInboxInstrumentedTest",
+    "tests": 1,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "time_seconds": 0.833,
+    "evidence": "spike/openmls/evidence/android-dev-app-outbox-inbox-emulator-test.xml",
+    "result": "PASS"
+  },
+  "sessions": [
+    {
+      "name": "session_1_queue_offline",
+      "checks": [
+        "alice creates group from bob key package",
+        "welcome + two application messages queued in sealed outbox in order",
+        "bob receive appends three envelopes to sealed inbox; duplicate receive adds zero",
+        "inbox file contains no handle, canary or schema text",
+        "alice outbox ack removes each id and duplicate ack returns false",
+        "outbox empty after ack"
+      ]
+    },
+    {
+      "name": "session_2_cold_restart_drain",
+      "checks": [
+        "both clients closed and reopened from Keystore-sealed state files",
+        "fingerprints restore identically",
+        "bob drains durable inbox: welcome joins group, two offline messages decrypt in order",
+        "group id and two members restored; second drain empty",
+        "safety numbers equal and 60 digits",
+        "bob reply after restart encrypts, queues, alice receives and decrypts; outbox acked"
+      ]
+    },
+    {
+      "name": "session_3_replay_across_restart",
+      "checks": [
+        "second cold restart",
+        "pre-restart application envelope redelivered and drained is rejected by OpenMLS (no plaintext)",
+        "fresh message after rejected replay still decrypts",
+        "identity-epoch check envelope queued for next session"
+      ]
+    },
+    {
+      "name": "session_4_identity_epoch_revalidation",
+      "checks": [
+        "messaging reopened with identity epoch 2 against epoch-1 sealed state/queues",
+        "receive refuses stale-epoch envelope before decryption (StaleIdentityEpochException)",
+        "drainInbox refuses stale-epoch queue before decryption (StaleIdentityEpochException)",
+        "queue files stay sealed and leak no handle/canary/schema text"
+      ]
+    }
+  ],
+  "checks": {
+    "dev_only_source_set": true,
+    "production_vault_untouched": true,
+    "mls_dev_store_only_state_owner": true,
+    "outbox_inbox_keystore_sealed": true,
+    "envelopes_route_independent_but_epoch_bound": true,
+    "duplicate_receive_idempotent": true,
+    "cold_restart_drains_offline_queue_in_order": true,
+    "post_restart_identity_group_safety_numbers_restored": true,
+    "post_restart_bidirectional_message_decrypts": true,
+    "replay_rejected_across_cold_restart": true,
+    "fresh_message_after_rejected_replay_decrypts": true,
+    "stale_identity_epoch_receive_rejected_before_decrypt": true,
+    "stale_identity_epoch_drain_rejected_before_decrypt": true,
+    "queue_at_rest_contains_no_handle_canary_or_schema": true
+  },
+  "result": "PASS"
+}
