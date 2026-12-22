@@ -22,6 +22,15 @@ public final class Probe {
         denied(()->direct.check("DIRECT"));
         new Route().ticket().check("TOR");
         System.out.println("PASS route default, consent, queue binding, reset and stale ticket rejection");
+        need(TransportIsolation.routeHeader(Route.Mode.TOR).equals("TOR"));
+        need(TransportIsolation.routeHeader(Route.Mode.DIRECT).equals("DIRECT"));
+        need(!TransportIsolation.routeHeader(Route.Mode.TOR).equals(TransportIsolation.routeHeader(Route.Mode.DIRECT)));
+        need(TransportIsolation.epochFor(Route.Mode.TOR,101,202)==101);
+        need(TransportIsolation.epochFor(Route.Mode.DIRECT,101,202)==202);
+        try{TransportIsolation.requireSeparateEpochs(101,101);throw new AssertionError();}catch(IllegalArgumentException expected){}
+        try{TransportIsolation.requireSeparateCredentials("same","same");throw new AssertionError();}catch(IllegalArgumentException expected){}
+        TransportIsolation.requireSeparateCredentials("tor","direct");
+        System.out.println("PASS separate route header, transport epoch and credential policy");
         String name="a".repeat(56)+".onion";
         for(int i=0;i<5;i++){
             final int step=i;

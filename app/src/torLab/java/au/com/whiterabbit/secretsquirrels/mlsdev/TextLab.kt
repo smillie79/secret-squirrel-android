@@ -17,13 +17,14 @@ private fun String.bytes64() = Base64.decode(this, Base64.NO_WRAP)
 /** One lab pair per epoch. MLS state stays exclusively in MlsDevStore. */
 private class PairStore(val context: Context, val me: String, val token: String) {
     private val peer = if (me=="#lab-a") "#lab-b" else "#lab-a"
-    private val epoch = LabConfig.EPOCH
-    private val prefix = "torlab_${epoch}_${me.last()}"
+    // Messaging identity epoch: independent of transport credentials/epochs.
+    private val identityEpoch = LabConfig.EPOCH
+    private val prefix = "torlab_${identityEpoch}_${me.last()}"
     fun run(op:String, fingerprint:String, message:String, ticket:Route.Ticket, wire:Wire):String {
         val mode=ticket.mode.name
         ticket.check(mode)
         fun request(action:String, body:JSONObject=JSONObject())=wire.call(ticket,token,me,action,body)
-        val session=MlsDevMessaging(context,me,epoch,prefix+"_key",
+        val session=MlsDevMessaging(context,me,identityEpoch,prefix+"_key",
             prefix+"_state.bin",prefix+"_out.bin",prefix+"_in.bin")
         try {
             val id=session.identity()
@@ -37,7 +38,7 @@ private class PairStore(val context: Context, val me: String, val token: String)
                 for(item in session.outboxEnvelopes()) {
                     if(item.route!=mode) return "Stopped. Next envelope requires ${item.route}.\n"+summary()
                     ticket.check(item.route)
-                    check(item.from==me && item.to==peer && item.identityEpoch==epoch)
+                    check(item.from==me && item.to==peer && item.identityEpoch==identityEpoch)
                     val result=request("send",JSONObject().put("kind",item.kind)
                         .put("ciphertext_b64",item.ciphertext.b64()))
                     check(result.getString("id").matches(Regex("[0-9a-f]{32}")))
@@ -84,7 +85,7 @@ private class PairStore(val context: Context, val me: String, val token: String)
                         if(welcome && (!valid || me!="#lab-b")) return "Enter A’s verified fingerprint first."
                         receipts.add(row.getString("id"))
                         incoming.add(MlsDevEnvelope.create(peer,me,kind,
-                            row.getString("ciphertext_b64").bytes64(),epoch,if(welcome) fingerprint else "").copy(route=mode))
+                            row.getString("ciphertext_b64").bytes64(),identityEpoch,if(welcome) fingerprint else "").copy(route=mode))
                     }
                     session.receive(incoming)
                     val result=session.drainInbox()
@@ -137,16 +138,18 @@ class TextLab : Activity() {
         }
         label("Secret Squirrel   /   Text lab").textSize=24f
         label("Development only. Use synthetic data. This screen covers test texts and keys only. No background delivery. Other features keep their existing routes.")
+        label("Tor and direct use separate transport credentials, epochs and connection pools. They keep the same verified messaging identity; separate credentials do not guarantee unlinkability if the same mailbox, identity or traffic patterns are exposed on both routes.")
         mode=label("")
         status=label("").apply { setTextIsSelectable(true) }
         reset()
-        button("Use Tor only") { reset() }
+        button("Use Tor only") { reset(); credential.text.clear() }
         button("Allow direct WSS…") {
             AlertDialog.Builder(this).setTitle("Expose this connection’s IP?")
-                .setMessage("The relay may link your IP to this test identity and its previous activity. Direct access ends when you leave this screen. Tor-queued messages stay on Tor.")
-                .setNegativeButton("Keep current route",null)
+                .setMessage("Direct WSS uses a separate transport credential and epoch, but keeps the same messaging identity. The relay and network observers can see your IP and may still link it to your identity, mailbox contents or traffic patterns. Direct access ends when you leave this screen. Tor-queued messages stay on Tor. Enter your direct token; Tor tokens are rejected on direct.")
+                .setNegativeButton("Keep Tor only",null)
                 .setPositiveButton("Use direct WSS") { _,_ ->
-                    reset(); route.confirmDirect(); mode.text="Direct WSS • relay can see IP"
+                    reset(); credential.text.clear(); route.confirmDirect()
+                    mode.text="Direct WSS • relay can see IP • enter direct token"
                 }.show()
         }
         val role=CheckBox(this).apply { text="This phone is B (unchecked = A)"; col.addView(this) }
@@ -155,7 +158,7 @@ class TextLab : Activity() {
                 android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             col.addView(this)
         }
-        credential=field("Temporary token for this phone").apply {
+        credential=field("Temporary token for the current route (Tor or direct)").apply {
             inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
             importantForAutofill=android.view.View.IMPORTANT_FOR_AUTOFILL_NO
         }
