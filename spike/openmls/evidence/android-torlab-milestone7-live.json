@@ -5,10 +5,10 @@
   "code_commit": "d80f10a",
   "scope": "development-only emulator validation without physical phone-to-phone testing",
   "gateway": {
-    "host": "CT102 gw-01 (10.2.60.190, VLAN60, dev only)",
-    "gateway_service": "ss-torlab-gateway.service active on 127.0.0.1:9443",
+    "host": "dedicated private lab host (non-production, isolated network, no public inbound service)",
+    "gateway_service": "hardened gateway service listening on loopback 127.0.0.1:9443",
     "tor": "0.4.9.15 active; v3 onion service maps 443 to 127.0.0.1:9443",
-    "transport_epochs": {"tor": 303, "direct": 404, "messaging_identity": 101},
+    "transport_epochs": "separate TOR and DIRECT transport epochs, distinct from the messaging identity epoch",
     "certificates": "two publicly trusted Let's Encrypt ECDSA P-384 certificates (primary + backup, different keys, valid to 2027-03-22); primary served at start and end",
     "onion_tls_smoke": {"http": 403, "ssl_verify_result": 0, "note": "expected 403 for unauthenticated path; TLS chain/hostname verified"},
     "secrets_recorded": false
@@ -63,7 +63,7 @@
       "background_reset": "mode returned to Tor only and credential field cleared",
       "tor_queue_head_blocks_direct_retry": "Stopped. Next envelope requires TOR.",
       "direct_message": {"text": "M7-DIRECT-1", "result": "B received 1; A delivery receipt processed (receipts 1)"},
-      "test_plumbing": "temporary gw-01:443 TCP passthrough + host socat + emulator iptables DNAT + adb reverse; removed after testing"
+      "test_plumbing": "temporary lab-gateway:443 TCP passthrough + host forwarder + emulator iptables DNAT + adb reverse; removed after testing"
     },
     "orbot_obfs4_builtin_bridges": {
       "result": "PASS",
@@ -85,7 +85,7 @@
     "restored": "gateway restored to primary certificate; good-pin APK reinstalled"
   },
   "cleanup": [
-    "temporary gw-01 direct passthrough service stopped and script removed",
+    "temporary lab-gateway direct passthrough service stopped and script removed",
     "host socat forwarder stopped",
     "emulator iptables DNAT rules removed",
     "adb reverse tunnels removed",
