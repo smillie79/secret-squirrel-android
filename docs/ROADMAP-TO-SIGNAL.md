@@ -305,11 +305,13 @@ automated clean run alone cannot establish Signal equivalence.
    Rust/UniFFI prototype, arm64-v8a and x86_64 builds, x86_64 emulator probe and
    Kotlin bridge test, temporary relay, two-process host and emulator+host
    independent-peer offline/recovery harnesses (emulator peer via adb reverse),
-   cold-restart state recovery evidence, official RFC 9420 vector KATs (15/15), and
-   direct OpenMLS <-> mls-rs 0.58.2 interop (13/13, test-only host crate); draft
-   dependency licensing inventory at `spike/openmls/LICENSING.md`. ARM64 physical
-   run, two physical phones, licensing approval, IETF `mls-interop` harness /
-   reverse group-creator role and production verification remain pending.
+   cold-restart state recovery evidence, official RFC 9420 vector KATs (15/15),
+   direct OpenMLS <-> mls-rs 0.58.2 interop (13/13, test-only host crate) and host
+   10,000-message reliability (10,000/10,000, 0 failures); draft dependency
+   licensing inventory at `spike/openmls/LICENSING.md`. ARM64 physical run, two
+   physical phones, licensing approval, IETF `mls-interop` harness / reverse
+   group-creator role, sustained relay/device 10k and production verification
+   remain pending.
 7. **Build encrypted relay and offline delivery service** — planned after 0.3.0 library
    and protocol boundary are fixed.
 8. **Two physical Android phones exchanging encrypted text** — acceptance gate for 0.3.0.

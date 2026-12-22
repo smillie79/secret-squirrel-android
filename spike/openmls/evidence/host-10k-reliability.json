@@ -1,0 +1,22 @@
+{
+  "direction": "alternating alice->bob and bob->alice",
+  "elapsed_ms": 770,
+  "failures": 0,
+  "final_epoch": 1,
+  "messages_decrypted_matched": 10000,
+  "messages_per_second": 12978,
+  "messages_sent": 10000,
+  "payload_bytes_max": 512,
+  "payload_bytes_min": 64,
+  "rejection_samples": {
+    "replay_checks": 10,
+    "replay_rejected": 10,
+    "tamper_checks": 10,
+    "tamper_rejected": 10
+  },
+  "result": "PASS",
+  "schema": "secret-squirrel-openmls-10k-reliability-v1",
+  "scope": "host protocol-level reliability assessment: two OpenMLS 0.9.2 clients in memory; not network/device delivery",
+  "state_preserved": true,
+  "target_messages": 10000
+}

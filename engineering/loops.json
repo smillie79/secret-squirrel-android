@@ -155,7 +155,7 @@
           "id": "production_verification",
           "label": "Production verification",
           "status": "pending",
-          "evidence": "Temporary relay two-process offline/recovery PASS on host; emulator+host peers and cold-restart state recovery PASS (device-relay-emulator-host.json); two physical phones, physical matrix and independent review pending"
+          "evidence": "Temporary relay two-process offline/recovery PASS on host; emulator+host peers and cold-restart state recovery PASS (device-relay-emulator-host.json); host 10,000-message protocol reliability PASS (10,000/10,000, 0 failures, replay/tamper rejected; host-10k-reliability.json); two physical phones, sustained relay/device 10k, physical matrix and independent review pending"
         }
       ],
       "checks": [

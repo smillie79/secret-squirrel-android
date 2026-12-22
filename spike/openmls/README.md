@@ -20,6 +20,7 @@ claim is made.
 | Two physical devices through the relay | Pending | Harness supports `--device-a <serial> --device-b <serial>`; postponed until the second S24 is charged |
 | Official RFC 9420 test vectors | PASS | OpenMLS v0.9.2 KAT suite: 13 + 2 tests pass against the pinned IETF `mls-implementations` vectors (commit `66e31c5`), all 16 vector SHA-256 values verified — `evidence/rfc9420-vectors.json` |
 | Cross-implementation live interop | PASS on host (direct) | OpenMLS 0.9.2 <-> mls-rs 0.58.2 (RustCrypto 0.24.0): OpenMLS creates the group from an mls-rs KeyPackage, mls-rs joins the OpenMLS Welcome, bidirectional application messages and follow-up decrypt, replays rejected, plaintext canaries absent — 13/13 checks, `evidence/cross-impl-mls-rs.json`. IETF `mls-interop` gRPC harness and reverse group-creator role not yet run |
+| 10,000-message protocol reliability (host) | PASS | 10,000/10,000 application messages alternating Alice/Bob decrypted and matched (0 failures), 10/10 sampled replay and 10/10 tamper attempts rejected, group state preserved; ~0.8–1.3 s (~8k–13k msg/s). Scope: host in-memory two-client protocol reliability; 10k through relay/two physical devices pending — `evidence/host-10k-reliability.json` |
 | Licensing review | Pending | Draft inventory and action list in [`LICENSING.md`](LICENSING.md); MPL-2.0 items (hpke-rs, UniFFI) flagged and JNA Apache-2.0 election recommended; release-owner/legal approval pending |
 | Production verification | Pending | Independent review and 0.3.0/0.3.1 reliability gates |
 
@@ -59,11 +60,15 @@ spike/openmls/
 
 ## Commands
 
-Host-side checks (Rust tests, clippy, host probe, relay tests, two-process relay spike):
+Host-side checks (Rust tests, clippy, host probe, relay tests, two-process relay
+spike and the 10,000-message reliability assessment):
 
 ```bash
 export PATH="$HOME/.cargo/bin:$PATH"
 spike/openmls/scripts/run_host_checks.sh
+
+# or run only the 10k reliability assessment
+spike/openmls/scripts/run_10k_reliability.sh
 ```
 
 Run the official RFC 9420 test vectors through OpenMLS v0.9.2's KAT suite (verifies
