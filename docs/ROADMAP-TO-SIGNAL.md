@@ -303,10 +303,13 @@ automated clean run alone cannot establish Signal equivalence.
    loop 04 reports `PARTIAL`; OpenMLS spike gate before dependency commit.
    `spike/openmls/` now holds the OpenMLS 0.9.2 Rust/UniFFI prototype, prototype
    arm64-v8a and x86_64 builds, x86_64 emulator probe and Kotlin bridge test,
-   temporary relay and two-process offline/recovery harness; official RFC 9420
-   vector KATs pass (15/15 against the pinned IETF vectors); ARM64 device run,
-   live cross-implementation interop, two-device exchange, licensing review and
-   production verification remain pending.
+   temporary relay, two-process host and emulator+host independent-peer
+   offline/recovery harnesses (emulator peer via adb reverse) and cold-restart
+   state recovery evidence; official RFC 9420 vector KATs pass (15/15 against the
+   pinned IETF vectors); draft dependency licensing inventory at
+   `spike/openmls/LICENSING.md`. ARM64 physical run, live cross-implementation
+   interop, two physical phones, licensing approval and production verification
+   remain pending.
 7. **Build encrypted relay and offline delivery service** — planned after 0.3.0 library
    and protocol boundary are fixed.
 8. **Two physical Android phones exchanging encrypted text** — acceptance gate for 0.3.0.

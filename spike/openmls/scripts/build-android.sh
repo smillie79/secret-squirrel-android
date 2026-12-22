@@ -45,13 +45,17 @@ sha256sum \
   "$OUT_LIBS/x86_64/libss_mls.so" \
   "$RUST_DIR/target/aarch64-linux-android/release/ss_mls_probe" \
   "$RUST_DIR/target/x86_64-linux-android/release/ss_mls_probe" \
+  "$RUST_DIR/target/aarch64-linux-android/release/ss_mls_peer" \
+  "$RUST_DIR/target/x86_64-linux-android/release/ss_mls_peer" \
   "$OUT_BINDINGS/au/com/whiterabbit/secretsquirrels/mls/ss_mls.kt"
 
 for file in \
   "$OUT_LIBS/arm64-v8a/libss_mls.so" \
   "$OUT_LIBS/x86_64/libss_mls.so" \
   "$RUST_DIR/target/aarch64-linux-android/release/ss_mls_probe" \
-  "$RUST_DIR/target/x86_64-linux-android/release/ss_mls_probe"; do
+  "$RUST_DIR/target/x86_64-linux-android/release/ss_mls_probe" \
+  "$RUST_DIR/target/aarch64-linux-android/release/ss_mls_peer" \
+  "$RUST_DIR/target/x86_64-linux-android/release/ss_mls_peer"; do
   machine="$("$READELF" -h "$file" | awk -F: '/Machine:/ {gsub(/^ +/, "", $2); print $2}')"
   aligns="$("$READELF" -lW "$file" | awk '/LOAD/ {print $NF}' | sort -u | tr '\n' ' ')"
   python3 - "$file" "$machine" "$aligns" <<'PY'

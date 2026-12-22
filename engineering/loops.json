@@ -137,13 +137,13 @@
           "id": "licensing_review",
           "label": "Licensing review",
           "status": "pending",
-          "evidence": "OpenMLS MIT; UniFFI 0.33.0 (MPL-2.0) and transitive dependency/NOTICE review; no dependency committed"
+          "evidence": "Draft inventory at spike/openmls/LICENSING.md: 159 Rust crates + JNA; MPL-2.0 items (hpke-rs, UniFFI) and JNA Apache-2.0 election flagged; release-owner/legal approval pending; no dependency committed"
         },
         {
           "id": "android_integration",
           "label": "Android integration",
           "status": "pending",
-          "evidence": "spike/openmls: arm64-v8a + x86_64 UniFFI .so builds; x86_64 emulator probe and Kotlin bridge test PASS; ARM64 device run pending"
+          "evidence": "spike/openmls: arm64-v8a + x86_64 builds; x86_64 emulator probe, UniFFI Kotlin bridge and emulator+host relay peers PASS (21 checks including cold restart); ARM64 physical run pending"
         },
         {
           "id": "protocol_interoperability",
@@ -155,7 +155,7 @@
           "id": "production_verification",
           "label": "Production verification",
           "status": "pending",
-          "evidence": "Temporary relay two-process offline/recovery PASS on host; two actual devices, physical matrix and independent review pending"
+          "evidence": "Temporary relay two-process offline/recovery PASS on host; emulator+host peers and cold-restart state recovery PASS (device-relay-emulator-host.json); two physical phones, physical matrix and independent review pending"
         }
       ],
       "checks": [

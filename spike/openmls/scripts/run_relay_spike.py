@@ -72,8 +72,15 @@ def http_json(
 
 
 class RelayProcess:
-    def __init__(self, relay_script: Path, db_path: Path, ttl: float, log_path: Path) -> None:
-        self.port = free_port()
+    def __init__(
+        self,
+        relay_script: Path,
+        db_path: Path,
+        ttl: float,
+        log_path: Path,
+        port: int | None = None,
+    ) -> None:
+        self.port = port if port is not None else free_port()
         self.base_url = f"http://127.0.0.1:{self.port}"
         self.log_path = log_path
         self._log = log_path.open("ab")
