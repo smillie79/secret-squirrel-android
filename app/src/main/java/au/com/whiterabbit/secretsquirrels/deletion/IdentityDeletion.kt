@@ -1,4 +1,4 @@
-package au.com.whiterabbit.secretsquirrels
+package au.com.whiterabbit.secretsquirrels.deletion
 
 import java.util.Locale
 

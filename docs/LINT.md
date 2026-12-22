@@ -8,6 +8,17 @@ This file records the review of every lint warning and the disposition of each
 outstanding exception. Re-run lint before release; new warnings should be fixed or
 added here with a rationale.
 
+## 0.2.9 branch review (2026-12-22)
+
+Re-ran `lintDebug` on `development/0.3.0` after the deletion-workflow extraction and
+F12 changes: **0 errors, 42 warnings**, unchanged from the 0.2.8 review. All six issue
+ids (`GradleDependency`, `IconLauncherShape`, `MonochromeLauncherIcon`, `ObsoleteSdkInt`,
+`UnusedResources`, `VectorPath`) remain dispositioned below; `scripts/check_lint_policy.py`
+now fails CI if an untriaged warning id appears or the documented count drifts. Dependency
+upgrades remain a separate reviewed PR (Dependabot + OSV check now configured); the
+test-only `org.json:json` dependency was updated to `20261213` to clear the OSV advisory
+without changing app runtime dependencies.
+
 ## Fixed during this review (10 warnings removed)
 
 | Issue | Fixed in | Resolution |

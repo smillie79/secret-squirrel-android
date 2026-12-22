@@ -43,13 +43,14 @@ The script:
    must exist, contain at least one test, report zero failures and zero errors, and have
    at least one test that actually passed (`tests - failures - errors - skipped > 0`).
    The validator rejects any individual failure/error `<testcase>` regardless of summary
-   totals and reconciles suite `tests`/`failures`/`errors`/`skipped` attributes against
-   the actual testcase elements. Only the two documented optional manual two-instance
-   bridge roles may be skipped, and mandatory named regression test cases must be present
-   and passing. The validator's own synthetic self-tests (11 rejection cases + 2 valid
-   cases) cover missing reports, entirely skipped suites, hidden failure/error elements,
-   summary/testcase mismatches, unexpected skips and missing mandatory tests. The lint
-   report must exist and contain zero errors;
+   totals and reconciles counts within each flat suite and against wrapper totals
+   (rejecting count offsets across files/siblings, nested suites and misplaced cases).
+   Only the two documented optional manual two-instance bridge roles may be skipped, and
+   mandatory named regression test cases must be present and passing. The validator's
+   own synthetic self-tests (13 rejection cases + 2 valid cases) cover missing reports,
+   entirely skipped suites, hidden failure/error elements, count offsets, summary/
+   testcase mismatches, unexpected skips and missing mandatory tests. The lint report
+   must exist and contain zero errors;
 4. verifies the APK with `apksigner verify --verbose --print-certs`, requiring a valid
    APK Signature Scheme v3 signature (the app's minSdk is 29 and AGP emits v3-only when
    both v2/v3 are enabled; the script records the actual v1/v2/v3 statuses) and the
@@ -99,13 +100,15 @@ The script:
   signed-card verification, handle-collision policy, phone normalisation, Nearby
   crypto/tamper tests, DirectorySync coordinator tests, and directory/pinning/model
   tests).
-- Instrumented tests on `emulator-5554` (API 34): 11 total — 9 passed (launch smoke;
+- Instrumented tests on `emulator-5554` (API 34): 15 total — 13 passed (launch smoke;
   Nearby v3 approved/declined/timed-out reveal paths; real Keystore/file wipe
   verification; persistent cleanup-marker recovery; activity startup recovery before
   opening the old vault; failed-cleanup onboarding block with restart recovery and new
-  identity preservation; cleanup-marker write failure block and retry completion) and 2
-  documented optional manual two-instance bridge roles skipped during normal connected
-  runs.
+  identity preservation; cleanup-marker write failure block and retry completion; F12
+  lone-`.new` uncommitted marker, `.bak` recovery, base+`.new` precedence and
+  uncommitted-cleanup preservation) and 2 documented optional manual two-instance bridge
+  roles skipped during normal connected runs. F12 marker semantics are documented in
+  `docs/verification/2026-12-22-f12-marker-interruption.md`.
 - Two-instance Nearby v3 test (`docs/verification/2026-12-22-nearby-two-instance.md`):
   responder on `emulator-5554` and requester on a separate `emulator-5556` AVD, each with
   an independent Keystore identity, full probe/hello/reveal/decrypt/verify exchange over
@@ -117,11 +120,11 @@ The script:
 - Directory server unit tests: 16 passed, including key-only unregister for locked-vault
   deletion and `+61`/leading-`0` phone search equivalence.
 - Report validator self-test: `scripts/validate_test_reports.py --self-test` passed
-  (11 rejection cases + 2 valid cases), covering missing JVM/instrumentation reports,
+  (13 rejection cases + 2 valid cases), covering missing JVM/instrumentation reports,
   entirely skipped JVM/instrumentation suites, missing mandatory named tests, unexpected
   optional skips, individual failure/error elements hidden behind zero summary totals,
-  summary/testcase count mismatches, and valid reports with only the two documented
-  bridge-role skips.
+  count offsets across files/sibling suites, nested suites, summary/testcase count
+  mismatches, and valid reports with only the two documented bridge-role skips.
 - Release evidence script self-test: ran end-to-end against a clean commit using a
   throwaway self-test keystore with `EXPECTED_CERT_SHA256` overridden and output kept
   outside the repo. Build, report validation, APK v3 signature, AAB certificate and

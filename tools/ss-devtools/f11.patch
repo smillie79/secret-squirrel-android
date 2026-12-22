@@ -1,0 +1,83 @@
+diff --git a/scripts/validate_test_reports.py b/scripts/validate_test_reports.py
+index 0900cd6..2fd842f 100755
+--- a/scripts/validate_test_reports.py
++++ b/scripts/validate_test_reports.py
+@@ -95,20 +95,39 @@ def validate_report_paths(paths: list[str], kind: str) -> str:
+             root = ET.parse(path).getroot()
+         except Exception as exc:
+             raise ValidationError(f"cannot parse {path}: {exc}") from exc
+-        if root.tag == "testsuite":
+-            suites = [root]
+-        elif root.tag == "testsuites":
+-            suites = list(root.findall("testsuite")) or list(root.iter("testsuite"))
+-        else:
+-            suites = list(root.iter("testsuite"))
++        if root.tag not in {"testsuite", "testsuites"}:
++            raise ValidationError(f"{path}: unexpected root {root.tag}")
++        suites = [root] if root.tag == "testsuite" else root.findall("testsuite")
+         if not suites:
+-            raise ValidationError(f"no <testsuite> element in {path}")
++            raise ValidationError(f"{path}: missing suite")
++        if len(suites) != len(list(root.iter("testsuite"))) or sum(
++            len(s.findall("testcase")) for s in suites
++        ) != len(list(root.iter("testcase"))):
++            raise ValidationError(f"{path}: unsupported nested suite or misplaced case")
+         report_count += 1
+-        for suite in suites:
+-            tests += int(suite.attrib.get("tests", 0))
+-            failures += int(suite.attrib.get("failures", 0))
+-            errors += int(suite.attrib.get("errors", 0))
+-            skipped += int(suite.attrib.get("skipped", 0))
++        for index, suite in enumerate(suites, 1):
++            cases = suite.findall("testcase")
++            where = f"{path} suite {index}"
++            for tc in cases:
++                if tc.find("failure") is not None or tc.find("error") is not None:
++                    raise ValidationError(
++                        f"{where}: failed {tc.get('classname')}#{tc.get('name')}"
++                    )
++            counts = dict(tests=len(cases), failures=0, errors=0,
++                          skipped=sum(tc.find("skipped") is not None for tc in cases))
++            for field, actual in counts.items():
++                value = suite.get(field, "" if field == "tests" else "0")
++                if not value.isdecimal() or int(value) != actual:
++                    raise ValidationError(f"{where}: {field}={value!r}, actual={actual}")
++            tests += counts["tests"]
++            skipped += counts["skipped"]
++        if root.tag == "testsuites":
++            rows = list(root.iter("testcase"))
++            for field, actual in (("tests", len(rows)), ("failures", 0), ("errors", 0),
++                                  ("skipped", sum(t.find("skipped") is not None for t in rows))):
++                value = root.get(field, str(actual))
++                if not value.isdecimal() or int(value) != actual:
++                    raise ValidationError(f"{path}: inconsistent wrapper {field}")
+         for tc in root.iter("testcase"):
+             classname = tc.attrib.get("classname", "")
+             name = _base_name(tc.attrib.get("name", ""))
+@@ -292,6 +311,17 @@ def run_self_test() -> str:
+         )
+         expect_fail("instrumentation", [str(unexpected_skip)], "unexpected skipped instrumentation test")
+ 
++        # F11: incorrect counts must not cancel out across files or siblings.
++        left, right = root / "left.xml", root / "right.xml"
++        _write_suite(left, unit_pass_cases[:5], (6, 0, 0, 0))
++        _write_suite(right, unit_pass_cases[5:], (len(unit_pass_cases)-6, 0, 0, 0))
++        expect_fail("unit", [str(left), str(right)], "offset across files")
++        group = ET.Element("testsuites")
++        group.extend([ET.parse(p).getroot() for p in (left, right)])
++        wrapped = root / "group.xml"
++        ET.ElementTree(group).write(wrapped)
++        expect_fail("unit", [str(wrapped)], "offset across sibling suites")
++
+         # F10: a failed testcase must be rejected even when XML summary claims 0 failures.
+         unit_hidden_failure = root / "unit-hidden-failure.xml"
+         _write_suite(
+@@ -356,7 +386,7 @@ def run_self_test() -> str:
+         _write_suite(inst_valid, inst_pass_cases + inst_optional)
+         validate_report_paths([str(inst_valid)], "instrumentation")
+ 
+-    return "report validator self-test passed (11 rejection cases + 2 valid cases)"
++    return "report validator self-test passed (13 rejection cases + 2 valid cases)"
+ 
+ 
+ def main() -> int:

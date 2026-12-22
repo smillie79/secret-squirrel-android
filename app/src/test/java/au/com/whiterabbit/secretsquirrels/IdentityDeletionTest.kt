@@ -1,5 +1,8 @@
 package au.com.whiterabbit.secretsquirrels
 
+import au.com.whiterabbit.secretsquirrels.deletion.DeletionDirectoryTarget
+import au.com.whiterabbit.secretsquirrels.deletion.DirectoryRemovalStatus
+import au.com.whiterabbit.secretsquirrels.deletion.IdentityDeletion
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue

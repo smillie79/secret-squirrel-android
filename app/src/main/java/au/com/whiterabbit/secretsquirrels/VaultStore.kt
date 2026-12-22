@@ -1,5 +1,7 @@
 package au.com.whiterabbit.secretsquirrels
 
+import au.com.whiterabbit.secretsquirrels.deletion.CleanupPendingRecord
+import au.com.whiterabbit.secretsquirrels.deletion.LocalWipeResult
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -391,12 +393,26 @@ class VaultStore(context: Context) {
         return listOf(cleanupPendingFile, File("$base.bak"), File("$base.new"))
     }
 
-    /** True when an identity deletion was interrupted or left unrecoverable artifacts. */
-    fun hasPendingCleanup(): Boolean = cleanupMarkerFiles().any { it.exists() }
+    /**
+     * AtomicFile only replaces the committed base with `.bak` after a previous marker
+     * exists. A `.new` file is the write sidecar and is uncommitted until renamed to the
+     * base, so it must never trigger deletion on its own.
+     */
+    private fun committedCleanupMarkerFiles(): List<File> {
+        val base = cleanupPendingFile.path
+        return listOf(cleanupPendingFile, File("$base.bak"))
+    }
+
+    private fun uncommittedCleanupMarkerFile(): File =
+        File("${cleanupPendingFile.path}.new")
+
+    /** True when a committed deletion marker (base or AtomicFile backup) remains. */
+    @Synchronized
+    fun hasPendingCleanup(): Boolean = committedCleanupMarkerFiles().any { it.exists() }
 
     @Synchronized
     fun readPendingCleanup(): CleanupPendingRecord? {
-        for (file in cleanupMarkerFiles()) {
+        for (file in committedCleanupMarkerFiles()) {
             if (!file.exists()) continue
             try {
                 return CleanupPendingRecord.fromJson(JSONObject(file.readText()))
@@ -404,6 +420,17 @@ class VaultStore(context: Context) {
             }
         }
         return null
+    }
+
+    /**
+     * Delete a stale AtomicFile `.new` sidecar from an interrupted marker write. It is
+     * never a committed deletion intent; removing it cannot discard cleanup state.
+     */
+    @Synchronized
+    fun cleanupUncommittedCleanupMarker(): Boolean {
+        val file = uncommittedCleanupMarkerFile()
+        runCatching { if (file.exists()) file.delete() }
+        return !file.exists()
     }
 
     /**

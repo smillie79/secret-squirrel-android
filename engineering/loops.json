@@ -1,0 +1,288 @@
+{
+  "schema": "secret-squirrel-engineering-loops-v1",
+  "baseline": "6bef9a4",
+  "updated": "2026-12-22",
+  "stages": {
+    "0.2.9": {
+      "name": "Finish the foundation",
+      "status": "in_progress",
+      "acceptance_criteria": [
+        "F11 validator regression tests pass (13 rejection + 2 valid cases)",
+        "F12 marker interruption tests pass (lone .new ignored, .bak recovery, base+.new precedence, uncommitted cleanup)",
+        "F05 physical two-device Nearby checklist 11/11 PASS with APK hash and operator notes",
+        "MainActivity.kt <= 1500 lines; dedicated component packages exist; no crypto primitives in MainActivity.kt",
+        "Every production Kotlin file outside MainActivity <= 1200 lines unless documented",
+        "Two consecutive clean check.py runs; JVM, instrumentation and server tests pass",
+        "Lint 0 errors; all 42 warnings reviewed and dispositioned in docs/LINT.md",
+        "CI workflow and dependency OSV check active; Dependabot configured",
+        "Existing functionality survives the refactor with mandatory regression coverage"
+      ]
+    },
+    "0.3.0": {
+      "name": "Real encrypted messaging",
+      "status": "planned",
+      "acceptance_criteria": [
+        "ADR-0001 library/licence gate passed; no project-written messaging protocol or primitives",
+        "Two devices exchange one-to-one encrypted text via encrypted relay with zero plaintext server storage",
+        "Authenticated asynchronous session establishment with maintained E2EE implementation",
+        "Fresh message keys via ratchet; forward secrecy test vectors pass",
+        "Safety numbers and QR verification; key change warns and resets verification",
+        "Encrypted offline store-and-forward queue expires at TTL",
+        "Authenticated delivery acknowledgements; duplicate envelopes are idempotent",
+        "Network interruption retries and recovers without duplicate visible messages",
+        "Push payloads contain no plaintext message, contact or media name",
+        "Relay database, object storage and logs contain 0 plaintext conversations/private keys/attachments"
+      ]
+    },
+    "0.3.1": {
+      "name": "Make messaging reliable",
+      "status": "planned",
+      "acceptance_criteria": [
+        "10,000 synthetic messages between test devices",
+        "Disconnect phone, Wi-Fi/mobile handover, relay restart, both-phone reboot, prolonged offline, out-of-order, duplicate, expiry, battery/background, identity replacement, interrupted attachment, low storage, deletion-during-pending tests",
+        "Metrics: silent loss=0, visible duplicates=0, plaintext relay=0, plaintext push=0, unauthorised identity changes accepted silently=0, mandatory regression tests passing=100%"
+      ]
+    },
+    "0.4.0": {
+      "name": "Privacy beyond message content",
+      "status": "planned",
+      "acceptance_criteria": [
+        "Phone-number-free registration and optional anonymous handles",
+        "No compulsory address-book upload; private contact discovery",
+        "Sender metadata minimisation and optional call IP protection",
+        "Configurable disappearing messages; encrypted attachments with expiry; notification privacy; per-contact privacy",
+        "Hardware-backed keys where supported; encrypted device migration; optional user-controlled encrypted backup",
+        "Privacy Dashboard enumerates local and server-held data with expiry; verified against seeded account"
+      ]
+    },
+    "0.5.0": {
+      "name": "Voice and video",
+      "status": "planned",
+      "acceptance_criteria": [
+        "WebRTC calling with authenticated encrypted establishment and TURN relay",
+        "Optional always-relayed calls for IP privacy",
+        "Incoming calls while locked, Bluetooth/audio routing, network handover and interrupted-call recovery",
+        "Encrypted group calling only after individual calling is proven on two physical devices"
+      ]
+    }
+  },
+  "architecture": {
+    "main_activity_baseline_lines": 4809,
+    "main_activity_hard_max_lines": 4700,
+    "main_activity_target_lines": 1500,
+    "max_other_file_lines": 1200,
+    "required_components": [
+      "identity", "authentication", "vault", "contacts", "discovery", "messaging",
+      "transport", "attachments", "notifications", "calling", "privacy", "security",
+      "deletion", "ui"
+    ]
+  },
+  "loops": [
+    {
+      "id": "01",
+      "name": "Architecture and modularity",
+      "responsibility": "Component boundaries, MainActivity decomposition, repositories/ViewModels, crypto isolation",
+      "stage": "0.2.9",
+      "status": "active",
+      "checks": [
+        {"name": "architecture_budgets", "command": ["python3", "scripts/check_architecture.py"]},
+        {"name": "kotlin_size_inventory", "command": ["python3", "tools/ss-devtools/size.py"]}
+      ],
+      "manual_acceptance": [
+        "MainActivity.kt <= 1500 lines by 0.2.9 completion",
+        "Dedicated components under the 14 package areas; business logic separate from screens"
+      ]
+    },
+    {
+      "id": "02",
+      "name": "Android lifecycle and concurrency",
+      "responsibility": "Lifecycle-safe coroutine/IO work, rotation, background/foreground, no UI-thread storage/crypto work",
+      "stage": "0.2.9",
+      "status": "active",
+      "checks": [
+        {"name": "instrumentation_reports", "command": ["python3", "scripts/validate_test_reports.py", "instrumentation"], "skip_if_missing": "app/build/outputs/androidTest-results/connected"}
+      ],
+      "manual_acceptance": [
+        "Deletion, startup recovery, sync and Nearby lifecycle paths pass on API 34 emulator",
+        "Two consecutive clean runs; rotation/background behavior manually spot-checked"
+      ]
+    },
+    {
+      "id": "03",
+      "name": "Identity and authentication",
+      "responsibility": "Identity keys, handle claims, PIN/unlock, invite key-change policy, locked-vault deletion targeting",
+      "stage": "0.2.9",
+      "status": "active",
+      "checks": [
+        {"name": "unit_reports", "command": ["python3", "scripts/validate_test_reports.py", "unit"], "skip_if_missing": "app/build/test-results/testDebugUnitTest"}
+      ],
+      "manual_acceptance": [
+        "Mandatory identity/deletion/invite/pinning tests pass and cover key-change/locked-vault cases"
+      ]
+    },
+    {
+      "id": "04",
+      "name": "Cryptographic library integration",
+      "responsibility": "Maintained E2EE library selection, licence compatibility, vectors, no home-written messaging protocol",
+      "stage": "0.3.0",
+      "status": "active",
+      "checks": [
+        {"name": "e2ee_policy_and_adr", "command": ["python3", "scripts/check_e2ee_policy.py"]}
+      ],
+      "manual_acceptance": [
+        "OpenMLS Android/UniFFI spike passes arm64-v8a and x86_64 build/vectors before dependency commit",
+        "Licence/NOTICE obligations approved; no custom ratchet or crypto primitives"
+      ]
+    },
+    {
+      "id": "05",
+      "name": "Local storage and deletion",
+      "responsibility": "Vault encryption, atomic writes, verified wipe, cleanup marker interruption and recovery",
+      "stage": "0.2.9",
+      "status": "active",
+      "checks": [
+        {"name": "wipe_marker_tests", "command": ["python3", "scripts/validate_test_reports.py", "instrumentation"], "skip_if_missing": "app/build/outputs/androidTest-results/connected"}
+      ],
+      "manual_acceptance": [
+        "F12 lone .new/.bak/base+.new tests and blocked-onboarding/replacement-profile restart tests pass",
+        "Verified wipe checks files and Keystore aliases are absent"
+      ]
+    },
+    {
+      "id": "06",
+      "name": "Message delivery correctness",
+      "responsibility": "Encrypted store-and-forward relay, offline TTL queues, acks, idempotency, no server plaintext",
+      "stage": "0.3.0",
+      "status": "planned",
+      "checks": [],
+      "manual_acceptance": [
+        "Meet 0.3.0 messaging acceptance criteria; relay DB/log/object scan shows 0 plaintext",
+        "0.3.1 delivery correctness matrix: silent loss=0, visible duplicates=0"
+      ]
+    },
+    {
+      "id": "07",
+      "name": "Network reliability",
+      "responsibility": "Retry/recovery, Wi-Fi/mobile handover, relay/phone restart, prolonged offline, out-of-order/duplicate delivery",
+      "stage": "0.3.1",
+      "status": "planned",
+      "checks": [],
+      "manual_acceptance": [
+        "0.3.1 test matrix and metrics recorded under documented conditions"
+      ]
+    },
+    {
+      "id": "08",
+      "name": "Metadata and privacy",
+      "responsibility": "Metadata minimisation, privacy controls, privacy dashboard, no plaintext notifications, Comsend boundary",
+      "stage": "0.4.0",
+      "status": "manual_required",
+      "checks": [],
+      "manual_acceptance": [
+        "Privacy dashboard inventory matches seeded local/server fields and expiry",
+        "Notification payload capture shows 0 plaintext; relay metadata matches documented list"
+      ]
+    },
+    {
+      "id": "09",
+      "name": "Server reliability and access controls",
+      "responsibility": "Directory and relay auth, rate limits, expiry/purge, no search/IP logs, backup/retention rules",
+      "stage": "0.2.9",
+      "status": "active",
+      "checks": [
+        {"name": "directory_server_tests", "command": ["python3", "-m", "unittest", "-v", "test_server"], "cwd": "../secret-squirrel-server", "skip_if_missing": "../secret-squirrel-server/test_server.py"}
+      ],
+      "manual_acceptance": [
+        "Relay access control/rate-limit/retention tests added with 0.3.0 service"
+      ]
+    },
+    {
+      "id": "10",
+      "name": "Attachment handling",
+      "responsibility": "Local encrypted attachments and, from 0.3.0, client-encrypted attachment upload/expiry",
+      "stage": "0.3.0",
+      "status": "planned",
+      "checks": [],
+      "manual_acceptance": [
+        "Encrypted attachments upload/download with interruption, low storage and TTL expiry tests"
+      ]
+    },
+    {
+      "id": "11",
+      "name": "Notifications and background execution",
+      "responsibility": "Content-free push payloads, background restrictions, battery optimisation, incoming-call notifications",
+      "stage": "0.3.0",
+      "status": "planned",
+      "checks": [],
+      "manual_acceptance": [
+        "Push payload contains 0 plaintext fields; background/battery test matrix recorded"
+      ]
+    },
+    {
+      "id": "12",
+      "name": "User experience and accessibility",
+      "responsibility": "UI clarity, trust labels, error states, accessibility and lint review",
+      "stage": "0.2.9",
+      "status": "active",
+      "checks": [
+        {"name": "lint_policy", "command": ["python3", "scripts/check_lint_policy.py"], "skip_if_missing": "app/build/reports/lint-results-debug.txt"}
+      ],
+      "manual_acceptance": [
+        "All 42 lint warnings reviewed/dispositioned in docs/LINT.md; 0 errors",
+        "Manual screen and accessibility pass on emulator and physical phones"
+      ]
+    },
+    {
+      "id": "13",
+      "name": "Automated regression testing",
+      "responsibility": "Two consecutive clean verification runs, report validation, server tests, release smoke",
+      "stage": "all",
+      "status": "active",
+      "checks": [
+        {"name": "two_consecutive_clean_runs", "command": ["python3", "tools/ss-devtools/check.py", "--runs", "2"]}
+      ],
+      "manual_acceptance": [
+        "Two consecutive clean runs from a clean commit; mandatory named cases pass"
+      ]
+    },
+    {
+      "id": "14",
+      "name": "OWASP MASVS compliance",
+      "responsibility": "OWASP MASVS baseline assessment and mandatory Echo Chamber checks",
+      "stage": "all",
+      "status": "manual_required",
+      "checks": [],
+      "manual_acceptance": [
+        "MASVS/Echo Chamber assessment recorded with no unaccepted high/critical findings",
+        "Release report refreshed for the target commit"
+      ]
+    },
+    {
+      "id": "15",
+      "name": "Build integrity and software supply chain",
+      "responsibility": "Pinned dependencies, OSV checks, CI, reproducible build, provenance and release evidence",
+      "stage": "all",
+      "status": "active",
+      "checks": [
+        {"name": "osv_dependency_check", "command": ["python3", "scripts/check_dependencies.py"]},
+        {"name": "release_script_syntax", "command": ["bash", "-n", "scripts/verify-release-evidence.sh"]}
+      ],
+      "manual_acceptance": [
+        "Production-signed release evidence generated only with production keystore; CI green",
+        "Dependabot enabled; licenses/NOTICEs updated for new dependencies"
+      ]
+    },
+    {
+      "id": "16",
+      "name": "Independent release verification",
+      "responsibility": "Human security review, physical-device evidence, production signing and release-owner sign-off",
+      "stage": "all",
+      "status": "manual_required",
+      "checks": [],
+      "manual_acceptance": [
+        "Independent human security assessment completed before production security claims",
+        "F05 physical two-phone matrix and release-owner sign-off recorded"
+      ]
+    }
+  ]
+}

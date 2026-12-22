@@ -1,5 +1,7 @@
 package au.com.whiterabbit.secretsquirrels
 
+import au.com.whiterabbit.secretsquirrels.deletion.CleanupPendingRecord
+import au.com.whiterabbit.secretsquirrels.deletion.DirectoryRemovalStatus
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
@@ -266,5 +268,104 @@ class LocalWipeInstrumentedTest {
             assertFalse(IdentityKeyStore.hasKey())
             assertFalse(keystore().containsAlias("ss_vault_key"))
         }
+    }
+
+    private fun markerFile(suffix: String = ""): File =
+        File(context.filesDir, "ss_cleanup_pending.json$suffix")
+
+    private fun writeMarker(suffix: String, status: DirectoryRemovalStatus) {
+        markerFile(suffix).writeText(
+            CleanupPendingRecord(status.name, 123456L).toJson().toString()
+        )
+    }
+
+    @Test
+    fun loneNewMarkerIsUncommittedAndDoesNotWipeVault() {
+        prepareSensitiveState()
+        writeMarker(".new", DirectoryRemovalStatus.UNCONFIRMED)
+
+        val restarted = VaultStore(context)
+        assertFalse("a lone .new sidecar is not a committed deletion marker", restarted.hasPendingCleanup())
+        assertTrue("readPendingCleanup must ignore uncommitted .new", restarted.readPendingCleanup() == null)
+
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            waitForScreen(scenario) { texts -> texts.any { it == "Get started" } }
+            val deadline = System.currentTimeMillis() + 10_000L
+            while (System.currentTimeMillis() < deadline && markerFile(".new").exists()) {
+                Thread.sleep(100)
+            }
+            assertFalse("stale .new marker should be removed on startup", markerFile(".new").exists())
+            scenario.onActivity { assertFalse(it.isFinishing) }
+        }
+        assertTrue("old vault must survive an uncommitted marker write", File(context.filesDir, "ss_vault.bin").exists())
+        assertTrue(File(context.filesDir, "ss_media").exists())
+        assertTrue(IdentityKeyStore.hasKey())
+        assertTrue(keystore().containsAlias("ss_vault_key"))
+    }
+
+    @Test
+    fun backupMarkerRecoversASWipe() {
+        prepareSensitiveState()
+        writeMarker(".bak", DirectoryRemovalStatus.REMOVED)
+
+        val restarted = VaultStore(context)
+        assertTrue("AtomicFile .bak represents a committed marker", restarted.hasPendingCleanup())
+        assertEquals(
+            DirectoryRemovalStatus.REMOVED.name,
+            restarted.readPendingCleanup()?.directoryStatus,
+        )
+
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            waitForScreen(scenario) { texts ->
+                texts.any { it == "Get started" } && !store.hasPendingCleanup()
+            }
+        }
+        assertFalse(markerFile().exists())
+        assertFalse(markerFile(".bak").exists())
+        assertFalse(markerFile(".new").exists())
+        assertFalse(File(context.filesDir, "ss_vault.bin").exists())
+        assertFalse(File(context.filesDir, "ss_media").exists())
+        assertFalse(IdentityKeyStore.hasKey())
+        assertFalse(keystore().containsAlias("ss_vault_key"))
+    }
+
+    @Test
+    fun baseMarkerWinsOverNewSidecarAndWipeClearsAllMarkerFiles() {
+        prepareSensitiveState()
+        writeMarker("", DirectoryRemovalStatus.REMOVED)
+        writeMarker(".new", DirectoryRemovalStatus.UNAVAILABLE)
+
+        val restarted = VaultStore(context)
+        assertTrue(restarted.hasPendingCleanup())
+        assertEquals(
+            "the committed base marker must win over an uncommitted .new sidecar",
+            DirectoryRemovalStatus.REMOVED.name,
+            restarted.readPendingCleanup()?.directoryStatus,
+        )
+        val result = restarted.wipe()
+        assertTrue("wipe failed: ${result.failedItems}", result.success)
+        assertFalse(markerFile().exists())
+        assertFalse(markerFile(".bak").exists())
+        assertFalse(markerFile(".new").exists())
+        assertFalse(File(context.filesDir, "ss_vault.bin").exists())
+        assertFalse(File(context.filesDir, "ss_media").exists())
+        assertFalse(IdentityKeyStore.hasKey())
+        assertFalse(keystore().containsAlias("ss_vault_key"))
+    }
+
+    @Test
+    fun cleanupUncommittedMarkerPreservesCommittedBase() {
+        prepareSensitiveState()
+        writeMarker("", DirectoryRemovalStatus.REMOVED)
+        writeMarker(".new", DirectoryRemovalStatus.UNAVAILABLE)
+
+        assertTrue(store.cleanupUncommittedCleanupMarker())
+        assertFalse(markerFile(".new").exists())
+        assertTrue(markerFile().exists())
+        assertTrue(store.hasPendingCleanup())
+        assertEquals(
+            DirectoryRemovalStatus.REMOVED.name,
+            store.readPendingCleanup()?.directoryStatus,
+        )
     }
 }
