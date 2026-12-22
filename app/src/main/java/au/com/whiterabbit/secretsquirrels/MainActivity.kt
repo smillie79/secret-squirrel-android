@@ -6,6 +6,7 @@ import au.com.whiterabbit.secretsquirrels.deletion.DeletionCoordinator
 import au.com.whiterabbit.secretsquirrels.deletion.DeletionRunOutcome
 import au.com.whiterabbit.secretsquirrels.deletion.LocalDeletionMessages
 import au.com.whiterabbit.secretsquirrels.deletion.LocalDeletionOutcome
+import au.com.whiterabbit.secretsquirrels.ui.Ui
 import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipDescription
