@@ -107,6 +107,14 @@ Prepared deployment artifacts (not deployed; awaits dedicated host/DNS/TLS/Orbot
 - `tools/torlab/deploy/bootstrap_pair.sh` — creates four distinct 64-hex token files mode 600
   without printing values and refuses overwrite; unit-tested in `test_ci_tools.py`.
 
+**CI verification:** branch run on `dc7b843`
+(https://github.com/smillie79/secret-squirrel-android/actions/runs/51051724817) passed both
+`quality` and `torlab` jobs, including the API 34 emulator 18-test suite (6A + 6D + 6E + route +
+store/outbox), default debug/release APK exclusion checks, lab APK build/lint/isolation checks,
+and per-commit redacted evidence artifacts
+`secret-squirrel-torlab-ci-dc7b8431399228cd7b67f5b812408d8d86f4888c` and
+`secret-squirrel-ci-evidence-dc7b8431399228cd7b67f5b812408d8d86f4888c`.
+
 ## Evidence and pending
 
 Evidence: `spike/openmls/evidence/android-torlab-6def.json`. Host checks: gateway cross-route
