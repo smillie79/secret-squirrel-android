@@ -87,5 +87,18 @@
     "S24 physical run and two-phone test",
     "production vault fold, deletion wipe, chat UI wiring, end-to-end encrypted receipts and production E2EE"
   ],
-  "result": "PASS_LOCAL_EMULATOR_AND_HOST_PENDING_BRANCH_CI"
+  "ci_verification": {
+    "commit": "dc7b8431399228cd7b67f5b812408d8d86f4888c",
+    "run_url": "https://github.com/smillie79/secret-squirrel-android/actions/runs/51051724817",
+    "jobs": {
+      "quality": "PASS",
+      "torlab": "PASS"
+    },
+    "artifacts": [
+      "secret-squirrel-torlab-ci-dc7b8431399228cd7b67f5b812408d8d86f4888c",
+      "secret-squirrel-ci-evidence-dc7b8431399228cd7b67f5b812408d8d86f4888c"
+    ],
+    "result": "PASS"
+  },
+  "result": "PASS_LOCAL_EMULATOR_HOST_AND_BRANCH_CI_PENDING_LIVE_TOR"
 }
