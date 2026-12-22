@@ -53,7 +53,8 @@ class MlsDevReceiptsInstrumentedTest {
     private fun open(
         files: IdentityFiles,
         deliveryReceipts: Boolean = true,
-        readReceipts: Boolean = false
+        readReceipts: Boolean = false,
+        faults: MlsDevFaults? = null
     ) = MlsDevMessaging(
         context = context,
         handle = files.handle,
@@ -64,6 +65,7 @@ class MlsDevReceiptsInstrumentedTest {
         inboxFileName = files.inbox,
         journalFileName = files.journal,
         messagesFileName = files.messages,
+        faults = faults,
         deliveryReceiptsEnabled = deliveryReceipts,
         readReceiptsEnabled = readReceipts
     )
@@ -88,10 +90,11 @@ class MlsDevReceiptsInstrumentedTest {
         aliceDelivery: Boolean = true,
         bobDelivery: Boolean = true,
         aliceRead: Boolean = false,
-        bobRead: Boolean = false
+        bobRead: Boolean = false,
+        bobFaults: MlsDevFaults? = null
     ): Pair<MlsDevMessaging, MlsDevMessaging> {
         val alice = open(h.alice, aliceDelivery, aliceRead)
-        val bob = open(h.bob, bobDelivery, bobRead)
+        val bob = open(h.bob, bobDelivery, bobRead, bobFaults)
         try {
             val a = alice.identity()
             val b = bob.identity()
@@ -326,6 +329,47 @@ class MlsDevReceiptsInstrumentedTest {
             assertTrue(bob.outboxEnvelopes().isEmpty())
             message.fill(0)
             println("SS_RECEIPTS_PASS scenario=delivery_receipts_disabled cycles=1")
+        } finally {
+            runCatching { alice.close() }
+            runCatching { bob.close() }
+            deleteHarness(h)
+        }
+    }
+
+    @Test
+    fun receiptEncryptionFailureNeverDropsDecryptedMessage() {
+        val h = harness("rcptfail_$base")
+        val faults = MlsDevFaults()
+        val pair = establish(h, bobRead = true, bobFaults = faults)
+        val alice = pair.first
+        val bob = pair.second
+        try {
+            val message = "receipt-encryption-failure-$base-CANARY".toByteArray()
+            val envelope = alice.encryptAndQueue(h.bob.handle, message, "TOR")
+            assertTrue(alice.ackOutbox(envelope.id, relayId(envelope)))
+
+            // Delivery receipt encryption fails: decrypted message must still be persisted.
+            faults.armReceiptEncryptionFailure()
+            assertEquals(1, bob.receive(listOf(envelope)))
+            val drained = bob.drainInbox()
+            assertTrue(drained.rejected.isEmpty())
+            assertEquals(1, drained.messages.size)
+            assertPlaintext(message, drained.messages.single())
+            assertEquals(MlsDevDeliveryState.DELIVERED, bob.messageState(envelope.id))
+            assertEquals(1, bob.pendingInbound().size)
+            assertEquals(1, bob.messageStatuses().size)
+            assertTrue(bob.outboxEnvelopes().isEmpty())
+            assertEquals(MlsDevDeliveryState.RELAY_ACCEPTED, alice.messageState(envelope.id))
+
+            // Read receipt encryption failure must not stop the display/read transition.
+            faults.armReceiptEncryptionFailure()
+            assertTrue(bob.markRead(envelope.id))
+            assertEquals(MlsDevDeliveryState.READ, bob.messageState(envelope.id))
+            assertTrue(bob.pendingInbound().isEmpty())
+            assertTrue(bob.outboxEnvelopes().isEmpty())
+            assertEquals(MlsDevDeliveryState.RELAY_ACCEPTED, alice.messageState(envelope.id))
+            message.fill(0)
+            println("SS_RECEIPTS_PASS scenario=receipt_encryption_failure cycles=1")
         } finally {
             runCatching { alice.close() }
             runCatching { bob.close() }

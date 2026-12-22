@@ -91,10 +91,17 @@ never stored as conversation entries.
 - Receipts are idempotent at state level, keyed by target envelope id, and never create duplicate
   conversation entries. Delivery receipts can be disabled explicitly via
   `deliveryReceiptsEnabled=false` for isolated tests.
-- `MlsDevReceiptsInstrumentedTest` **4/4 PASS** on API 34 emulator: control-frame encoding/
+- Receipt failures are non-fatal: if delivery-receipt encryption fails, the decrypted message is
+  still committed `DELIVERED` (receipt simply not queued); if read-receipt encryption fails,
+  `markRead` still commits `READ`. `MlsDevReceiptsInstrumentedTest` includes a simulated
+  receipt-encryption failure (`MlsDevFaults.armReceiptEncryptionFailure`) covering both paths.
+- Automatic delivery/read receipts also consume the five-message ratchet window; they count toward
+  the same loss risk if routes are mixed, which is another reason to keep both phones on Tor.
+- `MlsDevReceiptsInstrumentedTest` **5/5 PASS** on API 34 emulator: control-frame encoding/
   ambiguity, encrypted delivery receipt round-trip and sender state update, read receipt
-  disabled/default and enabled paths (including sender-disabled ignore), and delivery-receipt
-  disabled path; ciphertext/outbox canary checks confirm no plaintext control/id leakage.
+  disabled/default and enabled paths (including sender-disabled ignore), delivery-receipt
+  disabled path, and receipt-encryption failure; ciphertext/outbox canary checks confirm no
+  plaintext control/id leakage.
 - Caveat: receipts are MLS messages and inherit route affinity and ratchet/out-of-order limits;
   no production end-to-end delivery guarantee is claimed.
 
@@ -120,6 +127,16 @@ this size.
 (Full per-size metrics including journal write/load, retained heap deltas and seed save times are
 in `spike/openmls/evidence/ledger-benchmark-emulator-20261222.json`.)
 
+**Review correction (2026-12-22):** the "Commit" column is ledger `load(N) + save(N+1)` only and
+does not include the journal, which rewrites the whole history a second time. A real message send
+also takes three journaled commits (queued, accepted and delivered receipt), each snapshotting
+the full ledger. That makes the storage work per sent message roughly **1.3 s at 1,000** and
+**5.4 s at 10,000** on the emulator (even with tiny 32-byte payloads), before counting the
+journal's duplicate full-history write. The production replacement is an encrypted database
+(e.g. SQLite/SQLCipher with the database key wrapped by Android Keystore) so each message is a
+small write; the live app's monolithic vault file must also be benchmarked at scale during the
+vault integration milestone.
+
 **Conclusion:** the current whole-file Keystore-sealed JSON ledger + full-snapshot journal scales
 acceptably only to ~1k messages on the lab emulator. At 10k it is noticeable; at 50k/100k it hits
 the 192 MB heap limit with GC thrash, takes seconds to tens of seconds per write/recovery, and has
@@ -134,8 +151,8 @@ receipt semantics.
 - `tools/torlab/test/test_ci_tools.py`: **8/8 PASS** (includes new benchmark-report parser test).
 - Lab build (`-PssMlsSpike=true -PssTorLab=true :app:assembleDebug :app:lintDebug`): **PASS**
   (includes patched `TextLab.kt` and receipt UI checkbox).
-- API 34 emulator lab suite: **22 tests, 0 failures, 2 m 30 s** (6A 6, 6D 6, 6E 3, receipts 4,
-  route 1, store 1, outbox/inbox 1).
+- API 34 emulator lab suite: **24 tests, 0 failures** after review follow-ups (6A 6, 6D 6, 6E 3,
+  receipts 5, route 1, store 2, outbox/inbox 1).
 - Ledger benchmark (`run_ledger_benchmark.sh` on API 34 emulator): **PASS**, results above and in
   `spike/openmls/evidence/ledger-benchmark-emulator-20261222.json`.
 - Default/production build flags untouched (`app/build.gradle` unchanged); production remains
@@ -155,3 +172,25 @@ The lab feature set is now frozen for hardware validation. Priority order:
 
 Production integration (vault fold, deletion wipe, chat UI, scalable ledger, route preference
 negotiation, end-to-end receipts hardening) remains frozen/on hold.
+
+## 8. Post-review follow-ups (2026-12-22)
+
+- **Failed receipt encryption no longer drops a good message.** `drainInbox` catches receipt
+  creation failure inside the delivery transaction and still commits the decrypted message as
+  `DELIVERED`, simply omitting the receipt from the outbox; `markRead` likewise commits `READ`
+  even if read-receipt encryption fails. Tested with the dev-only
+  `MlsDevFaults.armReceiptEncryptionFailure` hook in `MlsDevReceiptsInstrumentedTest`.
+- **Automatic receipts consume the five-message ratchet window.** Documented in `TextLab` and the
+  lab README: five automatic receipts across routes can advance the ratchet far enough to make an
+  older message on the other route undecryptable; Milestone 7 keeps both phones exclusively on
+  Tor.
+- **Missing state file no longer silently creates a new identity.** `MlsDevStore.loadOrCreate()`
+  now fails closed with `MlsDevStateMissingException` when the state file is absent while its
+  Keystore key exists; a new identity is only created when both state and key are absent.
+  Instrumented test `missingStateFileWithExistingKeyFailsClosedInsteadOfNewIdentity` verifies the
+  state file is not recreated and the key is preserved. (The production vault still needs an
+  explicit identity lifecycle for the fully-absent case; that remains vault-integration work.)
+- **Benchmark interpretation corrected.** Ledger "commit" time excludes the journal's full-history
+  rewrite and a real message send spans three journaled commits; see the review correction in
+  section 5. Production vault storage will use an encrypted database (e.g. SQLCipher keyed via
+  Android Keystore) and will benchmark the live monolithic vault file during the vault milestone.

@@ -177,7 +177,7 @@ class TextLab : Activity() {
         label("Secret Squirrel   /   Text lab").textSize=24f
         label("Development only. Use synthetic data. This screen covers test texts and keys only. No background delivery. Other features keep their existing routes.")
         label("Tor and direct use separate transport credentials, epochs and connection pools. They keep the same verified messaging identity; separate credentials do not guarantee unlinkability if the same mailbox, identity or traffic patterns are exposed on both routes.")
-        label("Strict route affinity: both phones must use the same route. A message stays on the route it was sent on and is not visible on the other route. For the first two-phone test keep both phones on Tor. Do not switch routes mid-conversation: older messages left on the other route can become undecryptable after newer group traffic; messages are not migrated between routes. States: queued → relay accepted → delivered (durably stored) → read.")
+        label("Strict route affinity: both phones must use the same route. A message stays on the route it was sent on and is not visible on the other route. For the first two-phone test keep both phones on Tor. Do not switch routes mid-conversation: older messages left on the other route can become undecryptable after newer group traffic; messages are not migrated between routes. Automatic delivery receipts also consume the same five-message ratchet window. States: queued → relay accepted → delivered (durably stored) → read.")
         mode=label("")
         status=label("").apply { setTextIsSelectable(true) }
         reset()

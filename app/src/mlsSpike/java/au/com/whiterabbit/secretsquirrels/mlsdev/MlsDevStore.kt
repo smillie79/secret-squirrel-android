@@ -7,6 +7,9 @@ import au.com.whiterabbit.secretsquirrels.mls.ffiImportClientState
 import java.io.File
 import java.io.FileNotFoundException
 
+/** Raised when sealed MLS state is missing while its Keystore key still exists. */
+class MlsDevStateMissingException(message: String) : IllegalStateException(message)
+
 /**
  * Development-only encrypted persistence wrapper around [MlsFfiClient].
  *
@@ -37,10 +40,20 @@ class MlsDevStore(
 
     fun exists(): Boolean = file.isFile && file.length() > 0
 
-    /** Loads and decrypts persisted state, or creates a new identity and saves it. */
+    /**
+     * Loads and decrypts persisted state. A brand-new identity is created only
+     * when neither state nor Keystore key exists; if the state file disappears
+     * while its key remains, fail closed instead of silently creating a new
+     * identity under the old key.
+     */
     @Synchronized
     fun loadOrCreate(): MlsFfiClient {
         if (!exists()) {
+            if (keystore.hasKey()) {
+                throw MlsDevStateMissingException(
+                    "MLS state file missing while Keystore key exists; refusing to create a new identity"
+                )
+            }
             val client = MlsFfiClient(handle)
             try {
                 save(client)

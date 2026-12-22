@@ -25,7 +25,8 @@ import java.security.MessageDigest
 class MlsDevCrashRecoveryInstrumentedTest {
     private lateinit var context: Context
     private val suffix = System.nanoTime().toString()
-    private val keyAlias = "ss_mls_crash_key_$suffix"
+    private val aliceKeyAlias = "ss_mls_crash_key_alice_$suffix"
+    private val bobKeyAlias = "ss_mls_crash_key_bob_$suffix"
 
     private val aliceState = "ss_mls_crash_alice_state_$suffix.bin"
     private val aliceOut = "ss_mls_crash_alice_out_$suffix.bin"
@@ -70,14 +71,15 @@ class MlsDevCrashRecoveryInstrumentedTest {
             File(context.filesDir, "$name.bak").delete()
             File(context.filesDir, "$name.new").delete()
         }
-        MlsDevKeystore(keyAlias).deleteKey()
+        MlsDevKeystore(aliceKeyAlias).deleteKey()
+        MlsDevKeystore(bobKeyAlias).deleteKey()
     }
 
     private fun openAlice(faults: MlsDevFaults? = null) = MlsDevMessaging(
         context = context,
         handle = ALICE,
         identityEpoch = EPOCH,
-        keyAlias = keyAlias,
+        keyAlias = aliceKeyAlias,
         stateFileName = aliceState,
         outboxFileName = aliceOut,
         inboxFileName = aliceIn,
@@ -89,7 +91,7 @@ class MlsDevCrashRecoveryInstrumentedTest {
         context = context,
         handle = BOB,
         identityEpoch = EPOCH,
-        keyAlias = keyAlias,
+        keyAlias = bobKeyAlias,
         stateFileName = bobState,
         outboxFileName = bobOut,
         inboxFileName = bobIn,
