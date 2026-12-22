@@ -1,9 +1,9 @@
 package au.com.whiterabbit.secretsquirrels.deletion
 
-import au.com.whiterabbit.secretsquirrels.DirectoryClient
-import au.com.whiterabbit.secretsquirrels.DirectoryUnregisterResult
-import au.com.whiterabbit.secretsquirrels.IdentityKeyStore
-import au.com.whiterabbit.secretsquirrels.VaultStore
+import au.com.whiterabbit.secretsquirrels.identity.IdentityKeyStore
+import au.com.whiterabbit.secretsquirrels.transport.DirectoryClient
+import au.com.whiterabbit.secretsquirrels.transport.DirectoryUnregisterResult
+import au.com.whiterabbit.secretsquirrels.vault.VaultStore
 import java.util.concurrent.Executor
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException

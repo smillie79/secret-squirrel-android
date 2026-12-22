@@ -1,5 +1,8 @@
-package au.com.whiterabbit.secretsquirrels
+package au.com.whiterabbit.secretsquirrels.transport
 
+import au.com.whiterabbit.secretsquirrels.R
+import au.com.whiterabbit.secretsquirrels.*
+import au.com.whiterabbit.secretsquirrels.discovery.*
 /** A directory sync request tied to a specific privacy state and identity epoch. */
 data class DirectorySyncRequest(val generation: Long, val epoch: Long)
 

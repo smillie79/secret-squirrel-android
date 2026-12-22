@@ -44,6 +44,8 @@ size.py reports production Kotlin files and approximate method spans for MainAct
 - The supplied F11 patch was applied, its duplicate self-test blocks cleaned, and
   `tools/ss-devtools/f11.patch` refreshed to the clean F11 diff. The validator
   self-test now reports 13 rejection cases + 2 valid cases.
+- The 0.2.9 architecture split now leaves `MainActivity.kt` at 869 lines with
+  14 component packages; `size.py`/`check_architecture.py` enforce the budget.
 - F12 marker interruption behaviour is documented in
   `docs/verification/2026-12-22-f12-marker-interruption.md` and covered by four
   mandatory instrumentation tests in `LocalWipeInstrumentedTest`.

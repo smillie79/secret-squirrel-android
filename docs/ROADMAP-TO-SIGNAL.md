@@ -69,6 +69,29 @@ operations remain isolated from UI code.
 F11/F12/F05 resolved and every critical component extracted with regression coverage.
 A hard budget failure in `scripts/check_architecture.py` blocks a 0.2.9 promotion.
 
+### 0.2.9 foundation status (2026-12-22)
+
+- **Complete on `development/0.3.0`:**
+  - `MainActivity.kt` reduced **4,809 → 869 lines** (hard budget now 1,500);
+    109 screen/helper methods split into `ui/`, `messaging/`, `authentication/`
+    and `calling/` extension components; business logic lives in `deletion/`,
+    `vault/`, `security/`, `identity/`, `contacts/`, `discovery/`, `transport/`,
+    `attachments/`, `notifications/` and `privacy/`.
+  - All **14/14 component package areas** exist; `check_architecture.py --strict`
+    passes; `MainActivity.kt` has **0 direct crypto primitive calls**.
+  - F11 validator self-test **13 rejection + 2 valid**; F12 four mandatory marker
+    tests pass; JVM **84/84**, instrumentation **15 total / 13 passed / 2 documented
+    optional bridge roles skipped**, lint **0 errors / 42 reviewed warnings**.
+  - CI workflow upgraded to Node 24 actions (`checkout@v7`, `setup-java@v6`,
+    `setup-android@v4`, `upload-artifact@v7`) and fixed `loop_gate.py` output-directory
+    handling; dependency OSV check passes; Dependabot configured.
+- **Still open for the 0.2.9 release gate:**
+  - F05 physical two-device Nearby checklist (`tools/ss-devtools/phones.py`) requires
+    two physical phones of different manufacturers; only the API 34 emulator is
+    attached here.
+  - Repository/ViewModel migration remains incremental where it reduces coupling;
+    existing state remains compatible pending the 0.3.0 transport work.
+
 ## 3. Version 0.3.0 — Real encrypted messaging
 
 **Goal:** working one-to-one encrypted messaging on two devices, then scale. Concentrate
@@ -258,10 +281,12 @@ automated clean run alone cannot establish Signal equivalence.
 2. **Resolve F11 and test F12** — F11 patch applied and cleaned, validator self-test
    15/15 (13 rejection + 2 valid); F12 decision/tests implemented (see verification doc).
 3. **Complete physical two-device Nearby testing** — tooling available at
-   `tools/ss-devtools/phones.py`; blocked on two physical phones and operator responses.
+   `tools/ss-devtools/phones.py`; still blocked on two physical phones and operator
+   responses (emulator-only host).
 4. **Create `development/0.3.0` branch** — done.
-5. **Refactor `MainActivity` incrementally** — started with deletion workflow extraction;
-   target ≤ 1,500 lines by 0.2.9 completion.
+5. **Refactor `MainActivity` incrementally** — completed for 0.2.9 source:
+   deletion coordinator extraction, 14 component packages, screens split out, and
+   `MainActivity.kt` at 869 lines (target ≤ 1,500).
 6. **Select maintained E2EE implementation and resolve licensing** — ADR-0001 recorded;
    OpenMLS spike gate before dependency commit.
 7. **Build encrypted relay and offline delivery service** — planned after 0.3.0 library

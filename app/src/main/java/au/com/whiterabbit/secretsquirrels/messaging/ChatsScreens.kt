@@ -1,5 +1,12 @@
-package au.com.whiterabbit.secretsquirrels.ui
-
+package au.com.whiterabbit.secretsquirrels.messaging
+import au.com.whiterabbit.secretsquirrels.attachments.*import au.com.whiterabbit.secretsquirrels.authentication.*import au.com.whiterabbit.secretsquirrels.calling.*import au.com.whiterabbit.secretsquirrels.messaging.*import au.com.whiterabbit.secretsquirrels.notifications.*import au.com.whiterabbit.secretsquirrels.privacy.*
+import au.com.whiterabbit.secretsquirrels.ui.*
+import au.com.whiterabbit.secretsquirrels.contacts.*
+import au.com.whiterabbit.secretsquirrels.discovery.*
+import au.com.whiterabbit.secretsquirrels.identity.*
+import au.com.whiterabbit.secretsquirrels.security.*
+import au.com.whiterabbit.secretsquirrels.transport.*
+import au.com.whiterabbit.secretsquirrels.vault.*
 import au.com.whiterabbit.secretsquirrels.*
 import au.com.whiterabbit.secretsquirrels.MainActivity
 import au.com.whiterabbit.secretsquirrels.MainActivity.Dest
@@ -237,24 +244,6 @@ internal fun MainActivity.showComposeMenu() {
                     5 -> showComsendContactDialog()
                 }
             }
-            .create()
-        Ui.secureDialog(this, dialog)
-    }
-
-internal fun MainActivity.openPolicyUrl(url: String) {
-        try {
-            startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
-        } catch (e: Exception) {
-            Ui.toast(this, url)
-        }
-    }
-
-internal fun MainActivity.showPolicyDialog(title: String, message: String, url: String) {
-        val dialog = AlertDialog.Builder(this)
-            .setTitle(title)
-            .setMessage(message + "\n\n" + url)
-            .setPositiveButton("Open on comsend.com.au") { _, _ -> openPolicyUrl(url) }
-            .setNegativeButton("Close", null)
             .create()
         Ui.secureDialog(this, dialog)
     }
@@ -589,7 +578,7 @@ internal fun MainActivity.messageView(m: Message): View {
         when (m.kind) {
             MsgKind.PHOTO -> {
                 val bytes = store.readMedia(m.mediaId)
-                val bmp = bytes?.let { decodeThumbnail(it, 720) }
+                val bmp = bytes?.let { MediaFiles.decodeThumbnail(it, 720) }
                 if (bmp != null) {
                     val width = dp(210)
                     val height = (width * bmp.height / bmp.width.coerceAtLeast(1)).coerceIn(dp(100), dp(280))
@@ -660,20 +649,6 @@ internal fun MainActivity.messageView(m: Message): View {
         return wrap
     }
 
-internal fun MainActivity.decodeThumbnail(bytes: ByteArray, maxPx: Int): Bitmap? {
-        return try {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-            var sample = 1
-            while (bounds.outWidth / sample > maxPx || bounds.outHeight / sample > maxPx) sample *= 2
-            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-        } catch (e: Exception) {
-            null
-        }
-    }
-
 internal fun MainActivity.addMediaMessage(chatId: String, kind: String, mediaId: String, fileName: String, mime: String, caption: String) {
         val chat = data.chatById(chatId) ?: return
         val msg = Message(
@@ -741,8 +716,8 @@ internal fun MainActivity.handlePickedUri(uri: Uri, preferPhoto: Boolean) {
         if (chatId == null) return
         try {
             val mime = contentResolver.getType(uri) ?: "application/octet-stream"
-            val name = queryDisplayName(uri) ?: if (mime.startsWith("image/")) "Photo" else "File"
-            val bytes = readLimited(uri, MainActivity.MAX_MEDIA_BYTES)
+            val name = MediaFiles.displayName(this, uri) ?: if (mime.startsWith("image/")) "Photo" else "File"
+            val bytes = MediaFiles.readLimited(this, uri, MainActivity.MAX_MEDIA_BYTES)
             val isPhoto = mime.startsWith("image/") || preferPhoto && mime == "application/octet-stream"
             val mediaId = store.saveMedia(bytes)
             if (isPhoto) {
@@ -754,37 +729,6 @@ internal fun MainActivity.handlePickedUri(uri: Uri, preferPhoto: Boolean) {
             Ui.toast(this, "That file is too large or could not be read.")
         } catch (e: Exception) {
             Ui.toast(this, "That file could not be attached.")
-        }
-    }
-
-internal fun MainActivity.queryDisplayName(uri: Uri): String? {
-        return try {
-            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (idx >= 0) cursor.getString(idx) else null
-                } else null
-            }
-        } catch (e: Exception) {
-            null
-        }
-    }
-
-    @Throws(IOException::class)
-internal fun MainActivity.readLimited(uri: Uri, maxBytes: Int): ByteArray {
-        val input = contentResolver.openInputStream(uri) ?: throw IOException("no stream")
-        input.use { stream ->
-            val out = ByteArrayOutputStream()
-            val buf = ByteArray(8192)
-            var total = 0
-            while (true) {
-                val read = stream.read(buf)
-                if (read < 0) break
-                total += read
-                if (total > maxBytes) throw IOException("too large")
-                out.write(buf, 0, read)
-            }
-            return out.toByteArray()
         }
     }
 

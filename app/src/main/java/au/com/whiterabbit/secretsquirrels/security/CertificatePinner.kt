@@ -1,5 +1,7 @@
-package au.com.whiterabbit.secretsquirrels
+package au.com.whiterabbit.secretsquirrels.security
 
+import au.com.whiterabbit.secretsquirrels.R
+import au.com.whiterabbit.secretsquirrels.*
 import android.annotation.SuppressLint
 import android.net.http.X509TrustManagerExtensions
 import java.security.KeyStore

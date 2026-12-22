@@ -1,5 +1,7 @@
-package au.com.whiterabbit.secretsquirrels
+package au.com.whiterabbit.secretsquirrels.identity
 
+import au.com.whiterabbit.secretsquirrels.R
+import au.com.whiterabbit.secretsquirrels.*
 import java.security.SecureRandom
 
 /** Bounded handle-collision policy for directory registration (`409 handle_taken`). */

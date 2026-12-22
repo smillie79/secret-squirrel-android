@@ -85,7 +85,7 @@
       "stage": "0.2.9",
       "status": "active",
       "checks": [
-        {"name": "architecture_budgets", "command": ["python3", "scripts/check_architecture.py"]},
+        {"name": "architecture_budgets", "command": ["python3", "scripts/check_architecture.py", "--strict"]},
         {"name": "kotlin_size_inventory", "command": ["python3", "tools/ss-devtools/size.py"]}
       ],
       "manual_acceptance": [

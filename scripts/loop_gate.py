@@ -135,6 +135,7 @@ def main() -> int:
         counts[item["status"]] = counts.get(item["status"], 0) + 1
     report["counts"] = counts
     if args.json_out:
+        args.json_out.parent.mkdir(parents=True, exist_ok=True)
         args.json_out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print("Loop gate summary:", ", ".join(f"{k}={v}" for k, v in sorted(counts.items())))
     return exit_code
