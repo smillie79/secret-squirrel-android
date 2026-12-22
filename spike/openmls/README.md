@@ -15,10 +15,12 @@ claim is made.
 | Android x86_64 runtime | Complete | Native probe PASS on API 34 emulator; UniFFI Kotlin bridge instrumentation test PASS on emulator |
 | Android arm64 runtime | Pending | Build verified; run on a physical ARM64 phone (`scripts/run_android_probe.sh arm64-v8a <serial>`) |
 | Temporary relay and offline recovery | Prototype PASS on host | Two independent Rust peer processes through the temporary HTTP relay: encrypted exchange, offline queue, relay restart recovery, replay rejection, dedup, TTL expiry, plaintext-canary scan = 0 |
-| Two actual devices through the relay | Pending | Emulator + physical phone; physical-device matrix |
+| Android device + host peer via relay | PASS on emulator + host | Independent peers each talk HTTP to the relay (Android emulator via `adb reverse`): 21 checks including cold process restart, state restore, post-reboot bidirectional messages and replay rejection — `evidence/device-relay-emulator-host.json` |
+| Persistent session recovery | PASS for process restart | `export_state`/`import_state` restores identity, signing key and MLS group; Rust test 6/6 plus emulator+host cold-restart test. Physical device reboot pending |
+| Two physical devices through the relay | Pending | Harness supports `--device-a <serial> --device-b <serial>`; postponed until the second S24 is charged |
 | Official RFC 9420 test vectors | PASS | OpenMLS v0.9.2 KAT suite: 13 + 2 tests pass against the pinned IETF `mls-implementations` vectors (commit `66e31c5`), all 16 vector SHA-256 values verified — `evidence/rfc9420-vectors.json` |
 | Cross-implementation live interop | Pending | Not yet run through the IETF `mls-interop` harness against a second implementation |
-| Licensing review | Pending | OpenMLS MIT; UniFFI 0.33.0 is MPL-2.0; transitive dependency/NOTICE review |
+| Licensing review | Pending | Draft inventory and action list in [`LICENSING.md`](LICENSING.md); MPL-2.0 items (hpke-rs, UniFFI) flagged and JNA Apache-2.0 election recommended; release-owner/legal approval pending |
 | Production verification | Pending | Independent review and 0.3.0/0.3.1 reliability gates |
 
 ## Layout
@@ -81,6 +83,22 @@ Run the ARM64 native probe on a connected physical phone:
 spike/openmls/scripts/run_android_probe.sh arm64-v8a <adb-serial>
 ```
 
+Run the two-peer relay + offline recovery + cold-restart harness. Any peer can be
+`host` or an adb serial; two physical phones use both serials (the relay port is
+exposed on each device with `adb reverse`):
+
+```bash
+# Emulator + host
+python3 spike/openmls/scripts/run_device_relay_spike.py \
+  --device-a emulator-5554 --device-b host \
+  --evidence spike/openmls/evidence/device-relay-emulator-host.json
+
+# Two physical phones once available
+python3 spike/openmls/scripts/run_device_relay_spike.py \
+  --device-a <serial-A> --device-b <serial-B> \
+  --evidence spike/openmls/evidence/device-relay-two-phones.json
+```
+
 Run the UniFFI Kotlin bridge test on an emulator (uses the main repo's Gradle wrapper):
 
 ```bash
@@ -96,8 +114,14 @@ ANDROID_HOME=/path/to/android-sdk ../../../gradlew -p . :app:connectedDebugAndro
 - The relay is HTTP on localhost/LAN with no production authentication or TLS. It never
   logs request bodies or handles and scans for plaintext canaries, but it is **test
   infrastructure only**, not a production delivery service.
-- OpenMLS storage in this spike is in-memory (`OpenMlsRustCrypto`); production needs
-  encrypted persistent storage and binding to the Android Keystore identity.
+- OpenMLS storage in this spike is in-memory (`OpenMlsRustCrypto`) plus a plaintext
+  **spike-only** state export (`export_state`/`import_state`) for cold-restart tests.
+  The harness writes state files with mode 0600 and deletes them after the test; the
+  blob contains private key material and must never be logged, transmitted or
+  committed. Production persistence must wrap state in the encrypted vault /
+  Android Keystore identity instead.
+- The dependency licensing inventory is in [`LICENSING.md`](LICENSING.md); final
+  owner/legal approval is still pending.
 - The safety-number derivation mirrors the existing Kotlin `SafetyNumbers` algorithm so
   the 60-digit user-facing scheme stays unchanged. Production must bind the OpenMLS
   signing key to the existing Keystore identity fingerprint.

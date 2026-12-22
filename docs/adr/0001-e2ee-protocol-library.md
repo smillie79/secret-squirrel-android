@@ -15,10 +15,10 @@ Android integration, ABI compatibility or protocol interoperability.
 | Milestone | Status | Evidence or remaining work |
 |---|---|---|
 | Library selection | Complete | OpenMLS 0.9.2 (MIT) selected for the 0.3.0 evaluation spike |
-| Licensing review | Pending | OpenMLS MIT and transitive dependency review; UniFFI 0.33.0 is MPL-2.0; NOTICE obligations; no dependency committed yet |
-| Android integration | Pending | `spike/openmls`: arm64-v8a and x86_64 UniFFI builds; x86_64 emulator probe and Kotlin bridge test pass; ARM64 device run pending |
+| Licensing review | Pending | Draft inventory in `spike/openmls/LICENSING.md` (159 Rust crates + JNA); MPL-2.0 items (hpke-rs, UniFFI) and JNA Apache-2.0 election flagged; release-owner/legal approval pending; no dependency committed yet |
+| Android integration | Pending | `spike/openmls`: arm64-v8a and x86_64 builds; x86_64 emulator probe, UniFFI Kotlin bridge and emulator+host relay peers pass (21 checks including cold restart); ARM64 physical run pending |
 | Protocol interoperability | Pending | Official RFC 9420 vector KATs pass (15/15, pinned IETF vectors); host round-trip, tamper, replay and identity-binding tests pass; live cross-implementation interop pending |
-| Production verification | Pending | Temporary relay two-process offline/recovery pass on host; two-device exchange, physical matrix and independent review pending |
+| Production verification | Pending | Temporary relay offline/recovery pass on host; emulator+host peers and cold-restart state recovery pass; two physical phones, physical matrix and independent review pending |
 
 ## Context
 

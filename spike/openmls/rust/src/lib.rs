@@ -5,10 +5,13 @@
 //! OpenMLS provides the MLS protocol and cryptographic operations; this crate only
 //! adapts its public API to the small surface Secret Squirrel needs for evaluation.
 
+use base64::engine::general_purpose::STANDARD as B64;
+use base64::Engine as _;
 use openmls::prelude::{tls_codec::*, *};
 use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::OpenMlsRustCrypto;
 use sha2::{Digest, Sha256, Sha512};
+use std::collections::BTreeMap;
 use thiserror::Error;
 
 pub mod ffi;
@@ -19,8 +22,10 @@ uniffi::setup_scaffolding!();
 pub const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
 
 const PROTOCOL_LABEL: &str = "ss-mls-spike-v1";
+const STATE_SCHEMA: &str = "ss-mls-spike-state-v1";
 const MAX_INPUT_BYTES: usize = 256 * 1024;
 const MAX_PLAINTEXT_BYTES: usize = 64 * 1024;
+const MAX_STATE_BYTES: usize = 8 * 1024 * 1024;
 const MLS_PADDING_BYTES: usize = 64;
 const SAFETY_VERSION: u8 = 1;
 const SAFETY_ITERATIONS: usize = 5200;
@@ -82,6 +87,22 @@ pub struct GroupSnapshot {
     pub group_id: String,
     pub epoch: u64,
     pub members: Vec<PublicIdentity>,
+}
+
+/// Plaintext spike-only state snapshot used for reboot/recovery tests.
+///
+/// This includes private key material and MLS group secrets. It exists only for
+/// the evaluation spike and must be stored in private storage (mode 0600 in the
+/// test harness). Production persistence must wrap state in the app's encrypted
+/// vault / Android Keystore-backed storage instead of using this format.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct PersistedState {
+    schema: String,
+    handle: String,
+    fingerprint: String,
+    signature_public_key: String,
+    group_id: Option<String>,
+    storage: BTreeMap<String, String>,
 }
 
 /// One client identity and its optional active MLS group.
@@ -292,6 +313,112 @@ impl MlsClient {
         let snapshot = snapshot_of(&reloaded);
         self.group = Some(reloaded);
         Ok(snapshot)
+    }
+
+    /// Serialize the spike client state for reboot/recovery tests.
+    ///
+    /// Spike-only: this blob contains private key material and group secrets.
+    /// Never log, transmit or commit it. Production persistence must encrypt it.
+    pub fn export_state(&self) -> Result<Vec<u8>, SpikeError> {
+        let values = self
+            .provider
+            .storage()
+            .values
+            .read()
+            .map_err(|_| SpikeError::State("provider storage lock poisoned".into()))?;
+        let mut storage = BTreeMap::new();
+        for (key, value) in values.iter() {
+            storage.insert(B64.encode(key), B64.encode(value));
+        }
+        let persisted = PersistedState {
+            schema: STATE_SCHEMA.to_string(),
+            handle: self.identity.handle.clone(),
+            fingerprint: self.identity.fingerprint.clone(),
+            signature_public_key: hex::encode(&self.identity.signature_public_key),
+            group_id: self
+                .group
+                .as_ref()
+                .map(|group| hex::encode(group.group_id().as_slice())),
+            storage,
+        };
+        serde_json::to_vec(&persisted)
+            .map_err(|error| SpikeError::State(format!("state serialization failed: {error}")))
+    }
+
+    /// Restore a client from `export_state` bytes and reload its MLS group.
+    pub fn import_state(bytes: &[u8]) -> Result<Self, SpikeError> {
+        if bytes.is_empty() || bytes.len() > MAX_STATE_BYTES {
+            return Err(SpikeError::Input(format!(
+                "state must be 1..={MAX_STATE_BYTES} bytes"
+            )));
+        }
+        let persisted: PersistedState = serde_json::from_slice(bytes)
+            .map_err(|error| SpikeError::State(format!("state parse failed: {error}")))?;
+        if persisted.schema != STATE_SCHEMA {
+            return Err(SpikeError::State(format!(
+                "unsupported state schema {}",
+                persisted.schema
+            )));
+        }
+        let signature_public_key = hex::decode(&persisted.signature_public_key)
+            .map_err(|error| SpikeError::State(format!("bad signature key: {error}")))?;
+        let identity =
+            PublicIdentity::from_credential(persisted.handle.clone(), signature_public_key.clone());
+        if identity.fingerprint != persisted.fingerprint {
+            return Err(SpikeError::Identity(
+                "persisted identity fingerprint does not match its signature key".into(),
+            ));
+        }
+        let provider = OpenMlsRustCrypto::default();
+        {
+            let mut values = provider
+                .storage()
+                .values
+                .write()
+                .map_err(|_| SpikeError::State("provider storage lock poisoned".into()))?;
+            for (key_b64, value_b64) in &persisted.storage {
+                let key = B64
+                    .decode(key_b64)
+                    .map_err(|error| SpikeError::State(format!("bad state key: {error}")))?;
+                let value = B64
+                    .decode(value_b64)
+                    .map_err(|error| SpikeError::State(format!("bad state value: {error}")))?;
+                values.insert(key, value);
+            }
+        }
+        let signer = SignatureKeyPair::read(
+            provider.storage(),
+            &signature_public_key,
+            CIPHERSUITE.signature_algorithm(),
+        )
+        .ok_or_else(|| SpikeError::State("signing key missing from persisted state".into()))?;
+        let credential = BasicCredential::new(persisted.handle.as_bytes().to_vec());
+        let credential_with_key = CredentialWithKey {
+            credential: credential.into(),
+            signature_key: signature_public_key.into(),
+        };
+        let group = match persisted.group_id {
+            Some(group_id_hex) => {
+                let group_id_bytes = hex::decode(&group_id_hex)
+                    .map_err(|error| SpikeError::State(format!("bad group id: {error}")))?;
+                let group_id = GroupId::from_slice(&group_id_bytes);
+                Some(
+                    MlsGroup::load(provider.storage(), &group_id)
+                        .map_err(mls_err)?
+                        .ok_or_else(|| {
+                            SpikeError::State("group missing from persisted state".into())
+                        })?,
+                )
+            }
+            None => None,
+        };
+        Ok(Self {
+            provider,
+            signer,
+            credential_with_key,
+            identity,
+            group,
+        })
     }
 }
 

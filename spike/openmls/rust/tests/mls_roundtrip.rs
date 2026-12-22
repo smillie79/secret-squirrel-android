@@ -158,3 +158,71 @@ fn protocol_and_safety_number_reporting_are_deterministic() {
     assert_eq!(a, b);
     assert_eq!(a.len(), 30);
 }
+
+#[test]
+fn both_clients_recover_from_exported_state_after_restart() {
+    let mut alice = MlsClient::new("#alice").expect("alice");
+    let mut bob = MlsClient::new("#bob").expect("bob");
+    let bob_kp = bob.create_key_package().expect("kp");
+    let start = alice.create_group(&bob_kp).expect("group");
+    bob.join_group(&start.welcome, alice.identity())
+        .expect("join");
+
+    let first = alice.encrypt(b"before reboot").expect("encrypt");
+    assert_eq!(bob.decrypt(&first).expect("decrypt"), b"before reboot");
+    let reply = bob.encrypt(b"bob before reboot").expect("reply");
+    assert_eq!(
+        alice.decrypt(&reply).expect("decrypt reply"),
+        b"bob before reboot"
+    );
+
+    let alice_snapshot = alice.snapshot().expect("alice snapshot");
+    let bob_snapshot = bob.snapshot().expect("bob snapshot");
+    let alice_state = alice.export_state().expect("export alice");
+    let bob_state = bob.export_state().expect("export bob");
+    assert!(!alice_state.is_empty());
+    assert!(!bob_state.is_empty());
+    drop(alice);
+    drop(bob);
+
+    let mut alice = MlsClient::import_state(&alice_state).expect("import alice");
+    let mut bob = MlsClient::import_state(&bob_state).expect("import bob");
+    let restored_alice = alice.snapshot().expect("alice restored");
+    let restored_bob = bob.snapshot().expect("bob restored");
+    assert_eq!(restored_alice.group_id, alice_snapshot.group_id);
+    assert_eq!(restored_alice.epoch, alice_snapshot.epoch);
+    assert_eq!(restored_bob.group_id, bob_snapshot.group_id);
+    assert_eq!(restored_bob.epoch, bob_snapshot.epoch);
+
+    let after = alice
+        .encrypt(b"after both reboot")
+        .expect("encrypt after reboot");
+    assert_eq!(
+        bob.decrypt(&after).expect("decrypt after reboot"),
+        b"after both reboot"
+    );
+    let after_reply = bob
+        .encrypt(b"reply after reboot")
+        .expect("reply after reboot");
+    assert_eq!(
+        alice
+            .decrypt(&after_reply)
+            .expect("decrypt reply after reboot"),
+        b"reply after reboot"
+    );
+
+    assert!(
+        bob.decrypt(&after).is_err(),
+        "replay must fail after restore"
+    );
+    let mut tampered = after.clone();
+    let last = tampered.len() - 1;
+    tampered[last] ^= 0x01;
+    assert!(
+        bob.decrypt(&tampered).is_err(),
+        "tampered message must fail after restore"
+    );
+
+    let bad_state = br##"{"schema":"ss-mls-spike-state-v1","handle":"#alice","fingerprint":"00","signature_public_key":"00","group_id":null,"storage":{}}"##;
+    assert!(MlsClient::import_state(bad_state).is_err());
+}
