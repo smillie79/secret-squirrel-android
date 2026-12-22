@@ -52,7 +52,8 @@
   },
   "code_review_fixes": [
     "android_cleaner=true in uniffi.toml; generated binding uses Android API-34 SystemCleaner with JNA fallback instead of API-33 java.lang.ref.Cleaner",
-    "androidx.annotation:annotation:1.8.2 added to Android harness for generated RequiresApi import"
+    "androidx.annotation:annotation:1.8.2 added to Android harness for generated RequiresApi import",
+    "moved conditional Tor lab Gradle config to tools/torlab/torlab.gradle so default lint keeps GradleDependency warnings (0 errors / 42 warnings, check_lint_policy PASS) while lab build/lint still PASS"
   ],
   "instrumentation": {
     "device": "wr-api34(AVD) - 14",
