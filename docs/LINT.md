@@ -1,0 +1,91 @@
+# Android lint review — 0.2.8
+
+Command: `./gradlew --console=plain lintDebug`  
+Result at review time: **0 errors, 42 warnings** (down from 52 warnings at the start of
+the 0.2.8 review round).
+
+This file records the review of every lint warning and the disposition of each
+outstanding exception. Re-run lint before release; new warnings should be fixed or
+added here with a rationale.
+
+## Fixed during this review (10 warnings removed)
+
+| Issue | Fixed in | Resolution |
+|---|---|---|
+| `ExifInterface` (1) | `app/build.gradle`, `MainActivity.kt` | Replaced deprecated `android.media.ExifInterface` with `androidx.exifinterface:exifinterface:1.4.2` for image orientation handling. |
+| `CustomX509TrustManager` (1) | `CertificatePinner.kt` | Suppressed on `pinnedSocketFactory()` with justification: the custom manager delegates chain/hostname validation to Android's default `X509TrustManager` through `X509TrustManagerExtensions` and only adds the SPKI pin-set/expiry check; there is no validation bypass. |
+| `UseKtx` (2) | `MainActivity.kt` | Replaced `Uri.parse(url)` with `url.toUri()` and `Bitmap.createScaledBitmap(...)` with `cropped.scale(...)`. |
+| `SetTextI18n` (6) | `res/values/strings.xml`, `MainActivity.kt` | Moved the six literal `setText` strings into string resources (`pin_enter_six`, `pin_checking`, `call_relay_not_configured`, `report_ack`, `delete_ack`, `delete_identity_button`). |
+
+## Outstanding exceptions (42 warnings)
+
+### UnusedResources — 25 warnings
+
+**Decision: accepted for 0.2.8; remove or use in the 0.3.0 UI build.**
+
+Resources flagged:
+
+- `values/ss.xml`: `ss_honey` colour, `ss_message` and `ss_time` dimens;
+- `drawable/`: `ss_camera`, `ss_incoming`, `ss_mono`, `ss_moon`, `ss_notification`,
+  `ss_outgoing`, `ss_people`, `ss_plus`, `ss_sent`, `ss_smile`, `ss_type`;
+- `mipmap-hdpi/`: `ss_chatter`, `ss_chatter_fg`, `ss_dash`, `ss_dash_fg`, `ss_pip`,
+  `ss_pip_fg`, `ss_professor`, `ss_professor_fg`, `ss_vix`, `ss_vix_fg`;
+- `values/strings.xml`: `skeleton_subtitle`.
+
+These are delivered brand/mascot assets and design-token stubs kept for the remaining
+screens and fallback mascots. They contain no user data, code, permissions or network
+surface. Removing them during a privacy-hardening review would add asset churn with no
+security benefit; they are scheduled for pruning/usage during 0.3.0 UI work.
+
+### GradleDependency — 9 warnings
+
+**Decision: accepted; pinned versions are intentional for this reviewed build.**
+
+Newer versions are available for `androidx.core:core-ktx`, `androidx.appcompat:appcompat`,
+`com.google.android.material:material`, `androidx.constraintlayout:constraintlayout`,
+`androidx.lifecycle:lifecycle-runtime-ktx`, and the four `androidx.test` artifacts.
+Dependency upgrades are kept out of the privacy-hardening commit so the verified test
+results are attributable to the reviewed code. Re-evaluate and run the full unit,
+instrumented and lint suites before the Play release (or in a dedicated dependency PR).
+`androidx.exifinterface:exifinterface:1.4.2` was added only to fix the security-relevant
+`ExifInterface` warning and is at the current stable release.
+
+### IconLauncherShape — 5 warnings
+
+**Decision: accepted visual exception; follow-up with design.**
+
+`AndroidManifest.xml` uses `@mipmap/ss_shadow` as the round icon, and the five density
+PNGs are not circular. Launchers on Android 8+ use the adaptive icon; the non-circular
+round fallback is visible only on legacy/round-mask surfaces. A circular/adaptive round
+asset is a design follow-up, not a privacy or security issue.
+
+### MonochromeLauncherIcon — 1 warning
+
+**Decision: accepted; design follow-up.**
+
+`mipmap-anydpi-v26/ss_shadow.xml` has no `<monochrome>` layer, so themed-icon devices
+fall back to the normal adaptive icon. Adding a monochrome layer requires design sign-off
+on the themed rendering; it has no security impact.
+
+### VectorPath — 1 warning
+
+**Decision: accepted; static brand asset.**
+
+`drawable/ss_mono_swirl.xml` contains a 1,356-character vector path. It is a static
+brand/mascot vector, not an animated or repeated per-frame draw; performance impact is
+negligible. Re-optimize or rasterize only if profiling shows a problem.
+
+### ObsoleteSdkInt — 1 warning
+
+**Decision: accepted; conventional Android resource layout.**
+
+`mipmap-anydpi-v26/` is redundant with `minSdkVersion 29`, but it is the standard
+adaptive-icon folder emitted by Android Studio and tools. Merging folders is harmless
+busywork with no runtime or security effect; accepted.
+
+## Verification expectations
+
+- No `lint` warning is allowed to mask a security/privacy issue; the security-relevant
+  warnings found in this round (`ExifInterface`, `CustomX509TrustManager`, `UseKtx` /
+  `SetTextI18n`) were fixed or explicitly justified.
+- When 0.3.0 adds the relay/transport, re-run `lintDebug` and update this file.

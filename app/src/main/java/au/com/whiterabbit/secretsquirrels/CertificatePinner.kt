@@ -1,5 +1,6 @@
 package au.com.whiterabbit.secretsquirrels
 
+import android.annotation.SuppressLint
 import android.net.http.X509TrustManagerExtensions
 import java.security.KeyStore
 import java.security.MessageDigest
@@ -132,7 +133,12 @@ object CertificatePinner {
      * Fail-closed socket factory for [host]. The platform trust manager validates the
      * chain and hostname; the returned validated chain (including the trust anchor) is
      * then checked against the pin set and its expiry.
+     *
+     * The custom trust manager delegates all validation to Android's default
+     * X509TrustManager via X509TrustManagerExtensions and only adds the pin/expiry check;
+     * the lint warning about custom trust managers is intentionally suppressed.
      */
+    @SuppressLint("CustomX509TrustManager")
     fun pinnedSocketFactory(
         host: String,
         nowMillis: () -> Long = { System.currentTimeMillis() },

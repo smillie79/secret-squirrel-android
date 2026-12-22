@@ -3,4 +3,10 @@
     <string name="app_name">Secret Squirrel</string>
     <string name="skeleton_subtitle">Private chats, calls and voice notes</string>
     <string name="mascot_content_description">Shadow the Secret Squirrel</string>
+    <string name="pin_enter_six">Enter your 6-digit PIN.</string>
+    <string name="pin_checking">Checking…</string>
+    <string name="call_relay_not_configured">Could not connect — relay not configured.</string>
+    <string name="report_ack">I understand this conversation will be sent for review and this contact will be blocked</string>
+    <string name="delete_ack">I understand this cannot be undone</string>
+    <string name="delete_identity_button">Delete identity and history</string>
 </resources>

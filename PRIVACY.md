@@ -78,29 +78,44 @@ display name; if it is off, no display name is stored. If **Discoverable by phon
 **Discoverable by email** is on, the raw value is sent over HTTPS to the directory only to
 compute a keyed HMAC-SHA256 lookup hash; the raw phone number and email address are not
 stored or logged, and the edge and web proxies exclude the directory API from request
-logging and the CrowdSec/ModSecurity WAF body inspection. Search queries are sent over HTTPS, are not logged or stored,
-and results never show a matched phone number or email address. Search results include
-the identity's self-signed public card so your app can verify that the directory did not
-alter the handle, display name, avatar or fingerprint; entries created by older app
-versions without a card are labelled unverified. The directory processes your IP address
-in memory for rate limiting only and does not store or log it; limits apply per IP, per
-IPv4 /24 or IPv6 /64 prefix and globally. There is no bulk listing or contact upload.
-When you turn a discovery switch off, your next sync updates the directory and removes
-the corresponding hash. The app keeps a pending-sync flag until the directory confirms
-the change and retries after launch, after unlock and while the app is open. If the app
-cannot be reached, the stored profile expires automatically after 90 days without a
-refresh; deleting your identity attempts signed removal immediately.
+logging and the CrowdSec/ModSecurity WAF body inspection. Search queries are sent over
+HTTPS and processed in memory, are not stored or logged, and results never show a matched
+phone number or email address. Even though search queries are ephemeral, they are included
+in the Play Data Safety declaration as App activity → In-app search history (optional,
+processed ephemerally). Search results include the identity's self-signed public card so
+your app can verify that the directory did not alter the handle, display name, avatar or
+fingerprint. The app uses four distinct trust labels: legacy entries without a card are
+**Unverified identity**; a valid self-signed card is **Signed profile**; a contact whose
+safety number you have independently confirmed is **Verified contact**; and a saved key
+that has changed is **Identity changed — verification required**. The directory processes
+your IP address in memory for rate limiting only and does not store or log it; limits
+apply per IP, per IPv4 /24 or IPv6 /64 prefix and globally. There is no bulk listing or
+contact upload. When you turn a discovery switch off, your next sync updates the directory
+and removes the corresponding hash. The app keeps a pending-sync flag until the directory
+confirms the change and retries after launch, after unlock and while the app is open;
+completion callbacks re-check the privacy generation and identity epoch before clearing
+the flag, so a delayed response cannot override a newer change. If the directory cannot be
+reached, the stored profile expires automatically after 90 days without a refresh.
+Deleting your identity immediately erases the local identity and attempts signed directory
+removal; the app tells you whether directory removal was confirmed or is unconfirmed and
+awaiting automatic expiry. Operational directory backups are root-only snapshots retained
+for at most 30 days; expired rows are purged when a snapshot is restored, and a deleted or
+expired row may remain in an older snapshot until that snapshot is rotated out.
 
 **Nearby.** **Discoverable nearby** is off by default. While it is on and the app is
 open, the app answers same-Wi-Fi discovery probes with only a one-time random discovery
 ID and challenge; it does not send your handle, display name, fingerprint or avatar in
 response to a probe. A nearby user can send a reveal request tied to that one-time ID and
-challenge. Your phone shows a confirmation prompt, and your `#handle`, display name,
-public key fingerprint and mascot avatar key are sent only if you approve. Pending
-requests expire after 45 seconds, challenges are single-use, replies are rate-limited,
-and no persistent identifier is broadcast. No server is involved and no location
-permission is requested; nothing leaves the local network. The responder stops when the
-app is closed, backgrounded or the switch is turned off.
+challenge, carrying a fresh one-time ephemeral public key. Your phone shows a confirmation
+prompt, and your `#handle`, display name, public key, key fingerprint and mascot avatar key
+are sent only if you approve. The approved response is encrypted and authenticated with
+ephemeral P-256 ECDH, HKDF-SHA256 and AES-256-GCM, and signed with your identity key over a
+transcript that binds the approval to the requester's one-time key and nonce; tampered,
+replayed or redirected responses are rejected. Pending requests expire after 45 seconds,
+challenges are single-use, replies are rate-limited, and no persistent identifier is
+broadcast. No server is involved and no location permission is requested; nothing leaves
+the local network. The responder stops when the app is closed, backgrounded or the switch
+is turned off.
 
 **Permissions.** The app requests `INTERNET` for the directory and local-network search,
 and Wi-Fi state/multicast permissions for nearby discovery. It does not request

@@ -6,9 +6,35 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.security.KeyPair
+import java.security.KeyPairGenerator
+import java.security.MessageDigest
+import java.security.Signature
+import java.security.spec.ECGenParameterSpec
+import java.util.Base64
 
 class NearbyDiscoveryTest {
     private val fingerprint = "ab".repeat(32)
+
+    private fun ecKeyPair(): KeyPair =
+        KeyPairGenerator.getInstance("EC").apply {
+            initialize(ECGenParameterSpec("secp256r1"))
+        }.generateKeyPair()
+
+    private fun peerFor(pair: KeyPair, handle: String = "#pinkelephant", name: String = "Ian"): NearbyPeer {
+        val publicKey = Base64.getEncoder().encodeToString(pair.public.encoded)
+        val fp = MessageDigest.getInstance("SHA-256")
+            .digest(pair.public.encoded)
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        return NearbyPeer(handle, name, fp, "ss_shadow", publicKey)
+    }
+
+    private fun signer(pair: KeyPair): (ByteArray) -> String = { data ->
+        val signer = Signature.getInstance("SHA256withECDSA")
+        signer.initSign(pair.private)
+        signer.update(data)
+        Base64.getEncoder().encodeToString(signer.sign())
+    }
 
     @Test
     fun peerJsonRoundTrips() {
@@ -43,19 +69,30 @@ class NearbyDiscoveryTest {
     }
 
     @Test
-    fun settingsKeepNearbySwitch() {
-        val settings = SettingsState(discoverNearby = true)
+    fun settingsKeepNearbySwitchAndPendingSyncFlag() {
+        val settings = SettingsState(discoverNearby = true, directorySyncPending = true)
         val restored = SettingsState.fromJson(JSONObject(settings.toJson().toString()))
         assertTrue(restored.discoverNearby)
+        assertTrue(restored.directorySyncPending)
     }
 
     @Test
-    fun v1ProbeIsRejected() {
-        val old = JSONObject()
-            .put("t", NearbyWire.TYPE_PROBE)
-            .put("v", 1)
+    fun oldProbeAndRequestVersionsAreRejected() {
+        for (version in listOf(1, 2)) {
+            val oldProbe = JSONObject()
+                .put("t", NearbyWire.TYPE_PROBE)
+                .put("v", version)
+                .put("nonce", NearbyWire.newId())
+            assertNull(NearbyWire.parseProbe(oldProbe))
+        }
+        val oldRequest = JSONObject()
+            .put("t", NearbyWire.TYPE_REQUEST)
+            .put("v", 2)
+            .put("to", NearbyWire.newId())
+            .put("challenge", NearbyWire.newId())
+            .put("from", NearbyWire.newId())
             .put("nonce", NearbyWire.newId())
-        assertNull(NearbyWire.parseProbe(old))
+        assertNull(NearbyWire.parseRevealRequest(oldRequest))
     }
 
     @Test
@@ -79,38 +116,118 @@ class NearbyDiscoveryTest {
     }
 
     @Test
-    fun revealRequestAndResponseBindToEphemeralIds() {
+    fun revealRequestCarriesRequesterEphemeralKeyAndValidatesIt() {
         val toId = NearbyWire.newId()
         val challenge = NearbyWire.newId()
         val fromId = NearbyWire.newId()
         val fromNonce = NearbyWire.newId()
+        val requester = NearbyCrypto.newEphemeralKey()
         val requestJson = JSONObject(
-            NearbyWire.buildRevealRequest(toId, challenge, fromId, fromNonce)
+            NearbyWire.buildRevealRequest(
+                toId,
+                challenge,
+                fromId,
+                fromNonce,
+                requester.publicKeyBase64,
+            )
         )
         val request = NearbyWire.parseRevealRequest(requestJson)
         assertEquals(toId, request?.toId)
         assertEquals(challenge, request?.challenge)
         assertEquals(fromId, request?.fromId)
         assertEquals(fromNonce, request?.fromNonce)
-        assertNull(NearbyWire.parseRevealRequest(JSONObject().put("t", NearbyWire.TYPE_REQUEST).put("v", 2)))
+        assertEquals(requester.publicKeyBase64, request?.ephemeralPublicKey)
+        assertNull(
+            NearbyWire.parseRevealRequest(
+                JSONObject(requestJson.toString()).put("eph", "not-a-key")
+            )
+        )
+        assertNull(
+            NearbyWire.parseRevealRequest(
+                JSONObject(requestJson.toString()).put("eph", "")
+            )
+        )
+    }
 
-        val peer = NearbyPeer("#pinkelephant", "Ian", fingerprint, "ss_shadow")
-        val revealText = NearbyWire.buildReveal(peer, fromId, fromNonce)
-        assertNull(NearbyWire.parseReveal(JSONObject(revealText), NearbyWire.newId(), fromNonce))
-        assertNull(NearbyWire.parseReveal(JSONObject(revealText), fromId, NearbyWire.newId()))
-        assertEquals(peer, NearbyWire.parseReveal(JSONObject(revealText), fromId, fromNonce))
+    @Test
+    fun approvedRevealIsEncryptedSignedAndBoundToRequester() {
+        val responder = ecKeyPair()
+        val peer = peerFor(responder)
+        val requester = NearbyCrypto.newEphemeralKey()
+        val toId = NearbyWire.newId()
+        val nonce = NearbyWire.newId()
 
+        val revealText = NearbyWire.buildReveal(
+            peer,
+            toId,
+            nonce,
+            requester.publicKeyBase64,
+            signer(responder),
+        )
+        assertTrue(revealText != null)
+        val envelope = revealText!!
+        // No permanent identity fields appear in plaintext on the wire.
+        assertFalse(envelope.contains(peer.handle))
+        assertFalse(envelope.contains(peer.displayName))
+        assertFalse(envelope.contains(peer.fingerprint))
+        assertFalse(envelope.contains(peer.publicKey))
+
+        val parsed = NearbyWire.openReveal(
+            JSONObject(envelope),
+            toId,
+            nonce,
+            requester,
+        )
+        assertEquals(peer, parsed)
+
+        // Bound to the requester's nonce and ephemeral key.
+        assertNull(NearbyWire.openReveal(JSONObject(envelope), toId, NearbyWire.newId(), requester))
+        assertNull(
+            NearbyWire.openReveal(
+                JSONObject(envelope),
+                toId,
+                nonce,
+                NearbyCrypto.newEphemeralKey(),
+            )
+        )
+
+        // Tampered ciphertext fails GCM authentication.
+        val tampered = JSONObject(envelope)
+        val ciphertext = NearbyCrypto.b64d(tampered.getString("ct"))
+        ciphertext[0] = (ciphertext[0].toInt() xor 0x01).toByte()
+        tampered.put("ct", NearbyCrypto.b64(ciphertext))
+        assertNull(NearbyWire.openReveal(tampered, toId, nonce, requester))
+
+        // A response signed by a different identity key is rejected even though it
+        // decrypts with the same requester key.
+        val wrongSigner = NearbyWire.buildReveal(
+            peer,
+            toId,
+            nonce,
+            requester.publicKeyBase64,
+            signer(ecKeyPair()),
+        )
+        assertTrue(wrongSigner != null)
+        assertNull(NearbyWire.openReveal(JSONObject(wrongSigner!!), toId, nonce, requester))
+    }
+
+    @Test
+    fun declineBindsToEphemeralIds() {
+        val fromId = NearbyWire.newId()
+        val fromNonce = NearbyWire.newId()
         val decline = JSONObject(NearbyWire.buildDecline(fromId, fromNonce))
         assertTrue(NearbyWire.parseDecline(decline, fromId, fromNonce))
         assertFalse(NearbyWire.parseDecline(decline, fromId, NearbyWire.newId()))
     }
 
     @Test
-    fun wireTypesAndRevealPayloadAreVersioned() {
-        val peer = NearbyPeer("#pinkelephant", "Ian", fingerprint, "ss_shadow")
+    fun wireTypesAndPayloadAreVersioned() {
+        val responder = ecKeyPair()
+        val peer = peerFor(responder)
         val json = JSONObject(peer.toJson().toString())
-        assertEquals("ss-nearby-reveal", json.getString("t"))
-        assertEquals(2, json.getInt("v"))
+        assertEquals("ss-nearby-peer", json.getString("t"))
+        assertEquals(3, json.getInt("v"))
         assertNull(NearbyPeer.parse(JSONObject().put("t", "ss-nearby-peer").put("v", 1)))
+        assertNull(NearbyPeer.parse(JSONObject().put("t", "ss-nearby-reveal").put("v", 2)))
     }
 }
