@@ -136,14 +136,14 @@
         {
           "id": "licensing_review",
           "label": "Licensing review",
-          "status": "pending",
-          "evidence": "Draft inventory at spike/openmls/LICENSING.md: 159 Rust crates + JNA; MPL-2.0 items (hpke-rs, UniFFI) and JNA Apache-2.0 election flagged; release-owner/legal approval pending; no dependency committed"
+          "status": "complete",
+          "evidence": "Release owner Ian Smillie approved 2026-12-22: MPL-2.0 accepted for hpke-rs + UniFFI families, JNA Apache-2.0 elected; full notices generated at spike/openmls/THIRD-PARTY-NOTICES.md (159 entries, 106 license texts; generator scripts/generate_third_party_notices.py); re-run notices on app integration"
         },
         {
           "id": "android_integration",
           "label": "Android integration",
-          "status": "pending",
-          "evidence": "spike/openmls: arm64-v8a + x86_64 builds; x86_64 emulator probe, UniFFI Kotlin bridge and emulator+host relay peers PASS (21 checks including cold restart); ARM64 physical run pending"
+          "status": "complete",
+          "evidence": "spike/openmls: arm64-v8a + x86_64 builds; x86_64 emulator probe, UniFFI Kotlin bridge, emulator+host and Galaxy S24 (SM-S928B, Android 17, arm64-v8a) + host relay peers PASS 21/21 including cold restart; S24 native ARM64 probe PASS 14/14 (evidence/android-arm64-s24-probe.json, evidence/device-relay-s24-host.json); development-only app build integration is the next step"
         },
         {
           "id": "protocol_interoperability",
@@ -155,7 +155,7 @@
           "id": "production_verification",
           "label": "Production verification",
           "status": "pending",
-          "evidence": "Temporary relay two-process offline/recovery PASS on host; emulator+host peers and cold-restart state recovery PASS (device-relay-emulator-host.json); host 10,000-message protocol reliability PASS (10,000/10,000, 0 failures, replay/tamper rejected; host-10k-reliability.json); two physical phones, sustained relay/device 10k, physical matrix and independent review pending"
+          "evidence": "Temporary relay two-process offline/recovery PASS on host; emulator+host and S24+host peers and cold-restart state recovery PASS (device-relay-emulator-host.json, device-relay-s24-host.json); host 10,000-message protocol reliability PASS (10,000/10,000, 0 failures, replay/tamper rejected; host-10k-reliability.json); two physical phones (holding for spouse permission), sustained relay/device 10k, physical matrix and independent review pending"
         }
       ],
       "checks": [
