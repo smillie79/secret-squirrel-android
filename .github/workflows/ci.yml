@@ -44,7 +44,10 @@ jobs:
       - name: Validator self-test (F11 regression)
         run: python3 scripts/validate_test_reports.py --self-test
 
-      - name: E2EE policy and ADR gate
+      - name: Loop gate self-test (F13 regression)
+        run: python3 scripts/loop_gate.py --self-test
+
+      - name: E2EE policy and ADR decision check
         run: python3 scripts/check_e2ee_policy.py
 
       - name: Dependency checker self-test
