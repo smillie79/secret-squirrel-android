@@ -119,6 +119,41 @@ class ApkPolicyTests(unittest.TestCase):
         self.assertTrue(verify_apk.check_lab(Path("unused.apk"), bad, zipalign=False))
 
 
+class LedgerBenchmarkReportTests(unittest.TestCase):
+    def test_extracts_all_four_sizes(self):
+        script = HERE / "ledger_benchmark_report.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            logdir = root / "results" / "device"
+            logdir.mkdir(parents=True)
+            lines = []
+            for size in (1000, 10000, 50000, 100000):
+                row = {
+                    "messages": size,
+                    "payload_bytes": 32,
+                    "startup_load_ms": float(size) / 10.0,
+                    "write_save_ms": float(size) / 5.0,
+                    "write_commit_load_plus_save_ms": float(size) / 3.0,
+                    "recovery_total_ms": float(size) / 2.0,
+                    "load_peak_heap_mb": 1.0,
+                    "write_peak_heap_mb": 2.0,
+                    "recovery_peak_heap_mb": 3.0,
+                    "storage_amplification_ledger": 7.42,
+                }
+                lines.append("System.out: SS_LEDGER_BENCHMARK_RESULT " + json.dumps(row))
+            (logdir / "logcat-com.example.MlsDevLedgerBenchmarkInstrumentedTest-run.txt").write_text(
+                "\n".join(lines) + "\n"
+            )
+            out = root / "report.json"
+            subprocess.run(
+                [sys.executable, str(script), "--logcat-dir", str(root / "results"), "--out", str(out)],
+                check=True, capture_output=True, text=True,
+            )
+            report = json.loads(out.read_text())
+            self.assertEqual(report["sizes"], [1000, 10000, 50000, 100000])
+            self.assertEqual(len(report["results"]), 4)
+
+
 class DeployScriptTests(unittest.TestCase):
     def test_bootstrap_pair_creates_distinct_files_and_refuses_overwrite(self):
         script = HERE.parent / "deploy" / "bootstrap_pair.sh"

@@ -39,7 +39,9 @@ class MlsDevMessaging(
     inboxFileName: String = "ss_mls_dev_inbox.bin",
     journalFileName: String = "$stateFileName.journal",
     messagesFileName: String = "$stateFileName.messages",
-    private val faults: MlsDevFaults? = null
+    private val faults: MlsDevFaults? = null,
+    private val deliveryReceiptsEnabled: Boolean = true,
+    private val readReceiptsEnabled: Boolean = false
 ) : AutoCloseable {
     companion object {
         private const val WIPE_MARKER_SCHEMA = "ss-mls-dev-wipe-v1"
@@ -127,7 +129,8 @@ class MlsDevMessaging(
         val joinedGroups: List<String>,
         val messages: List<DecryptedMessage>,
         val rejected: List<RejectedEnvelope>,
-        val alreadyDelivered: List<String> = emptyList()
+        val alreadyDelivered: List<String> = emptyList(),
+        val receipts: List<MlsDevReceiptEvent> = emptyList()
     )
 
     private val appContext = context.applicationContext
@@ -191,6 +194,57 @@ class MlsDevMessaging(
         inbox.save(identityEpoch, newInbox)
         if (faultAfterAckWrite != null) faults?.hit(faultAfterAckWrite)
         journal.clear()
+    }
+
+    private fun encryptControlEnvelope(
+        toHandle: String,
+        receipt: MlsDevReceipt,
+        route: String
+    ): MlsDevEnvelope {
+        val control = MlsDevReceipts.encode(receipt.type, receipt.envelopeId)
+        val ciphertext = try {
+            client.encrypt(control)
+        } finally {
+            control.fill(0)
+        }
+        return MlsDevEnvelope.create(
+            from = handle,
+            to = toHandle,
+            kind = MlsDevEnvelope.KIND_APPLICATION,
+            ciphertext = ciphertext,
+            identityEpoch = identityEpoch
+        ).copy(route = route)
+    }
+
+    private fun applyReceipt(
+        ledger: List<MlsDevMessageRecord>,
+        receipt: MlsDevReceipt
+    ): MutableList<MlsDevMessageRecord> {
+        val result = ledger.toMutableList()
+        val index = result.indexOfFirst {
+            it.direction == MlsDevMessageDirection.OUTBOUND &&
+                it.envelopeId == receipt.envelopeId
+        }
+        if (index < 0) return result
+        val record = result[index]
+        val newState = when (receipt.type) {
+            MlsDevReceiptType.DELIVERY -> when (record.state) {
+                MlsDevDeliveryState.QUEUED,
+                MlsDevDeliveryState.RELAY_ACCEPTED -> MlsDevDeliveryState.DELIVERED
+                MlsDevDeliveryState.DELIVERED,
+                MlsDevDeliveryState.READ -> record.state
+            }
+            MlsDevReceiptType.READ -> if (!readReceiptsEnabled) {
+                record.state
+            } else when (record.state) {
+                MlsDevDeliveryState.QUEUED,
+                MlsDevDeliveryState.RELAY_ACCEPTED,
+                MlsDevDeliveryState.DELIVERED -> MlsDevDeliveryState.READ
+                MlsDevDeliveryState.READ -> MlsDevDeliveryState.READ
+            }
+        }
+        if (newState != record.state) result[index] = record.copy(state = newState)
+        return result
     }
 
     fun identity(): FfiPublicIdentity = client.identity()
@@ -376,6 +430,7 @@ class MlsDevMessaging(
         val delivered = ArrayList<DecryptedMessage>()
         val rejected = ArrayList<RejectedEnvelope>()
         val alreadyDelivered = ArrayList<String>()
+        val receiptEvents = ArrayList<MlsDevReceiptEvent>()
         var index = 0
         while (index < queued.size) {
             val envelope = queued[index]
@@ -437,6 +492,25 @@ class MlsDevMessaging(
                 MlsDevEnvelope.KIND_APPLICATION -> {
                     try {
                         val plaintext = client.decrypt(envelope.ciphertext)
+                        val control = MlsDevReceipts.decode(plaintext)
+                        if (control != null) {
+                            plaintext.fill(0)
+                            val remaining = queued.toMutableList().also { it.removeAt(index) }
+                            val updatedLedger = applyReceipt(ledger, control)
+                            commit(
+                                stateSealed = stateStore.exportSealed(client),
+                                newOutbox = outbox.load(identityEpoch),
+                                newInbox = remaining,
+                                newMessages = updatedLedger
+                            )
+                            ledger.clear()
+                            ledger.addAll(updatedLedger)
+                            queued.removeAt(index)
+                            receiptEvents.add(
+                                MlsDevReceiptEvent(envelope.id, control.type, control.envelopeId)
+                            )
+                            continue
+                        }
                         val remaining = queued.toMutableList().also { it.removeAt(index) }
                         val record = MlsDevMessageRecord(
                             envelopeId = envelope.id,
@@ -447,9 +521,20 @@ class MlsDevMessaging(
                             plaintext = plaintext
                         )
                         val newLedger = ledger.toMutableList().also { it.add(record) }
+                        val newOutbox = outbox.load(identityEpoch).toMutableList()
+                        if (deliveryReceiptsEnabled) {
+                            val receiptEnvelope = encryptControlEnvelope(
+                                envelope.from,
+                                MlsDevReceipt(MlsDevReceiptType.DELIVERY, envelope.id),
+                                envelope.route
+                            )
+                            if (newOutbox.none { it.id == receiptEnvelope.id }) {
+                                newOutbox.add(receiptEnvelope)
+                            }
+                        }
                         commit(
                             stateSealed = stateStore.exportSealed(client),
-                            newOutbox = outbox.load(identityEpoch),
+                            newOutbox = newOutbox,
                             newInbox = remaining,
                             newMessages = newLedger,
                             faultAfterState = MlsDevCrashPoint.AFTER_DECRYPT_BEFORE_INBOX_UPDATE
@@ -474,7 +559,7 @@ class MlsDevMessaging(
                 }
             }
         }
-        return DrainResult(joined, delivered, rejected, alreadyDelivered)
+        return DrainResult(joined, delivered, rejected, alreadyDelivered, receiptEvents)
     }
 
     /** Plaintext-free status views for explicit delivery-state tracking. */
@@ -542,9 +627,20 @@ class MlsDevMessaging(
             throw IllegalStateException("Cannot mark ${record.state} message as READ")
         }
         ledger[index] = record.copy(state = MlsDevDeliveryState.READ)
+        val newOutbox = outbox.load(identityEpoch).toMutableList()
+        if (readReceiptsEnabled && record.direction == MlsDevMessageDirection.INBOUND) {
+            val receiptEnvelope = encryptControlEnvelope(
+                record.peer,
+                MlsDevReceipt(MlsDevReceiptType.READ, record.envelopeId),
+                record.route
+            )
+            if (newOutbox.none { it.id == receiptEnvelope.id }) {
+                newOutbox.add(receiptEnvelope)
+            }
+        }
         commit(
             stateSealed = stateStore.exportSealed(client),
-            newOutbox = outbox.load(identityEpoch),
+            newOutbox = newOutbox,
             newInbox = inbox.load(identityEpoch),
             newMessages = ledger
         )

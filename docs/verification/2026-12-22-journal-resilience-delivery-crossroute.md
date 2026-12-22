@@ -40,9 +40,12 @@ explicit states:
 
 - **QUEUED:** outbound envelope in outbox + ledger record.
 - **RELAY_ACCEPTED:** outbox removed with gateway relay id recorded.
-- **DELIVERED:** recipient decrypted and persisted the message in its sealed ledger, or outbound
-  local transition after relay acceptance.
-- **READ:** explicitly marked after presentation; invalid/regressive transitions are rejected.
+- **DELIVERED:** recipient decrypted and durably persisted the message in its sealed ledger, then
+  returned an encrypted delivery receipt which advances the sender's outbound record; outbound
+  `markDelivered` remains available for explicit local tests.
+- **READ:** explicitly marked after presentation; when optional read receipts are enabled the
+  recipient returns an encrypted read receipt which advances the sender to READ. Read receipts
+  are disabled by default. Invalid/regressive transitions are rejected.
 
 Guarantees implemented and tested:
 - **Encrypted durable persistence before acknowledgement:** `drainInbox()` writes the decrypted
@@ -50,7 +53,11 @@ Guarantees implemented and tested:
   `TextLab Receive` sends remote ACK only after `drainInbox()` succeeds. A crash before ACK leaves
   the delivered record durable.
 - **Recovery of received but undisplayed messages:** `pendingInbound()` returns DELIVERED
-  inbound records (copies) after restart; `TextLab Receive` shows them once and marks READ.
+  inbound records (copies) after restart; `TextLab Receive` shows them once. Since the
+  `fix/mark-read-after-display` patch, `TextLab` no longer marks messages READ inside `Receive`:
+  the activity marks presented ids READ only after the UI has displayed the response, so leaving
+  the screen early leaves the message unread and recoverable; a crash immediately after display
+  may show it again rather than lose it.
   `MlsDevDeliveryGuaranteeInstrumentedTest` exercises 50 cycles with crash/reopen before
   display/ACK, 25 cycles with 3 consecutive restarts before READ, and inbound-journal crash
   recovery in `MlsDevCrashRecoveryInstrumentedTest` (100 cycles) now recovers the undisplayed
@@ -65,11 +72,20 @@ Guarantees implemented and tested:
   invalid transitions (e.g. `markDelivered` before relay acceptance, `markRead` before delivery,
   inbound `markDelivered`, regressing READ to DELIVERED).
 
-Production caveat: outbound `DELIVERED`/`READ` transitions are explicit local APIs in the lab;
-end-to-end delivery/read receipts between peers are not implemented yet and remain a production
-integration requirement. No durable production transcript or guaranteed end-to-end delivery is
-claimed. `TextLab` marks a message READ after constructing the displayed response, so the very
-small window between READ commit and on-screen render remains documented for production UI work.
+Encrypted receipts (added 2026-12-22 after review): `MlsDevReceipts` defines authenticated binary
+control frames carried inside MLS application messages (NUL+"SSR"+version + type + target
+envelope id); ciphertext is ordinary MLS application data, plaintext control frames are never
+stored as conversation entries, and receipts are processed by `drainInbox` with journaled ledger
+state updates. Delivery receipts are generated automatically inside the same durable-receive
+commit (disabled only via explicit `deliveryReceiptsEnabled=false`) and `TextLab Receive` flushes
+queued receipts on the current route. Read receipts are optional, disabled by default in
+`MlsDevMessaging` and via an unchecked `TextLab` checkbox; when enabled, `markRead` on an inbound
+message encrypts and queues a read receipt (sent on the next Receive/Retry) and the sender applies
+it only when read receipts are enabled. `MlsDevReceiptsInstrumentedTest` covers control-frame
+encoding, encrypted delivery receipt round-trip, disabled/enabled read receipts, ignored read
+receipts when disabled, and no duplicate conversation entries. Caveat: receipts are MLS messages
+and therefore also subject to route affinity and the same group ratchet/out-of-order limits; no
+production end-to-end delivery guarantee or durable transcript is claimed.
 
 Instrumentation results (API 34 emulator, lab build):
 - `MlsDevDeliveryGuaranteeInstrumentedTest`: **3/3 PASS** (50-cycle durable/undisplayed test
@@ -87,8 +103,8 @@ Instrumentation results (API 34 emulator, lab build):
 | Question | Decision / verified behaviour |
 |---|---|
 | Can Alice on Tor and Bob on direct communicate? | **No.** Tor and direct are separate gateway mailbox stores, credentials, transport epochs and `X-Lab-Route` namespaces. Pairing key packages are route-scoped too. |
-| Does either party need to change routes? | **Yes.** Both phones must use the same route (default Tor). Switching is manual after the direct warning/credential step or returning to Tor; there is no automatic switching or fallback. |
-| Can messages become stranded? | **Yes, temporarily/by TTL.** A message sent on a route stays in that route's mailbox until the recipient uses that route or TTL expiry. Sender state shows relay accepted, not delivered, while the recipient is on the other route; the route-bound queue head blocks sending a Tor item via direct. |
+| Does either party need to change routes? | **Yes.** Both phones must use the same route (default Tor). Switching is manual after the direct warning/credential step or returning to Tor; there is no automatic switching or fallback. **For the first two-phone hardware test, keep both phones on Tor**; the direct route is reserved for isolated lab tests/fresh epochs. |
+| Can messages become stranded or lost? | **Yes — loss is possible, not merely delay.** A message sent on a route stays in that route's mailbox until the recipient uses that route or TTL expiry. Sender state shows relay accepted, not delivered, while the recipient is on the other route; the route-bound queue head blocks sending a Tor item via direct. Worse, using the same MLS group across both routes while newer messages arrive on the active route can advance the group ratchet beyond the key-retention window, so an older queued message on the other route becomes undecryptable. TextLab/README now warn explicitly not to switch routes mid-conversation; route preference negotiation is a production design item, not implemented in this lab. |
 | Does retrieving messages expose previously isolated activity? | **Not across route mailboxes.** Host integration test confirms direct inbox does not return Tor envelope ids, direct cannot ACK a Tor id, and Tor inbox does not return direct envelopes. Separate credentials/epochs/connection pools and route-scoped stores prevent cross-route retrieval. Same verified MLS identity/group persists across route switches by design, and the gateway operator/infrastructure could still correlate if both routes are used; the unlinkability limitation in the README remains. |
 
 Host gateway integration test (`tools/torlab/test/check.py`) now explicitly sends Alice->Bob on

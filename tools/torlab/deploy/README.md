@@ -19,7 +19,9 @@ sudo chmod -R g+rX,o-rwx /opt/secret-squirrel-lab
 ```
 
 Use a dedicated DNS hostname and publicly trusted TLS certificate/full chain for the gateway.
-Keep the private key readable only by root and the gateway group:
+Use a boring, non-descriptive hostname: publicly trusted certificates are published in
+Certificate Transparency logs, so anyone can discover the name. Keep the private key readable
+only by root and the gateway group:
 
 ```sh
 sudo install -m 640 -o root -g ssgateway fullchain.pem /etc/ss-torlab/fullchain.pem
@@ -101,8 +103,11 @@ ss -ltnp | grep 9443
 - With Orbot stopped, capture device traffic/DNS and confirm no direct relay connection or DNS
   lookup for the relay hostname from the lab. Restart Orbot/retry with a bridge.
 - Test wrong/rotated primary and backup pins, network transitions (Wi-Fi ↔ mobile), sleep/battery
-  recovery, and two-phone pairing/messaging. Never commit real tokens, hostnames, private keys
-  or captures containing personal data.
+  recovery, and two-phone pairing/messaging. For the first two-phone test keep both phones on
+  Tor; do not switch routes mid-conversation. Never commit real tokens, hostnames, private keys
+  or captures containing personal data. Check `git status` before every commit, stage explicit
+  paths rather than `git add .` while gateway files/tokens exist, and enable GitHub push
+  protection as an extra check (do not rely on it to catch random-hex tokens).
 
 ## 6. Retention and teardown
 

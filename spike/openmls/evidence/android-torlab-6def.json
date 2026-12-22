@@ -18,8 +18,8 @@
     "no_duplicate_entries": true,
     "sealed_at_rest": true,
     "states": ["QUEUED", "RELAY_ACCEPTED", "DELIVERED", "READ"],
-    "outbound_delivered_read_note": "local explicit transitions in lab; end-to-end encrypted receipts are not yet implemented and remain production integration work",
-    "textlab_receive": "acks only after drainInbox durable commit; shows result.messages + pendingInbound deduped by envelope id and marks READ after building display output",
+    "outbound_delivered_read_note": "superseded 2026-12-22: encrypted MLS delivery receipts are automatic and optional read receipts are implemented (disabled by default); see docs/verification/2026-12-22-mark-read-receipts-ledger-benchmark.md",
+    "textlab_receive": "acks only after drainInbox durable commit; shows result.messages + pendingInbound deduped by envelope id; since fix/mark-read-after-display the activity calls markPresentedRead only after the response is on screen",
     "delivery_tests": {
       "durable_before_ack_undisplayed_recovery": "PASS 50 cycles",
       "explicit_state_transitions_no_duplicates": "PASS",

@@ -15,7 +15,12 @@ private fun ByteArray.b64() = Base64.encodeToString(this, Base64.NO_WRAP)
 private fun String.bytes64() = Base64.decode(this, Base64.NO_WRAP)
 
 /** One lab pair per epoch. MLS state stays exclusively in MlsDevStore. */
-private class PairStore(val context: Context, val me: String, val token: String) {
+private class PairStore(
+    val context: Context,
+    val me: String,
+    val token: String,
+    val readReceipts: Boolean = false
+) {
     private val peer = if (me=="#lab-a") "#lab-b" else "#lab-a"
     // Messaging identity epoch: independent of transport credentials/epochs.
     private val identityEpoch = LabConfig.EPOCH
@@ -24,7 +29,8 @@ private class PairStore(val context: Context, val me: String, val token: String)
     @Volatile var presented: List<String> = emptyList()
         private set
     private fun open()=MlsDevMessaging(context,me,identityEpoch,prefix+"_key",
-        prefix+"_state.bin",prefix+"_out.bin",prefix+"_in.bin")
+        prefix+"_state.bin",prefix+"_out.bin",prefix+"_in.bin",
+        deliveryReceiptsEnabled = true, readReceiptsEnabled = readReceipts)
     /** Call only after the Receive result is on screen. Local only; no network. */
     fun markPresentedRead() {
         val ids=presented
@@ -106,7 +112,7 @@ private class PairStore(val context: Context, val me: String, val token: String)
                     val result=session.drainInbox()
                     // Never acknowledge rejected or unrecognised items. Acknowledged
                     // only after the encrypted durable ledger commit inside drainInbox.
-                    val accepted=(result.messages.map { it.envelopeId }+result.alreadyDelivered).toSet()
+                    val accepted=(result.messages.map { it.envelopeId }+result.alreadyDelivered+result.receipts.map { it.envelopeId }).toSet()
                     var pending=0
                     for((i,item) in incoming.withIndex()) {
                         if(item.id !in accepted && !(item.kind==MlsDevEnvelope.KIND_WELCOME &&
@@ -114,6 +120,11 @@ private class PairStore(val context: Context, val me: String, val token: String)
                         try { check(request("ack",JSONObject().put("id",receipts[i])).getBoolean("acked")) }
                         catch (_:Exception) { pending++ }
                     }
+                    // Send any encrypted delivery receipts queued by drainInbox, and any
+                    // optional read receipts left from earlier display, on this route.
+                    val receiptFlush=if(session.outboxEnvelopes().isNotEmpty())
+                        runCatching { flush() }.getOrElse { "Receipts queued; use Retry queue." }
+                    else ""
                     // Recover received-but-undisplayed messages from the ledger and
                     // show each envelope id at most once.
                     val shown=LinkedHashMap<String,MlsDevMessaging.DecryptedMessage>()
@@ -127,7 +138,8 @@ private class PairStore(val context: Context, val me: String, val token: String)
                     // Not READ yet: the screen may already be gone. The activity
                     // marks these only after it has actually shown the text.
                     presented=shown.keys.toList()
-                    return "Joined ${result.joinedGroups.size} • received ${result.messages.size} • already delivered ${result.alreadyDelivered.size} • rejected ${result.rejected.size} • unconfirmed ACKs $pending\n"+lines
+                    return "Joined ${result.joinedGroups.size} • received ${result.messages.size} • already delivered ${result.alreadyDelivered.size} • receipts ${result.receipts.size} • rejected ${result.rejected.size} • unconfirmed ACKs $pending\n"+lines+
+                        (if(receiptFlush.isNotEmpty()) "\n"+receiptFlush else "")
                 }
                 else -> error("Unexpected operation")
             }
@@ -165,14 +177,14 @@ class TextLab : Activity() {
         label("Secret Squirrel   /   Text lab").textSize=24f
         label("Development only. Use synthetic data. This screen covers test texts and keys only. No background delivery. Other features keep their existing routes.")
         label("Tor and direct use separate transport credentials, epochs and connection pools. They keep the same verified messaging identity; separate credentials do not guarantee unlinkability if the same mailbox, identity or traffic patterns are exposed on both routes.")
-        label("Strict route affinity: both phones must use the same route. A message stays on the route it was sent on and is not visible on the other route. States: queued → relay accepted → delivered (durably stored) → read.")
+        label("Strict route affinity: both phones must use the same route. A message stays on the route it was sent on and is not visible on the other route. For the first two-phone test keep both phones on Tor. Do not switch routes mid-conversation: older messages left on the other route can become undecryptable after newer group traffic; messages are not migrated between routes. States: queued → relay accepted → delivered (durably stored) → read.")
         mode=label("")
         status=label("").apply { setTextIsSelectable(true) }
         reset()
         button("Use Tor only") { reset(); credential.text.clear() }
         button("Allow direct WSS…") {
             AlertDialog.Builder(this).setTitle("Expose this connection’s IP?")
-                .setMessage("Direct WSS uses a separate transport credential and epoch, but keeps the same messaging identity. The relay and network observers can see your IP and may still link it to your identity, mailbox contents or traffic patterns. Direct access ends when you leave this screen. Tor-queued messages stay on Tor. Enter your direct token; Tor tokens are rejected on direct.")
+                .setMessage("Direct WSS uses a separate transport credential and epoch, but keeps the same messaging identity. The relay and network observers can see your IP and may still link it to your identity, mailbox contents or traffic patterns. Direct access ends when you leave this screen. Tor-queued messages stay on Tor. Do not switch routes mid-conversation for the first two-phone test: older messages on the other route can become undecryptable after newer group traffic. Enter your direct token; Tor tokens are rejected on direct.")
                 .setNegativeButton("Keep Tor only",null)
                 .setPositiveButton("Use direct WSS") { _,_ ->
                     reset(); credential.text.clear(); route.confirmDirect()
@@ -180,6 +192,11 @@ class TextLab : Activity() {
                 }.show()
         }
         val role=CheckBox(this).apply { text="This phone is B (unchecked = A)"; col.addView(this) }
+        val readReceipts=CheckBox(this).apply {
+            text="Optional encrypted read receipts (off by default; sent on next Receive/Retry)"
+            isChecked=false
+            col.addView(this)
+        }
         fun field(prompt:String)=EditText(this).apply {
             hint=prompt; isSaveEnabled=false; inputType=android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
@@ -202,9 +219,10 @@ class TextLab : Activity() {
                     val who=if(role.isChecked) "#lab-b" else "#lab-a"
                     val f=fp.text.toString().trim()
                     val text=msg.text.toString()
+                    val rr=readReceipts.isChecked
                     status.text="Working via ${ticket.mode}…"
                     worker.execute {
-                        val store=PairStore(applicationContext,who,token)
+                        val store=PairStore(applicationContext,who,token,rr)
                         val result=runCatching { store.run(op,f,text,ticket,wire) }
                         runOnUiThread {
                             busy=false
