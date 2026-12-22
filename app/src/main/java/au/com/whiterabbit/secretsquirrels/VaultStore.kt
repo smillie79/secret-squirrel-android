@@ -44,6 +44,7 @@ class VaultStore(context: Context) {
     private val attemptsFile = File(filesDir, "ss_pin_attempts.json")
     /** Kept outside the vault because it must be readable before the PIN is entered. */
     private val lockPrefsFile = File(filesDir, "ss_lock_prefs.json")
+    private val cleanupPendingFile = File(filesDir, "ss_cleanup_pending.json")
     private val unreadableVault = File(filesDir, "ss_vault.unreadable.bin")
     private val unreadableMedia = File(filesDir, "ss_media.unreadable")
 
@@ -363,27 +364,130 @@ class VaultStore(context: Context) {
 
     /** Removes leftover camera captures and any temp files from older builds. */
     fun cleanupTemp() {
-        File(cacheDir, CAPTURE_DIR).deleteRecursively()
+        cleanupTempVerified()
+    }
+
+    private fun cleanupTempVerified(): Boolean {
+        val capture = File(cacheDir, CAPTURE_DIR)
+        val legacyVault = File(cacheDir, "ss_vault.bin")
+        val legacyTmp = File(cacheDir, "ss_vault.tmp")
+        val legacyMedia = File(cacheDir, "ss_media")
+        runCatching { capture.deleteRecursively() }
+        runCatching { legacyVault.delete() }
+        runCatching { legacyTmp.delete() }
+        runCatching { legacyMedia.deleteRecursively() }
         cacheDir.listFiles()?.forEach { f ->
-            if (f.isFile && f.name.startsWith("ss_tmp_")) f.delete()
+            if (f.isFile && f.name.startsWith("ss_tmp_")) runCatching { f.delete() }
+        }
+        val tempFilesLeft = cacheDir.listFiles()?.any { it.isFile && it.name.startsWith("ss_tmp_") } == true
+        return !capture.exists() && !legacyVault.exists() && !legacyTmp.exists() &&
+            !legacyMedia.exists() && !tempFilesLeft
+    }
+
+    // ------------------------------------------------------------ cleanup marker
+
+    private fun cleanupMarkerFiles(): List<File> {
+        val base = cleanupPendingFile.path
+        return listOf(cleanupPendingFile, File("$base.bak"), File("$base.new"))
+    }
+
+    /** True when an identity deletion was interrupted or left unrecoverable artifacts. */
+    fun hasPendingCleanup(): Boolean = cleanupMarkerFiles().any { it.exists() }
+
+    @Synchronized
+    fun readPendingCleanup(): CleanupPendingRecord? {
+        for (file in cleanupMarkerFiles()) {
+            if (!file.exists()) continue
+            try {
+                return CleanupPendingRecord.fromJson(JSONObject(file.readText()))
+            } catch (_: Exception) {
+            }
+        }
+        return null
+    }
+
+    /**
+     * Persist the cleanup intent before directory removal or local wiping. The marker
+     * survives process death and is only removed after every wipe check succeeds.
+     */
+    @Synchronized
+    fun markCleanupPending(directoryStatus: String): Boolean {
+        val startedAt = readPendingCleanup()?.startedAt ?: System.currentTimeMillis()
+        return try {
+            writeAtomic(
+                AtomicFile(cleanupPendingFile),
+                CleanupPendingRecord(directoryStatus, startedAt).toJson().toString().toByteArray(Charsets.UTF_8)
+            )
+            cleanupPendingFile.exists()
+        } catch (_: Exception) {
+            false
         }
     }
 
     @Synchronized
-    fun wipe() {
-        atomicVault.delete()
-        mediaDir.deleteRecursively()
-        unreadableVault.delete()
-        unreadableMedia.deleteRecursively()
-        attemptsFile.delete()
-        lockPrefsFile.delete()
-        cleanupTemp()
-        IdentityKeyStore.deleteKey()
-        deleteVaultKey()
+    fun updatePendingCleanup(directoryStatus: String): Boolean = markCleanupPending(directoryStatus)
+
+    @Synchronized
+    fun clearPendingCleanup(): Boolean {
+        for (file in cleanupMarkerFiles()) {
+            runCatching { if (file.exists()) file.delete() }
+        }
+        return cleanupMarkerFiles().none { it.exists() }
+    }
+
+    /**
+     * Delete all local vault material and verify the result. Filesystem and Keystore
+     * work is blocking: callers must invoke this on an IO thread. A failed wipe leaves
+     * the cleanup marker in place so the next launch retries it.
+     */
+    @Synchronized
+    fun wipe(): LocalWipeResult {
+        runCatching { atomicVault.delete() }
+        val vaultBase = vaultFile.path
+        val vaultCandidates = listOf(vaultFile, File("$vaultBase.bak"), File("$vaultBase.new"))
+        for (file in vaultCandidates) {
+            runCatching { if (file.exists()) file.delete() }
+        }
+        val vaultFilesRemoved = vaultCandidates.none { it.exists() }
+        val mediaRemoved = deleteTreeVerified(mediaDir)
+        val unreadableVaultRemoved = deleteFileVerified(unreadableVault)
+        val unreadableMediaRemoved = deleteTreeVerified(unreadableMedia)
+        val pinAttemptsRemoved = deleteFileVerified(attemptsFile)
+        val lockPrefsRemoved = deleteFileVerified(lockPrefsFile)
+        val tempRemoved = cleanupTempVerified()
+        val identityKeyAbsent = IdentityKeyStore.deleteKey()
+        val vaultKeyAbsent = deleteVaultKey()
         dataKey?.fill(0)
         dataKey = null
         clearPin()
         locked = null
+        val coreSuccess = vaultFilesRemoved && mediaRemoved && unreadableVaultRemoved &&
+            unreadableMediaRemoved && pinAttemptsRemoved && lockPrefsRemoved && tempRemoved &&
+            identityKeyAbsent && vaultKeyAbsent
+        // Keep the retry marker on failure; clear and verify it only after a clean wipe.
+        val markerCleared = if (coreSuccess) clearPendingCleanup() else true
+        return LocalWipeResult(
+            vaultFilesRemoved = vaultFilesRemoved,
+            mediaRemoved = mediaRemoved,
+            unreadableVaultRemoved = unreadableVaultRemoved,
+            unreadableMediaRemoved = unreadableMediaRemoved,
+            pinAttemptsRemoved = pinAttemptsRemoved,
+            lockPrefsRemoved = lockPrefsRemoved,
+            tempRemoved = tempRemoved,
+            identityKeyAbsent = identityKeyAbsent,
+            vaultKeyAbsent = vaultKeyAbsent,
+            pendingMarkerCleared = markerCleared,
+        )
+    }
+
+    private fun deleteFileVerified(file: File): Boolean {
+        runCatching { if (file.exists()) file.delete() }
+        return !file.exists()
+    }
+
+    private fun deleteTreeVerified(file: File): Boolean {
+        runCatching { if (file.exists()) file.deleteRecursively() }
+        return !file.exists()
     }
 
     // ------------------------------------------------------- PIN attempt limit
@@ -496,12 +600,15 @@ class VaultStore(context: Context) {
         return generator.generateKey()
     }
 
-    private fun deleteVaultKey() {
-        try {
+    /** Deletes the vault Keystore key and verifies the alias is gone. */
+    private fun deleteVaultKey(): Boolean {
+        return try {
             val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
             if (ks.containsAlias(VAULT_KEY_ALIAS)) ks.deleteEntry(VAULT_KEY_ALIAS)
-        } catch (e: Exception) {
-            // Nothing to delete.
+            val verify = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            !verify.containsAlias(VAULT_KEY_ALIAS)
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -603,12 +710,15 @@ object IdentityKeyStore {
         false
     }
 
-    fun deleteKey() {
-        try {
+    /** Deletes the identity key and verifies the alias is absent afterwards. */
+    fun deleteKey(): Boolean {
+        return try {
             val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
             if (ks.containsAlias(IDENTITY_KEY_ALIAS)) ks.deleteEntry(IDENTITY_KEY_ALIAS)
-        } catch (e: Exception) {
-            // Nothing to delete.
+            val verify = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            !verify.containsAlias(IDENTITY_KEY_ALIAS)
+        } catch (_: Exception) {
+            false
         }
     }
 

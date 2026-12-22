@@ -76,52 +76,20 @@ fi
 echo "Running unit tests, lint, signed release builds and device instrumentation on $SERIAL..."
 ./gradlew --console=plain clean testDebugUnitTest lintDebug assembleRelease bundleRelease connectedDebugAndroidTest
 
-# Validate reports explicitly: a missing or empty report must fail evidence generation.
-UNIT_SUMMARY="$(python3 - <<'PY'
-import glob
-import sys
-import xml.etree.ElementTree as ET
-
-paths = sorted(glob.glob('app/build/test-results/testDebugUnitTest/*.xml'))
-if not paths:
-    sys.exit('ERROR: JVM unit test reports are missing (no XML files).')
-tests = failures = errors = skipped = 0
-for path in paths:
-    root = ET.parse(path).getroot()
-    tests += int(root.attrib.get('tests', 0))
-    failures += int(root.attrib.get('failures', 0))
-    errors += int(root.attrib.get('errors', 0))
-    skipped += int(root.attrib.get('skipped', 0))
-if tests == 0:
-    sys.exit('ERROR: JVM unit test reports contain zero tests.')
-if failures or errors:
-    sys.exit(f'ERROR: JVM unit test reports contain failures={failures}, errors={errors}.')
-print(f'{len(paths)} report files; {tests} tests, {failures} failures, {errors} errors, {skipped} skipped')
-PY
-)" || { echo "ERROR: JVM unit test report validation failed." >&2; exit 1; }
-
-CONNECTED_SUMMARY="$(python3 - <<'PY'
-import glob
-import sys
-import xml.etree.ElementTree as ET
-
-paths = sorted(glob.glob('app/build/outputs/androidTest-results/connected/**/*.xml', recursive=True))
-if not paths:
-    sys.exit('ERROR: connected instrumentation test reports are missing (no XML files).')
-tests = failures = errors = skipped = 0
-for path in paths:
-    root = ET.parse(path).getroot()
-    tests += int(root.attrib.get('tests', 0))
-    failures += int(root.attrib.get('failures', 0))
-    errors += int(root.attrib.get('errors', 0))
-    skipped += int(root.attrib.get('skipped', 0))
-if tests == 0:
-    sys.exit('ERROR: connected instrumentation reports contain zero tests.')
-if failures or errors:
-    sys.exit(f'ERROR: connected instrumentation reports contain failures={failures}, errors={errors}.')
-print(f'{len(paths)} report files; {tests} tests, {failures} failures, {errors} errors, {skipped} skipped')
-PY
-)" || { echo "ERROR: connected instrumentation report validation failed." >&2; exit 1; }
+# Validate reports explicitly: missing/empty/all-skipped reports, unexpected skips and
+# missing mandatory named test cases must all fail evidence generation.
+python3 scripts/validate_test_reports.py --self-test || {
+  echo "ERROR: test-report validator self-test failed." >&2
+  exit 1
+}
+UNIT_SUMMARY="$(python3 scripts/validate_test_reports.py unit)" || {
+  echo "ERROR: JVM unit test report validation failed." >&2
+  exit 1
+}
+CONNECTED_SUMMARY="$(python3 scripts/validate_test_reports.py instrumentation)" || {
+  echo "ERROR: connected instrumentation report validation failed." >&2
+  exit 1
+}
 
 LINT_REPORT="$ROOT/app/build/reports/lint-results-debug.txt"
 if [[ ! -s "$LINT_REPORT" ]]; then
