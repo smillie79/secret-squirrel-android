@@ -163,16 +163,8 @@ dependencies {
     }
 }
 
-// Isolated text lab. A normal build never loads the endpoint file.
+// Isolated text lab. Keep the conditional logic in a separate script so Lint's
+// GradleDependency detector still analyses the default build's dependencies.
 if (project.findProperty("ssTorLab")?.toString() == "true") {
-    if (!mlsSpike) throw new GradleException("Text lab requires -PssMlsSpike=true")
-    def cfg = rootProject.file(".torlab-local")
-    if (!new File(cfg, "LabConfig.kt").isFile()) throw new GradleException("Run tools/torlab/configure.py first")
-    android.buildTypes.debug.applicationIdSuffix = ".torlab"
-    android.sourceSets.debug.java.srcDir("src/torLab/java")
-    android.sourceSets.debug.java.srcDir(cfg)
-    android.sourceSets.debug.manifest.srcFile("src/torLab/AndroidManifest.xml")
-    android.sourceSets.androidTest.java.srcDir("src/torLabTest/java")
-    dependencies { debugImplementation "com.squareup.okhttp3:okhttp:4.12.0" }
-    androidComponents.beforeVariants(androidComponents.selector().withBuildType("release")) { v -> v.enable = false }
+    apply from: rootProject.file("tools/torlab/torlab.gradle")
 }
