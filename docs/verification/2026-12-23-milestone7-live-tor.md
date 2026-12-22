@@ -6,11 +6,11 @@ Production tracks, vault, chat UI and production E2EE claims are unchanged.
 
 ## Environment
 
-- **Gateway:** dedicated CT102 `gw-01` (10.2.60.190, VLAN60, 1 GiB, 2 cores),
-  description "Secret Squirrel Milestone 7 lab gateway (dev only)". `ss-torlab-gateway.service`
-  active on `127.0.0.1:9443`; Tor 0.4.9.15 active with a v3 onion service mapping 443 to
-  `127.0.0.1:9443`; four distinct route token files; separate TOR/DIRECT transport epochs
-  (303/404) matching the lab APK; pfSense egress-only rules for `gw-01` DNS/NTP/HTTP/HTTPS/Tor.
+- **Gateway:** dedicated, private, non-production lab host on an isolated network, with no
+  public inbound service. A hardened gateway service listens on loopback `127.0.0.1:9443`;
+  Tor 0.4.9.15 runs a v3 onion service mapping 443 to that loopback port. Four distinct
+  route token files and separate TOR/DIRECT transport epochs are configured; host firewall
+  rules permit only the egress the gateway and Tor require.
 - **Certificates:** two publicly trusted Let's Encrypt ECDSA P-384 certificates for the lab
   hostname (primary and backup, different keys, valid to 2027-03-22); the gateway served the
   primary cert at the start and end of testing.
@@ -64,9 +64,10 @@ reinstalled. The temporary wrong-pin APKs were kept only outside the repository.
 - Two-instance validation used **two Android emulators**, not two physical phones. Physical
   two-phone Tor pairing/messaging, the S24 physical run and the physical two-phone Nearby matrix
   (F05) remain pending device availability and owner consent.
-- Direct WSS was reached through a temporary restricted TCP passthrough on `gw-01` plus an
-  emulator `iptables` DNAT/`adb reverse` test harness; it was **not** exposed on the public WAN.
-  The passthrough, host forwarder, DNAT rules and reverse tunnels were removed after testing.
+- Direct WSS was reached through a temporary restricted TCP passthrough on the lab gateway
+  plus an emulator `iptables` DNAT/`adb reverse` test harness; it was **not** exposed on the
+  public WAN. The passthrough, host forwarder, DNAT rules and reverse tunnels were removed
+  after testing.
 - Not yet exercised: WebTunnel (not offered in this Orbot build's built-in bridge list; custom
   bridges would be needed), Wi-Fi ↔ mobile-network handover, Doze/battery optimisation, a
   24-hour reliability run, and physical-device Keystore/backup behaviour.
