@@ -249,6 +249,38 @@ class PrivacyStateTests(unittest.TestCase):
             self.assertIn("PASS privacy state", run.stdout)
 
 
+class TransportModeStateMachineTests(unittest.TestCase):
+    def test_transport_modes_java_regression(self):
+        if shutil.which("javac") is None or shutil.which("java") is None:
+            self.skipTest("JDK not available")
+        repo = HERE.parents[2]
+        base = repo / "app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev"
+        sources = [
+            base / "offline/OfflineConnectivity.java",
+            base / "TransportModeStateMachine.java",
+            HERE / "TransportModeStateMachineTest.java",
+        ]
+        with tempfile.TemporaryDirectory() as out:
+            compiled = subprocess.run(
+                ["javac", "-d", out, *map(str, sources)],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(compiled.returncode, 0, compiled.stderr)
+            run = subprocess.run(
+                [
+                    "java",
+                    "-cp",
+                    out,
+                    "au.com.whiterabbit.secretsquirrels.mlsdev.TransportModeStateMachineTest",
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertIn("PASS transport mode state machine", run.stdout)
+
+
 class BenchmarkReportTests(unittest.TestCase):
     def test_parses_ab_records_and_computes_percentiles(self):
         lines = [

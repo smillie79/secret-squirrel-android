@@ -129,7 +129,7 @@ jobs:
           python3 -B tools/torlab/test/check.py
           python3 -B tools/torlab/test/config.py
           classes=$(mktemp -d)
-          javac -d "$classes" app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/*.java tools/torlab/test/Probe.java
+          javac -d "$classes" app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/*.java app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/offline/*.java tools/torlab/test/Probe.java
           java -cp "$classes" au.com.whiterabbit.secretsquirrels.mlsdev.Probe
           (cd spike/openmls/relay && python3 -B -m unittest -q test_relay)
           mkdir -p build/evidence
