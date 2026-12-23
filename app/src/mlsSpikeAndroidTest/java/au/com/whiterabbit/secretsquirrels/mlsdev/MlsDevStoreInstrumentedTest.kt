@@ -48,6 +48,7 @@ class MlsDevStoreInstrumentedTest {
             File(context.filesDir, name).delete()
             File(context.filesDir, "$name.bak").delete()
             File(context.filesDir, "$name.new").delete()
+            File(context.filesDir, MlsDevStore.setupMarkerName(name)).delete()
         }
         MlsDevKeystore(keyAlias).deleteKey()
         MlsDevKeystore(bobKeyAlias).deleteKey()
@@ -182,5 +183,49 @@ class MlsDevStoreInstrumentedTest {
         assertFalse("must not create a new identity state file", stateFile.exists())
         assertTrue("existing key must remain for recovery", aliceStore.hasKeystoreKey())
         assertEquals(64, fingerprint.length)
+    }
+
+    @Test
+    fun interruptedFirstSetupStartsAgainInsteadOfLockingOut() {
+        val faults = MlsDevFaults()
+        val store = MlsDevStore(context, "#dev-alice", aliceFile, keyAlias, faults)
+        val marker = File(context.filesDir, MlsDevStore.setupMarkerName(aliceFile))
+        val stateFile = File(context.filesDir, aliceFile)
+
+        // Stop after the key exists but before the state is on disk.
+        faults.armStorage(MlsDevStoragePoint.COMMIT_STATE_WRITE)
+        var interrupted = false
+        try {
+            store.loadOrCreate().close()
+        } catch (_: MlsDevSimulatedStorageFailure) {
+            interrupted = true
+        }
+        assertTrue(interrupted)
+        assertTrue("key was created", store.hasKeystoreKey())
+        assertFalse("state was not saved", store.exists())
+        assertTrue("marker records the unfinished setup", marker.exists())
+
+        val created = store.loadOrCreate()
+        val fingerprint = created.identity().fingerprint
+        created.close()
+        assertFalse("marker is removed once setup finishes", marker.exists())
+
+        // Stop after the state is saved but before the marker is removed: same identity.
+        marker.writeText("ss-mls-dev-setup-v1\n")
+        val reopened = store.loadOrCreate()
+        assertEquals(fingerprint, reopened.identity().fingerprint)
+        reopened.close()
+        assertFalse(marker.exists())
+
+        // A finished identity that later loses its state must still fail closed.
+        assertTrue(stateFile.delete())
+        var rejected = false
+        try {
+            store.loadOrCreate().close()
+        } catch (_: MlsDevStateMissingException) {
+            rejected = true
+        }
+        assertTrue(rejected)
+        assertFalse(stateFile.exists())
     }
 }

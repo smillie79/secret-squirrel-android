@@ -97,7 +97,8 @@ class MlsDevMessaging(
             faults?.hit(MlsDevCrashPoint.WIPE_AFTER_KEY_DELETE)
 
             val remaining = listOf(
-                stateFileName, outboxFileName, inboxFileName, journalFileName, messagesFileName
+                stateFileName, outboxFileName, inboxFileName, journalFileName, messagesFileName,
+                MlsDevStore.setupMarkerName(stateFileName)
             ).flatMap { name ->
                 listOf(
                     File(appContext.filesDir, name),

@@ -8,6 +8,8 @@ on:
       - development/0.3.0
       - development/0.3.0-torlab
       - fix/mark-read-after-display
+      - 'experiment/**'
+      - 'fix/**'
   pull_request:
     branches:
       - main
@@ -62,7 +64,7 @@ jobs:
         run: python3 tools/ss-devtools/check.py --runs 2
 
       - name: Verify production APK excludes dev/Tor lab code
-        if: github.ref == 'refs/heads/development/0.3.0-torlab' || github.ref == 'refs/heads/fix/mark-read-after-display'
+        if: github.ref == 'refs/heads/development/0.3.0-torlab' || startsWith(github.ref, 'refs/heads/experiment/') || startsWith(github.ref, 'refs/heads/fix/')
         run: |
           mkdir -p build/evidence
           python3 tools/torlab/test/verify_apk.py --mode default \
@@ -94,7 +96,7 @@ jobs:
           if-no-files-found: ignore
 
   torlab:
-    if: github.ref == 'refs/heads/development/0.3.0-torlab' || github.ref == 'refs/heads/fix/mark-read-after-display'
+    if: github.ref == 'refs/heads/development/0.3.0-torlab' || startsWith(github.ref, 'refs/heads/experiment/') || startsWith(github.ref, 'refs/heads/fix/')
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
