@@ -8,6 +8,7 @@ MAIN_ACTIVITY = "au.com.whiterabbit.secretsquirrels.MainActivity"
 LAB_ACTIVITY = "au.com.whiterabbit.secretsquirrels.mlsdev.TextLab"
 MLSDEV_DEX_MARKER = b"Lau/com/whiterabbit/secretsquirrels/mlsdev/"
 OFFLINE_DEX_MARKER = b"Lau/com/whiterabbit/secretsquirrels/mlsdev/offline/"
+COMPACT_TRIAL_DEX_MARKER = b"Lau/com/whiterabbit/secretsquirrels/mlsdev/offline/CompactTrial;"
 
 
 def find_build_tool(name):
@@ -46,6 +47,7 @@ def inspect(apk):
         native = sorted(n for n in names if re.match(r"^lib/[^/]+/lib(ss_mls|jnidispatch)\.so$", n))
         has_mlsdev_dex = False
         has_offline_dex = False
+        has_compact_trial_dex = False
         for name in names:
             if re.match(r"^classes[0-9]*\.dex$", name):
                 data = z.read(name)
@@ -53,6 +55,8 @@ def inspect(apk):
                     has_mlsdev_dex = True
                 if OFFLINE_DEX_MARKER in data:
                     has_offline_dex = True
+                if COMPACT_TRIAL_DEX_MARKER in data:
+                    has_compact_trial_dex = True
     return {
         "package": pkg,
         "version_name": version,
@@ -60,6 +64,7 @@ def inspect(apk):
         "native_dev_libs": native,
         "has_mlsdev_dex": has_mlsdev_dex,
         "has_offline_dex": has_offline_dex,
+        "has_compact_trial_dex": has_compact_trial_dex,
     }
 
 
@@ -75,6 +80,8 @@ def check_default(info):
         failures.append("default APK contains mlsdev/Tor lab classes")
     if info["has_offline_dex"]:
         failures.append("default APK contains offline connectivity classes")
+    if info.get("has_compact_trial_dex"):
+        failures.append("default APK contains CompactTrial classes")
     return failures
 
 
@@ -94,6 +101,8 @@ def check_lab(apk, info, zipalign=True):
         failures.append("lab APK is missing mlsdev/Tor lab classes")
     if not info["has_offline_dex"]:
         failures.append("lab APK is missing offline connectivity classes")
+    if not info.get("has_compact_trial_dex"):
+        failures.append("lab APK is missing CompactTrial class")
     if zipalign:
         tool = find_build_tool("zipalign")
         result = subprocess.run([tool, "-c", "-P", "16", "-v", "4", str(apk)],
@@ -126,6 +135,7 @@ def main():
         "native_dev_libs": info["native_dev_libs"],
         "has_mlsdev_dex": info["has_mlsdev_dex"],
         "has_offline_dex": info["has_offline_dex"],
+        "has_compact_trial_dex": info.get("has_compact_trial_dex", False),
         "failures": failures,
     }
     if args.json_out:

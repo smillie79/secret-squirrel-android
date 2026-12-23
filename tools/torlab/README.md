@@ -280,6 +280,33 @@ and a new session epoch to change a conversation's mode, never automatically tra
 a Tor-only conversation into proximity delivery, uses the v0.2 offline consent-safe
 queue, and keeps physical radio implementation experimental and disabled by default.
 
+**Compact transport sizing and Emergency Comms design (ADR-0003):** recorded in
+`docs/adr/0003-transport-adapters-and-compact-message-profiles.md`. The 4,096-byte
+sealed MLS envelope cap and existing 64-byte MLS padding are retained; profiles are
+measured against actual serialised envelopes (padding 64: 16/32 B plaintext -> 190 B
+envelope, 16 B + 41-byte modelled header -> 231 B, only 2 B below the 233-byte Meshtastic
+data ceiling; 64 B -> 254 B; receipts are 70-byte frames -> 254 B envelope -> 295 B
+framed, so they do not fit a single 233-byte packet). `CompactTrial.java` is lab-only and
+size-only; no radio, fragmentation or wire protocol.
+
+The supplied host harness runs against the repository's current v0.2 core:
+
+```sh
+CORE_SOURCE=app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/offline/OfflineConnectivity.java \
+  sh tools/torlab/compact/run.sh > /tmp/compact.csv
+diff -u tools/torlab/compact/results.csv /tmp/compact.csv
+```
+
+It passes 16,421 checks including all 4,096 synthetic envelope lengths. The OpenMLS
+padding/receipt/framing matrix (`spike/openmls/rust/src/bin/ss_mls_matrix.rs`) generates
+`tools/torlab/compact/openmls-padding-matrix.csv` (padding 0/16/32/64/128, group sizes
+2/5/10, binary and Base64, actual data and delivery/read receipt messages plus dynamic
+4 KiB boundary discovery); CI regenerates and diffs it. A focused 16-assertion snapshot
+consent-widening regression and a dedicated Android instrumentation test confirm
+v0.1's no-widen fix. Emergency Comms is designed as two separate functions (private MLS
+vs explicit public plaintext broadcast), disabled by default, with no automatic
+downgrade, public broadcasting, fragmentation or radio transmission at this milestone.
+
 ## Crash recovery, journal resilience and delivery states
 
 `MlsDevMessaging` commits MLS state, outbox, inbox and the encrypted message ledger through an encrypted write-ahead journal (`MlsDevStateJournal`) before replacing the individual files; recovery replays the journal idempotently then clears it. `MlsDevCrashRecoveryInstrumentedTest` injects one crash per persistence boundary and requires 100 consecutive successful recovery cycles per scenario: before MLS state save, after MLS save before queue append, after queue append before transmission, after relay acceptance before local acknowledgement, after decryption before inbox update, and after remote acknowledgement.
