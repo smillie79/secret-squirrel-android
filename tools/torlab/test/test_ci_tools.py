@@ -93,6 +93,7 @@ class ApkPolicyTests(unittest.TestCase):
             "has_mlsdev_dex": False,
             "has_offline_dex": False,
             "has_compact_trial_dex": False,
+            "has_readiness_dex": False,
         }
 
     def lab_info(self):
@@ -107,6 +108,7 @@ class ApkPolicyTests(unittest.TestCase):
             "has_mlsdev_dex": True,
             "has_offline_dex": True,
             "has_compact_trial_dex": True,
+            "has_readiness_dex": True,
         }
 
     def test_default_clean_passes_and_leak_fails(self):
@@ -125,6 +127,10 @@ class ApkPolicyTests(unittest.TestCase):
         compact["has_compact_trial_dex"] = True
         failures = verify_apk.check_default(compact)
         self.assertTrue(any("CompactTrial" in f for f in failures))
+        readiness = self.default_info()
+        readiness["has_readiness_dex"] = True
+        failures = verify_apk.check_default(readiness)
+        self.assertTrue(any("7E.5" in f for f in failures))
 
     def test_lab_isolation_policy(self):
         self.assertEqual(verify_apk.check_lab(Path("unused.apk"), self.lab_info(), zipalign=False), [])
@@ -139,6 +145,10 @@ class ApkPolicyTests(unittest.TestCase):
         missing_compact["has_compact_trial_dex"] = False
         failures = verify_apk.check_lab(Path("unused.apk"), missing_compact, zipalign=False)
         self.assertTrue(any("CompactTrial" in f for f in failures))
+        missing_readiness = self.lab_info()
+        missing_readiness["has_readiness_dex"] = False
+        failures = verify_apk.check_lab(Path("unused.apk"), missing_readiness, zipalign=False)
+        self.assertTrue(any("7E.5" in f for f in failures))
 
 
 class LedgerBenchmarkReportTests(unittest.TestCase):
@@ -444,6 +454,205 @@ class OpenMlsMatrixTests(unittest.TestCase):
         self.assertGreater(setup_envelope(5, "welcome"), setup_envelope(2, "welcome"))
         self.assertGreater(setup_envelope(10, "welcome"), setup_envelope(5, "welcome"))
         self.assertGreater(setup_envelope(10, "commit"), setup_envelope(2, "commit"))
+
+
+class ConstrainedTransportHostTests(unittest.TestCase):
+    def _compile_and_run(self, main_class, test_file):
+        if shutil.which("javac") is None or shutil.which("java") is None:
+            self.skipTest("JDK not available")
+        repo = HERE.parents[2]
+        base = repo / "app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev"
+        sources = sorted((base / "offline").glob("*.java"))
+        if main_class.startswith("au.com.whiterabbit.secretsquirrels.mlsdev."):
+            sources.append(base / "TransportModeStateMachine.java")
+        sources.append(HERE / test_file)
+        with tempfile.TemporaryDirectory() as out:
+            compiled = subprocess.run(
+                ["javac", "-d", out, *map(str, sources)],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(compiled.returncode, 0, compiled.stderr)
+            run = subprocess.run(
+                ["java", "-cp", out, main_class],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(run.returncode, 0, run.stderr)
+            return run.stdout
+
+    def test_compact_receipt_and_complete_framing(self):
+        output = self._compile_and_run(
+            "au.com.whiterabbit.secretsquirrels.mlsdev.offline.ConstrainedTransportTest",
+            "ConstrainedTransportTest.java",
+        )
+        self.assertIn("PASS constrained transport sizing:", output)
+        self.assertIn("79 assertions", output)
+
+    def test_emergency_comms_private_and_public_sizing(self):
+        output = self._compile_and_run(
+            "au.com.whiterabbit.secretsquirrels.mlsdev.offline.EmergencyCommsTest",
+            "EmergencyCommsTest.java",
+        )
+        self.assertIn("PASS emergency comms sizing:", output)
+        self.assertIn("49 assertions", output)
+
+    def test_pending_ack_and_delayed_receipt_semantics(self):
+        output = self._compile_and_run(
+            "au.com.whiterabbit.secretsquirrels.mlsdev.ConstrainedDeliveryTest",
+            "ConstrainedDeliveryTest.java",
+        )
+        self.assertIn("PASS constrained delivery semantics:", output)
+        self.assertIn("115 assertions", output)
+
+
+class OpenMls7E5MatrixTests(unittest.TestCase):
+    def test_authenticated_framing_receipts_and_budget_boundaries(self):
+        path = HERE.parents[2] / "tools/torlab/compact/openmls-7e5-matrix.csv"
+        with path.open(newline="") as handle:
+            rows = list(csv.DictReader(handle))
+        self.assertTrue(rows)
+        self.assertEqual(
+            list(rows[0].keys()),
+            [
+                "padding_bytes", "group_size", "kind", "budget_bytes",
+                "plaintext_bytes", "encoding", "base_envelope_bytes", "aad_bytes",
+                "aad_envelope_bytes", "encoded_envelope_bytes", "outer_hint_bytes",
+                "complete_framed_bytes", "next_plaintext_bytes",
+                "next_complete_framed_bytes", "fits_180", "fits_200", "fits_220",
+                "fits_230", "fits_233", "sealed_cap_4096_fits",
+            ],
+        )
+        self.assertEqual({int(r["padding_bytes"]) for r in rows}, {0, 16, 32, 64, 128})
+        self.assertEqual({int(r["group_size"]) for r in rows}, {2, 5, 10})
+        budgets = (180, 200, 220, 230, 233)
+        for r in rows:
+            self.assertEqual(int(r["aad_bytes"]), 21)
+            self.assertEqual(int(r["outer_hint_bytes"]), 17)
+            if r["kind"] == "budget_boundary":
+                self.assertEqual(r["encoding"], "binary")
+                self.assertIn(int(r["budget_bytes"]), budgets)
+                for flag in ("fits_180", "fits_200", "fits_220", "fits_230", "fits_233"):
+                    self.assertEqual(r[flag], "")
+                if r["plaintext_bytes"]:
+                    base = int(r["base_envelope_bytes"])
+                    aad = int(r["aad_envelope_bytes"])
+                    complete = int(r["complete_framed_bytes"])
+                    self.assertEqual(aad, base + 21)
+                    self.assertEqual(complete, aad + 17)
+                    self.assertLessEqual(complete, int(r["budget_bytes"]))
+                    self.assertLessEqual(aad, 4096)
+                    self.assertGreater(int(r["next_complete_framed_bytes"]),
+                                       int(r["budget_bytes"]))
+                else:
+                    self.assertEqual(int(r["complete_framed_bytes"]), 0)
+                    self.assertGreater(int(r["next_complete_framed_bytes"]),
+                                       int(r["budget_bytes"]))
+                continue
+            self.assertIn(r["encoding"], {"binary", "base64"})
+            base = int(r["base_envelope_bytes"])
+            aad = int(r["aad_envelope_bytes"])
+            encoded = int(r["encoded_envelope_bytes"])
+            complete = int(r["complete_framed_bytes"])
+            self.assertEqual(aad, base + 21)
+            if r["encoding"] == "binary":
+                self.assertEqual(encoded, aad)
+            else:
+                self.assertEqual(encoded, 4 * ((aad + 2) // 3))
+            self.assertEqual(complete, encoded + 17)
+            for budget in budgets:
+                self.assertEqual(
+                    r[f"fits_{budget}"], str(complete <= budget).lower()
+                )
+            self.assertEqual(
+                r["sealed_cap_4096_fits"], str(aad <= 4096).lower()
+            )
+
+        def row(padding, group, kind, plaintext=None, encoding="binary"):
+            for candidate in rows:
+                if int(candidate["padding_bytes"]) != padding:
+                    continue
+                if int(candidate["group_size"]) != group:
+                    continue
+                if candidate["kind"] != kind or candidate["encoding"] != encoding:
+                    continue
+                if plaintext is not None and candidate["plaintext_bytes"] != str(plaintext):
+                    continue
+                return candidate
+            self.fail(f"missing 7E.5 row {padding}/{group}/{kind}/{plaintext}/{encoding}")
+
+        self.assertEqual(
+            {int(r["plaintext_bytes"]) for r in rows
+             if r["kind"] == "data" and r["plaintext_bytes"] and r["encoding"] == "binary"},
+            {1, 16, 32, 45, 46, 64, 256, 1024, 2048, 4096},
+        )
+        for kind in ("legacy_delivery_receipt", "legacy_read_receipt",
+                     "compact_delivery_receipt", "compact_read_receipt"):
+            self.assertTrue(any(r["kind"] == kind for r in rows), kind)
+
+        for n in (16, 32, 45):
+            r = row(64, 2, "data", n)
+            self.assertEqual(
+                (int(r["base_envelope_bytes"]), int(r["aad_envelope_bytes"]),
+                 int(r["complete_framed_bytes"])), (190, 211, 228))
+            self.assertEqual(
+                [r[f"fits_{b}"] for b in budgets],
+                ["false", "false", "false", "true", "true"])
+        for n in (46, 64):
+            r = row(64, 2, "data", n)
+            self.assertEqual(
+                (int(r["base_envelope_bytes"]), int(r["complete_framed_bytes"])), (254, 292))
+            self.assertEqual(
+                [r[f"fits_{b}"] for b in budgets], ["false"] * 5)
+        r4096 = row(64, 2, "data", 4096)
+        self.assertEqual(int(r4096["base_envelope_bytes"]), 4286)
+        self.assertEqual(r4096["sealed_cap_4096_fits"], "false")
+
+        for kind, plaintext in (("legacy_delivery_receipt", 70),
+                                ("legacy_read_receipt", 70),
+                                ("compact_delivery_receipt", 18),
+                                ("compact_read_receipt", 18)):
+            for group in (2, 5, 10):
+                r = row(64, group, kind, plaintext)
+                if kind.startswith("legacy"):
+                    self.assertEqual(int(r["complete_framed_bytes"]), 292)
+                    self.assertEqual([r[f"fits_{b}"] for b in budgets], ["false"] * 5)
+                else:
+                    self.assertEqual(int(r["complete_framed_bytes"]), 228)
+                    self.assertEqual(
+                        [r[f"fits_{b}"] for b in budgets],
+                        ["false", "false", "false", "true", "true"])
+        compact0 = row(0, 2, "compact_delivery_receipt", 18)
+        self.assertEqual(
+            (int(compact0["base_envelope_bytes"]), int(compact0["complete_framed_bytes"])),
+            (163, 201))
+
+        expected_boundaries = {
+            (0, 180): (None, 0, 184), (0, 200): (17, 200, 201),
+            (0, 220): (37, 220, 221), (0, 230): (47, 230, 231),
+            (0, 233): (50, 233, 234),
+            (16, 180): (None, 0, 196), (16, 200): (13, 196, 212),
+            (16, 220): (29, 212, 228), (16, 230): (45, 228, 244),
+            (16, 233): (45, 228, 244),
+            (32, 180): (None, 0, 196), (32, 200): (13, 196, 228),
+            (32, 220): (13, 196, 228), (32, 230): (45, 228, 260),
+            (32, 233): (45, 228, 260),
+            (64, 180): (None, 0, 228), (64, 200): (None, 0, 228),
+            (64, 220): (None, 0, 228), (64, 230): (45, 228, 292),
+            (64, 233): (45, 228, 292),
+            (128, 180): (None, 0, 228), (128, 200): (None, 0, 228),
+            (128, 220): (None, 0, 228), (128, 230): (45, 228, 356),
+            (128, 233): (45, 228, 356),
+        }
+        actual_boundaries = {}
+        for r in rows:
+            if r["kind"] != "budget_boundary" or int(r["group_size"]) != 2:
+                continue
+            key = (int(r["padding_bytes"]), int(r["budget_bytes"]))
+            actual_boundaries[key] = (
+                int(r["plaintext_bytes"]) if r["plaintext_bytes"] else None,
+                int(r["complete_framed_bytes"]),
+                int(r["next_complete_framed_bytes"]),
+            )
+        self.assertEqual(actual_boundaries, expected_boundaries)
 
 
 class BenchmarkReportTests(unittest.TestCase):

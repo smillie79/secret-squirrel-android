@@ -5,10 +5,12 @@ import au.com.whiterabbit.secretsquirrels.mlsdev.offline.OfflineConnectivity;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -48,10 +50,28 @@ public final class TransportModeStateMachine {
         OPPORTUNISTIC_BLE_BEST_EFFORT
     }
 
-    /** Four user-visible delivery states. Courier acceptance can only move a packet to CARRIED. */
-    public enum DeliveryState { QUEUED, CARRIED, DELIVERED, READ }
+    /**
+     * Delivery states. Courier acceptance can only move a packet to CARRIED; local transport
+     * progress may move it to PENDING_ACK; neither is recipient DELIVERED. Only an authenticated
+     * committed recipient receipt may reach DELIVERED (and optional READ).
+     */
+    public enum DeliveryState { QUEUED, CARRIED, PENDING_ACK, DELIVERED, READ }
 
     public enum QueueResult { QUEUED, DUPLICATE, CONFLICT, EXPIRED, FULL, BLOCKED }
+
+    /** Result of queueing a return receipt that may have to wait for an authorised route. */
+    public enum ReceiptQueueResult { QUEUED, DUPLICATE, CONFLICT, EXPIRED, BLOCKED }
+
+    /** Result of attempting to hand a pending return receipt to an authorised transport. */
+    public enum ReceiptSendResult {
+        SENT,
+        INTERRUPTED_REMAINS_PENDING,
+        UNKNOWN_CAPACITY,
+        TOO_LARGE,
+        UNAUTHORISED_ROUTE,
+        EXPIRED,
+        NOT_PENDING
+    }
 
     /** Offline Connectivity settings shown in the design; all default to safe/off values. */
     public static final class OfflinePolicy {
@@ -145,8 +165,24 @@ public final class TransportModeStateMachine {
         }
     }
 
+    private static final class PendingReceipt {
+        final UUID targetId;
+        final String conversationId;
+        final boolean readReceipt;
+        final long expiresAt;
+
+        PendingReceipt(UUID targetId, String conversationId, boolean readReceipt, long expiresAt) {
+            this.targetId = targetId;
+            this.conversationId = conversationId;
+            this.readReceipt = readReceipt;
+            this.expiresAt = expiresAt;
+        }
+    }
+
     private final EnumMap<Mode, Boolean> consent = new EnumMap<>(Mode.class);
     private final Map<String, SessionPin> pins = new LinkedHashMap<>();
+    private final Map<String, EnumSet<Mode>> receiptRoutes = new LinkedHashMap<>();
+    private final Map<String, PendingReceipt> pendingReceipts = new LinkedHashMap<>();
     private final Map<UUID, Record> records = new LinkedHashMap<>();
     private final Map<UUID, OfflineConnectivity.Packet> offlinePackets = new LinkedHashMap<>();
     private final OfflineConnectivity offline = new OfflineConnectivity();
@@ -236,6 +272,8 @@ public final class TransportModeStateMachine {
 
     private void revokeMode(Mode mode) {
         pins.entrySet().removeIf(entry -> entry.getValue().mode == mode);
+        for (EnumSet<Mode> routes : receiptRoutes.values()) routes.remove(mode);
+        pruneReceiptRoutesAndPending();
         List<UUID> purge = new ArrayList<>();
         for (Record record : records.values()) {
             if (record.mode == mode) purge.add(record.id);
@@ -254,6 +292,12 @@ public final class TransportModeStateMachine {
         }
     }
 
+    /** Remove receipt metadata for any conversation whose pin was removed or changed. */
+    private void pruneReceiptRoutesAndPending() {
+        receiptRoutes.keySet().removeIf(cid -> !pins.containsKey(cid));
+        pendingReceipts.values().removeIf(p -> !pins.containsKey(p.conversationId));
+    }
+
     public synchronized void configureOffline(OfflinePolicy policy) {
         Objects.requireNonNull(policy, "policy").validate();
         OfflinePolicy next = policy.copy();
@@ -266,6 +310,8 @@ public final class TransportModeStateMachine {
         if (target == OfflineConnectivity.Mode.OFF) {
             purgeOfflineRecords(null);
             pins.entrySet().removeIf(entry -> entry.getValue().mode == Mode.OFFLINE);
+            for (EnumSet<Mode> routes : receiptRoutes.values()) routes.remove(Mode.OFFLINE);
+            pruneReceiptRoutesAndPending();
             offline.setMode(OfflineConnectivity.Mode.OFF);
             offlinePackets.clear();
         } else {
@@ -334,6 +380,7 @@ public final class TransportModeStateMachine {
         }
         SessionPin pin = new SessionPin(conversationId, mode, sessionEpoch);
         pins.put(conversationId, pin);
+        receiptRoutes.put(conversationId, EnumSet.of(mode));
         return pin;
     }
 
@@ -372,7 +419,43 @@ public final class TransportModeStateMachine {
         purgeConversation(conversationId);
         SessionPin pin = new SessionPin(conversationId, mode, newSessionEpoch);
         pins.put(conversationId, pin);
+        receiptRoutes.put(conversationId, EnumSet.of(mode));
         return pin;
+    }
+
+    /**
+     * Allow delayed receipt reconciliation over an additional conversation route. Requires
+     * explicit user consent and mode consent; it never changes the conversation's pinned
+     * message mode or session epoch. TOP_SECRET receipts remain Tor-only.
+     */
+    public synchronized boolean authoriseReceiptRoute(String conversationId, Mode returnMode,
+                                                      boolean explicitUserConsent) {
+        SessionPin pin = requirePin(conversationId);
+        Objects.requireNonNull(returnMode, "returnMode");
+        if (!explicitUserConsent) {
+            throw new IllegalStateException(
+                    "Explicit user consent required to authorise a receipt route");
+        }
+        if (!hasConsent(returnMode)) {
+            throw new IllegalStateException(
+                    "Mode consent has not been granted: " + returnMode);
+        }
+        if (returnMode == Mode.OFFLINE && !offlineAuthorised()) {
+            throw new IllegalStateException("Offline Connectivity is not enabled or authorised");
+        }
+        if (pin.mode == Mode.TOP_SECRET && returnMode != Mode.TOP_SECRET) {
+            throw new IllegalStateException("Top Secret receipts must use the pinned Tor route");
+        }
+        receiptRoutes.computeIfAbsent(conversationId, k -> EnumSet.noneOf(Mode.class))
+                .add(returnMode);
+        return true;
+    }
+
+    public synchronized Set<Mode> authorisedReceiptRoutes(String conversationId) {
+        requireConversation(conversationId);
+        EnumSet<Mode> routes = receiptRoutes.get(conversationId);
+        return routes == null || routes.isEmpty()
+                ? EnumSet.noneOf(Mode.class) : EnumSet.copyOf(routes);
     }
 
     public synchronized void endConversationSession(String conversationId,
@@ -383,6 +466,8 @@ public final class TransportModeStateMachine {
         }
         purgeConversation(conversationId);
         pins.remove(conversationId);
+        receiptRoutes.remove(conversationId);
+        pendingReceipts.values().removeIf(p -> conversationId.equals(p.conversationId));
     }
 
     /**
@@ -403,6 +488,7 @@ public final class TransportModeStateMachine {
             offlinePackets.remove(id);
             records.remove(id);
         }
+        pendingReceipts.values().removeIf(p -> conversationId.equals(p.conversationId));
     }
 
     private boolean offlineAuthorised() {
@@ -420,6 +506,26 @@ public final class TransportModeStateMachine {
     private boolean withinOfflineStorage(long addedBytes) {
         return offlinePackets.size() < offlinePolicy.maxPackets
                 && offlineStoredBytes() + addedBytes <= offlinePolicy.maxStorageBytes;
+    }
+
+    private boolean receiptRouteAuthorised(Record record, Mode route) {
+        return record != null && receiptRouteAuthorised(record.conversationId, route);
+    }
+
+    private boolean receiptRouteAuthorised(String conversationId, Mode route) {
+        if (conversationId == null || route == null) return false;
+        SessionPin pin = pins.get(conversationId);
+        if (pin == null) return false;
+        // Top Secret receipts must remain Tor-only; never downgrade to direct/proximity.
+        if (pin.mode == Mode.TOP_SECRET && route != Mode.TOP_SECRET) return false;
+        EnumSet<Mode> routes = receiptRoutes.get(conversationId);
+        if (routes == null || !routes.contains(route)) return false;
+        if (!hasConsent(route)) return false;
+        return route != Mode.OFFLINE || offlineAuthorised();
+    }
+
+    private static String receiptKey(UUID targetId, boolean readReceipt) {
+        return targetId.toString() + (readReceipt ? ":read" : ":delivery");
     }
 
     /**
@@ -532,6 +638,9 @@ public final class TransportModeStateMachine {
         Record record = records.get(id);
         if (record == null || record.mode != Mode.OFFLINE) return false;
         if (record.expiresAt <= now || record.courierCargo) return false;
+        if (record.state == DeliveryState.PENDING_ACK
+                || record.state == DeliveryState.DELIVERED
+                || record.state == DeliveryState.READ) return false;
         if (!offlineAuthorised()) return false;
         if (recipientProven) {
             if (!offlinePolicy.allowNearbyDirect) return false;
@@ -560,6 +669,35 @@ public final class TransportModeStateMachine {
         if (!offlineAuthorised() || !offlinePolicy.carryForOthers) return false;
         if (!offlinePackets.containsKey(id)) return false;
         record.state = DeliveryState.CARRIED;
+        return true;
+    }
+
+    /**
+     * Local transport progress (for example a radio ACK or completed local send). Moves
+     * QUEUED/CARRIED to PENDING_ACK and never to DELIVERED. If transmission was interrupted,
+     * call with false (or do not call) to retain the previous state for retry.
+     */
+    public synchronized boolean markTransmitted(UUID id, boolean localTransportProgress,
+                                                long now) {
+        if (now < 0) throw new IllegalArgumentException("Invalid clock");
+        Record record = records.get(id);
+        if (record == null || record.courierCargo) return false;
+        if (record.expiresAt <= now) {
+            removeRecord(record);
+            return false;
+        }
+        if (!localTransportProgress) return false;
+        if (record.state != DeliveryState.QUEUED && record.state != DeliveryState.CARRIED) {
+            return false;
+        }
+        if (record.mode == Mode.OFFLINE) {
+            if (!offlineAuthorised()) return false;
+            if (offlinePackets.containsKey(id)) offline.cancel(id);
+            offlinePackets.remove(id);
+        } else if (!hasConsent(record.mode)) {
+            return false;
+        }
+        record.state = DeliveryState.PENDING_ACK;
         return true;
     }
 
@@ -608,12 +746,26 @@ public final class TransportModeStateMachine {
     }
 
     /**
-     * Authenticated, committed end-to-end recipient delivery receipt. This is the only path
-     * from QUEUED/CARRIED to DELIVERED for the sender's own message. Courier cargo never
-     * becomes DELIVERED. Offline cleanup runs only after this validated receipt.
+     * Authenticated, committed end-to-end recipient delivery receipt over the default
+     * authorised route (the conversation's pinned mode). Kept for existing callers.
      */
     public synchronized boolean applyDeliveryReceipt(UUID id, boolean authenticated,
                                                      boolean committed, long now) {
+        if (now < 0) throw new IllegalArgumentException("Invalid clock");
+        Record record = records.get(id);
+        if (record == null) return false;
+        return applyDeliveryReceipt(id, authenticated, committed, record.mode, now);
+    }
+
+    /**
+     * Authenticated, committed recipient delivery receipt reconciled over a previously
+     * authorised return route. The route must be recorded for this conversation with active
+     * consent; reconciliation never changes the conversation's pinned mode. Allowed from
+     * QUEUED, CARRIED or PENDING_ACK. Courier cargo never becomes DELIVERED.
+     */
+    public synchronized boolean applyDeliveryReceipt(UUID id, boolean authenticated,
+                                                     boolean committed, Mode receiptMode,
+                                                     long now) {
         if (now < 0) throw new IllegalArgumentException("Invalid clock");
         Record record = records.get(id);
         if (record == null) return false;
@@ -622,10 +774,12 @@ public final class TransportModeStateMachine {
             return false;
         }
         if (!authenticated || !committed || record.courierCargo) return false;
+        if (!receiptRouteAuthorised(record, receiptMode)) return false;
         if (record.state == DeliveryState.DELIVERED || record.state == DeliveryState.READ) {
             return true;
         }
-        if (record.state != DeliveryState.QUEUED && record.state != DeliveryState.CARRIED) {
+        if (record.state != DeliveryState.QUEUED && record.state != DeliveryState.CARRIED
+                && record.state != DeliveryState.PENDING_ACK) {
             return false;
         }
         record.state = DeliveryState.DELIVERED;
@@ -642,15 +796,99 @@ public final class TransportModeStateMachine {
         if (now < 0) throw new IllegalArgumentException("Invalid clock");
         Record record = records.get(id);
         if (record == null) return false;
+        return applyReadReceipt(id, authenticated, displayed, record.mode, now);
+    }
+
+    /** Optional authenticated read receipt over a previously authorised return route. */
+    public synchronized boolean applyReadReceipt(UUID id, boolean authenticated,
+                                                 boolean displayed, Mode receiptMode,
+                                                 long now) {
+        if (now < 0) throw new IllegalArgumentException("Invalid clock");
+        Record record = records.get(id);
+        if (record == null) return false;
         if (record.expiresAt <= now) {
             removeRecord(record);
             return false;
         }
         if (!authenticated || !displayed || record.courierCargo) return false;
+        if (!receiptRouteAuthorised(record, receiptMode)) return false;
         if (record.state == DeliveryState.READ) return true;
         if (record.state != DeliveryState.DELIVERED) return false;
         record.state = DeliveryState.READ;
         return true;
+    }
+
+    /**
+     * Queue an encrypted return receipt (delivery or optional read). The receipt may stay
+     * pending when no authorised return transport is currently available or its capacity
+     * cannot carry the receipt. Queueing never marks the sender's message delivered.
+     */
+    public synchronized ReceiptQueueResult queuePendingReceipt(UUID targetId,
+                                                                String conversationId,
+                                                                boolean readReceipt,
+                                                                long now, long expiresAt) {
+        Objects.requireNonNull(targetId, "targetId");
+        requireConversation(conversationId);
+        if (now < 0) throw new IllegalArgumentException("Invalid clock");
+        expire(now);
+        SessionPin pin = requirePin(conversationId);
+        if (!hasConsent(pin.mode)) return ReceiptQueueResult.BLOCKED;
+        if (pin.mode == Mode.OFFLINE && !offlineAuthorised()) {
+            return ReceiptQueueResult.BLOCKED;
+        }
+        if (expiresAt <= now) return ReceiptQueueResult.EXPIRED;
+        if (expiresAt - now > MAX_OFFLINE_TTL_SECONDS) return ReceiptQueueResult.EXPIRED;
+        String key = receiptKey(targetId, readReceipt);
+        PendingReceipt old = pendingReceipts.get(key);
+        if (old != null) {
+            return old.conversationId.equals(conversationId) && old.expiresAt == expiresAt
+                    ? ReceiptQueueResult.DUPLICATE : ReceiptQueueResult.CONFLICT;
+        }
+        pendingReceipts.put(key, new PendingReceipt(
+                targetId, conversationId, readReceipt, expiresAt));
+        return ReceiptQueueResult.QUEUED;
+    }
+
+    /**
+     * Attempt to hand a pending receipt to an authorised transport. Unknown capacity (<= 0)
+     * is unavailable; oversized or interrupted attempts retain the pending receipt for a
+     * later authorised route. SENT only means local transport handoff — never recipient
+     * delivery; the sender still requires the authenticated receipt to reach DELIVERED.
+     */
+    public synchronized ReceiptSendResult sendPendingReceipt(UUID targetId, boolean readReceipt,
+                                                             Mode route, int completeFramedBytes,
+                                                             int usableBudgetBytes,
+                                                             boolean transmissionCompleted,
+                                                             long now) {
+        Objects.requireNonNull(route, "route");
+        if (now < 0) throw new IllegalArgumentException("Invalid clock");
+        if (completeFramedBytes <= 0) {
+            throw new IllegalArgumentException("completeFramedBytes must be positive");
+        }
+        String key = receiptKey(targetId, readReceipt);
+        PendingReceipt pending = pendingReceipts.get(key);
+        if (pending == null) return ReceiptSendResult.NOT_PENDING;
+        if (pending.expiresAt <= now) {
+            pendingReceipts.remove(key);
+            return ReceiptSendResult.EXPIRED;
+        }
+        if (!receiptRouteAuthorised(pending.conversationId, route)) {
+            return ReceiptSendResult.UNAUTHORISED_ROUTE;
+        }
+        if (usableBudgetBytes <= 0) return ReceiptSendResult.UNKNOWN_CAPACITY;
+        if (completeFramedBytes > usableBudgetBytes) return ReceiptSendResult.TOO_LARGE;
+        if (!transmissionCompleted) return ReceiptSendResult.INTERRUPTED_REMAINS_PENDING;
+        pendingReceipts.remove(key);
+        return ReceiptSendResult.SENT;
+    }
+
+    public synchronized boolean hasPendingReceipt(UUID targetId, boolean readReceipt) {
+        Objects.requireNonNull(targetId, "targetId");
+        return pendingReceipts.containsKey(receiptKey(targetId, readReceipt));
+    }
+
+    public synchronized int pendingReceiptCount() {
+        return pendingReceipts.size();
     }
 
     /**
@@ -678,6 +916,8 @@ public final class TransportModeStateMachine {
         if (offlinePackets.containsKey(id)) offline.cancel(id);
         offlinePackets.remove(id);
         records.remove(id);
+        pendingReceipts.remove(receiptKey(id, false));
+        pendingReceipts.remove(receiptKey(id, true));
     }
 
     /** Settings action: clear carried encrypted messages for others; never touches own queue. */
@@ -694,7 +934,10 @@ public final class TransportModeStateMachine {
         return carried.size();
     }
 
-    /** Purge expired state from both the policy records and the v0.2 offline queue. */
+    /**
+     * Purge expired records, pending receipts and v0.2 offline queue entries. Returns the
+     * number of expired message records plus expired pending receipts.
+     */
     public synchronized int expire(long now) {
         if (now < 0) throw new IllegalArgumentException("Invalid clock");
         offline.size(now); // triggers OfflineConnectivity expiry cleanup
@@ -703,7 +946,10 @@ public final class TransportModeStateMachine {
             if (record.expiresAt <= now) expired.add(record);
         }
         for (Record record : expired) removeRecord(record);
-        return expired.size();
+        int before = pendingReceipts.size();
+        pendingReceipts.values().removeIf(p -> p.expiresAt <= now);
+        int expiredReceipts = before - pendingReceipts.size();
+        return expired.size() + expiredReceipts;
     }
 
     private void removeRecord(Record record) {
