@@ -111,13 +111,25 @@ def server(lab,port,cert,key):
             auth=lab.role(ws.request)
             require(auth)
             route,who=auth
-            request=json.loads(ws.recv(timeout=15))
-            started=time.perf_counter()
-            data=lab.execute(route,who,request)
-            processing_ms=round((time.perf_counter()-started)*1000,3)
-            result=dict(data,ok=True,role=who,route=route,epoch=lab.epochs[route],processing_ms=processing_ms)
-        except Exception:result={"ok":False}
-        ws.send(json.dumps(result,separators=(",",":")))
+        except Exception:
+            return
+        while True:
+            try:
+                raw=ws.recv(timeout=60)
+            except Exception:
+                return
+            try:
+                request=json.loads(raw)
+                started=time.perf_counter()
+                data=lab.execute(route,who,request)
+                processing_ms=round((time.perf_counter()-started)*1000,3)
+                result=dict(data,ok=True,role=who,route=route,epoch=lab.epochs[route],processing_ms=processing_ms)
+            except Exception:
+                result={"ok":False}
+            try:
+                ws.send(json.dumps(result,separators=(",",":")))
+            except Exception:
+                return
     log=logging.getLogger("ss.lab.silent")
     log.propagate=False
     log.addHandler(logging.NullHandler())
