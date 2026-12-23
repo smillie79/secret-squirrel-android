@@ -286,8 +286,45 @@ impl MlsClient {
         message.to_bytes().map_err(mls_err)
     }
 
+    /// Encrypt an application message with caller-supplied MLS additional
+    /// authenticated data. Measurement and review probes use this to quantify
+    /// authenticated metadata overhead without changing the default app path.
+    pub fn encrypt_with_aad(
+        &mut self,
+        plaintext: &[u8],
+        aad: &[u8],
+    ) -> Result<Vec<u8>, SpikeError> {
+        if plaintext.is_empty() || plaintext.len() > MAX_PLAINTEXT_BYTES {
+            return Err(SpikeError::Input(format!(
+                "plaintext must be 1..={MAX_PLAINTEXT_BYTES} bytes"
+            )));
+        }
+        if aad.len() > MAX_INPUT_BYTES {
+            return Err(SpikeError::TooLarge(MAX_INPUT_BYTES));
+        }
+        let group = self
+            .group
+            .as_mut()
+            .ok_or_else(|| SpikeError::State("no active group".into()))?;
+        group.set_aad(aad.to_vec());
+        let message = group
+            .create_message(&self.provider, &self.signer, plaintext)
+            .map_err(mls_err)?;
+        message.to_bytes().map_err(mls_err)
+    }
+
     /// Decrypt and authenticate one MLS application message.
     pub fn decrypt(&mut self, ciphertext: &[u8]) -> Result<Vec<u8>, SpikeError> {
+        self.decrypt_with_aad(ciphertext).map(|(plaintext, _)| plaintext)
+    }
+
+    /// Decrypt an MLS application message and return its authenticated data
+    /// alongside the plaintext. The receiver must verify/consume the AAD as
+    /// part of its application protocol.
+    pub fn decrypt_with_aad(
+        &mut self,
+        ciphertext: &[u8],
+    ) -> Result<(Vec<u8>, Vec<u8>), SpikeError> {
         check_input_size(ciphertext)?;
         let group = self
             .group
@@ -298,9 +335,10 @@ impl MlsClient {
         let processed = group
             .process_message(&self.provider, protocol_message)
             .map_err(mls_err)?;
+        let aad = processed.aad().to_vec();
         match processed.into_content() {
             ProcessedMessageContent::ApplicationMessage(application) => {
-                Ok(application.into_bytes())
+                Ok((application.into_bytes(), aad))
             }
             // The spike only accepts application messages through decrypt();
             // proposals, commits, own-message echoes and any feature-gated variants

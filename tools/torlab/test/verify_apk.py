@@ -9,6 +9,11 @@ LAB_ACTIVITY = "au.com.whiterabbit.secretsquirrels.mlsdev.TextLab"
 MLSDEV_DEX_MARKER = b"Lau/com/whiterabbit/secretsquirrels/mlsdev/"
 OFFLINE_DEX_MARKER = b"Lau/com/whiterabbit/secretsquirrels/mlsdev/offline/"
 COMPACT_TRIAL_DEX_MARKER = b"Lau/com/whiterabbit/secretsquirrels/mlsdev/offline/CompactTrial;"
+READINESS_DEX_MARKERS = (
+    b"Lau/com/whiterabbit/secretsquirrels/mlsdev/offline/CompactReceipt;",
+    b"Lau/com/whiterabbit/secretsquirrels/mlsdev/offline/ConstrainedTransport;",
+    b"Lau/com/whiterabbit/secretsquirrels/mlsdev/offline/EmergencyComms;",
+)
 
 
 def find_build_tool(name):
@@ -48,15 +53,21 @@ def inspect(apk):
         has_mlsdev_dex = False
         has_offline_dex = False
         has_compact_trial_dex = False
+        has_readiness_dex = False
+        dex_data = []
         for name in names:
             if re.match(r"^classes[0-9]*\.dex$", name):
                 data = z.read(name)
+                dex_data.append(data)
                 if MLSDEV_DEX_MARKER in data:
                     has_mlsdev_dex = True
                 if OFFLINE_DEX_MARKER in data:
                     has_offline_dex = True
                 if COMPACT_TRIAL_DEX_MARKER in data:
                     has_compact_trial_dex = True
+        has_readiness_dex = all(
+            any(marker in data for data in dex_data) for marker in READINESS_DEX_MARKERS
+        )
     return {
         "package": pkg,
         "version_name": version,
@@ -65,6 +76,7 @@ def inspect(apk):
         "has_mlsdev_dex": has_mlsdev_dex,
         "has_offline_dex": has_offline_dex,
         "has_compact_trial_dex": has_compact_trial_dex,
+        "has_readiness_dex": has_readiness_dex,
     }
 
 
@@ -82,6 +94,8 @@ def check_default(info):
         failures.append("default APK contains offline connectivity classes")
     if info.get("has_compact_trial_dex"):
         failures.append("default APK contains CompactTrial classes")
+    if info.get("has_readiness_dex"):
+        failures.append("default APK contains 7E.5 constrained transport classes")
     return failures
 
 
@@ -103,6 +117,8 @@ def check_lab(apk, info, zipalign=True):
         failures.append("lab APK is missing offline connectivity classes")
     if not info.get("has_compact_trial_dex"):
         failures.append("lab APK is missing CompactTrial class")
+    if not info.get("has_readiness_dex"):
+        failures.append("lab APK is missing 7E.5 constrained transport classes")
     if zipalign:
         tool = find_build_tool("zipalign")
         result = subprocess.run([tool, "-c", "-P", "16", "-v", "4", str(apk)],
@@ -136,6 +152,7 @@ def main():
         "has_mlsdev_dex": info["has_mlsdev_dex"],
         "has_offline_dex": info["has_offline_dex"],
         "has_compact_trial_dex": info.get("has_compact_trial_dex", False),
+        "has_readiness_dex": info.get("has_readiness_dex", False),
         "failures": failures,
     }
     if args.json_out:

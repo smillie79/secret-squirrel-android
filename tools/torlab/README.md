@@ -307,6 +307,33 @@ v0.1's no-widen fix. Emergency Comms is designed as two separate functions (priv
 vs explicit public plaintext broadcast), disabled by default, with no automatic
 downgrade, public broadcasting, fragmentation or radio transmission at this milestone.
 
+**Constrained transport readiness (Milestone 7E.5, ADR-0004):** recorded in
+`docs/adr/0004-constrained-transport-readiness.md`. The existing 70-byte receipt frame
+(5-byte magic/version + 1-byte type + 64-byte ASCII hex id) becomes a 254-byte MLS envelope
+and 292-byte complete frame at padding 64, exceeding 233 bytes. The lab-only
+`CompactReceipt` model uses 18 bytes (magic + version/type + 128-bit association tag),
+encrypted/authenticated by MLS as usual, giving a 190-byte envelope and 228-byte complete
+frame (fits 230/233, not 180/200/220). Complete framing is 17-byte outer routing hint +
+21-byte authenticated metadata carried as MLS AAD + MLS payload/receipt; the matrix
+measures actual OpenMLS AAD round trips and exact padding-64 boundaries (plaintext 1..45
+-> 228 complete; 46 -> 292). The state machine now supports `PENDING_ACK`, pending return
+receipts, exact-fit/one-byte overflow, unknown capacity as unavailable, interrupted sends,
+expiry/consent revocation, and delayed receipt reconciliation only over explicitly
+authorised routes (Top Secret receipts remain Tor-only). Emergency Comms has separate
+synthetic sizing for private MLS messages and public plaintext alerts; public broadcasting
+remains disabled and no automatic downgrade exists.
+
+```sh
+cargo run --locked --manifest-path spike/openmls/rust/Cargo.toml \
+  --bin ss_mls_7e5_matrix -- tools/torlab/compact/openmls-7e5-matrix.csv
+```
+
+Host tests: `ConstrainedTransportTest` (79 assertions), `EmergencyCommsTest` (49) and
+`ConstrainedDeliveryTest` (115), run by `test_ci_tools.py`. `verify_apk.py` checks
+`has_readiness_dex` for CompactReceipt/ConstrainedTransport/EmergencyComms so production
+APKs exclude them and the lab APK includes them. No radio, fragmentation or public
+broadcast is implemented.
+
 ## Crash recovery, journal resilience and delivery states
 
 `MlsDevMessaging` commits MLS state, outbox, inbox and the encrypted message ledger through an encrypted write-ahead journal (`MlsDevStateJournal`) before replacing the individual files; recovery replays the journal idempotently then clears it. `MlsDevCrashRecoveryInstrumentedTest` injects one crash per persistence boundary and requires 100 consecutive successful recovery cycles per scenario: before MLS state save, after MLS save before queue append, after queue append before transmission, after relay acceptance before local acknowledgement, after decryption before inbox update, and after remote acknowledgement.
