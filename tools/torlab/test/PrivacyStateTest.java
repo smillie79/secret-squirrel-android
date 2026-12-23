@@ -16,6 +16,11 @@ public class PrivacyStateTest {
         if (actual != view) throw new AssertionError("expected " + view + ", got " + actual);
     }
 
+    static void expectDirect(PrivacyState state, boolean direct) {
+        if (state.directSelected() != direct)
+            throw new AssertionError("expected direct warning " + direct);
+    }
+
     static long start(PrivacyState state) {
         return state.begin(state.generation());
     }
@@ -81,6 +86,26 @@ public class PrivacyStateTest {
         // Unknown route successes are unconfirmed, not green or amber.
         p.finish(start(p), "OTHER", null, 24000);
         expect(p, UNCONFIRMED, 24000);
+
+        // The direct warning outlives the 15 s expiry, failures and credential edits.
+        p.selectRoute(true);
+        expectDirect(p, true);
+        expect(p, OFFLINE, 25000);
+        p.finish(start(p), "DIRECT", null, 25000);
+        expect(p, DIRECT, 25001);
+        expect(p, UNCONFIRMED, 40000);
+        expectDirect(p, true);
+        p.finish(start(p), "DIRECT", new SocketTimeoutException(), 41000);
+        expect(p, OFFLINE, 41000);
+        expectDirect(p, true);
+        p.reset();
+        expectDirect(p, true);
+        // Selecting Tor clears it, and a late direct reply cannot bring it back.
+        id = start(p);
+        p.selectRoute(false);
+        p.finish(id, "DIRECT", null, 42000);
+        expect(p, OFFLINE, 42000);
+        expectDirect(p, false);
 
         System.out.println(
             "PASS privacy state route display, expiry, stale scopes/replies, failure classification");

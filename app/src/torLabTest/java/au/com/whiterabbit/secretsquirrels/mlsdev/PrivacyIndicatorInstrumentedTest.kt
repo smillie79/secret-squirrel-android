@@ -42,4 +42,44 @@ class PrivacyIndicatorInstrumentedTest {
             scenario.close()
         }
     }
+
+    @Test
+    fun directSelectionKeepsAmberWarningAcrossCredentialClearAndTorClearsIt() {
+        val scenario = ActivityScenario.launch(TextLab::class.java)
+        try {
+            scenario.onActivity { activity ->
+                val delegateField = TextLab::class.java.getDeclaredField("privacyBar\$delegate")
+                delegateField.isAccessible = true
+                val indicator = (delegateField.get(activity) as Lazy<*>).value as PrivacyIndicator
+                val barField = PrivacyIndicator::class.java.getDeclaredField("bar")
+                barField.isAccessible = true
+                val bar = barField.get(indicator) as TextView
+
+                indicator.routeSelected(true)
+                assertEquals(Color.parseColor("#FFD082"), bar.currentTextColor)
+                assertTrue(
+                    bar.text.toString().startsWith(
+                        "▲  Direct · relay can see your IP · no connection confirmed"
+                    )
+                )
+
+                // Editing credentials calls clear(); the direct IP warning must remain.
+                indicator.clear()
+                assertEquals(Color.parseColor("#FFD082"), bar.currentTextColor)
+                assertTrue(
+                    bar.text.toString().startsWith(
+                        "▲  Direct · relay can see your IP · no connection confirmed"
+                    )
+                )
+
+                indicator.routeSelected(false)
+                assertEquals(Color.parseColor("#DEE7EA"), bar.currentTextColor)
+                assertTrue(
+                    bar.text.toString().startsWith("○  Offline · waiting for connectivity")
+                )
+            }
+        } finally {
+            scenario.close()
+        }
+    }
 }

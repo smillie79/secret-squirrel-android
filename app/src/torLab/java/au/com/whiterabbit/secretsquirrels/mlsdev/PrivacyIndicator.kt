@@ -21,7 +21,30 @@ internal class PrivacyIndicator(private val owner: Activity) {
 
     private data class Copy(val color: String, val text: String, val details: String)
 
-    private fun copy(view: State = state.current(now())) = when (view) {
+    private fun copy(view: State = state.current(now())): Copy {
+        val base = baseCopy(view)
+        if (!state.directSelected()) return base
+        // The IP warning stays up while direct is selected; only green may expire.
+        val exposure = "Direct WSS is selected. The relay can see your IP address, including on failed attempts and while a connection sits idle. Switching back to Tor cannot undo earlier exposure."
+        return when (view) {
+            State.DIRECT -> base.copy(details = exposure + "\n\n" + base.details)
+            State.SECURITY -> base.copy(
+                text = base.text + " · direct, relay can see your IP",
+                details = exposure + "\n\n" + base.details
+            )
+            else -> Copy(
+                "#FFD082",
+                "▲  Direct · relay can see your IP · " + when (view) {
+                    State.CHECKING -> "connecting"
+                    State.OFFLINE -> "no connection confirmed"
+                    else -> "last reply not recent"
+                },
+                exposure + "\n\n" + base.details
+            )
+        }
+    }
+
+    private fun baseCopy(view: State) = when (view) {
         State.TOR -> Copy(
             "#74E5A6",
             "●  Tor verified",
@@ -104,6 +127,13 @@ internal class PrivacyIndicator(private val owner: Activity) {
 
     fun clear() {
         state.reset()
+        dialog?.dismiss()
+        render()
+    }
+
+    /** Main thread, on every route selection. Credential edits use [clear] and keep the warning. */
+    fun routeSelected(direct: Boolean) {
+        state.selectRoute(direct)
         dialog?.dismiss()
         render()
     }

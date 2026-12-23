@@ -1,0 +1,75 @@
+{
+  "check": "android-torlab-m7e2-direct-warning-fix",
+  "date": "2026-12-23",
+  "branch": "fix/direct-warning-and-cancel",
+  "base_branch": "experiment/7e2-privacy-indicator",
+  "base_commit": "a9cf3bd",
+  "scope": "Reviewer patch: persistent direct IP warning and fail-closed cancellation race fix; merge blocker follow-up on 7E.2",
+  "reviewer_patch": {
+    "filename": "direct-warning-and-cancel.patch",
+    "source": "Reconstructed from reviewer-provided inline diff because the file was not present in the supplied Downloads folder; two omitted/truncated context lines restored to match a9cf3bd before application",
+    "reconstructed_archive_sha256": "54d69f50c7214195b13bccaa1bdb45d9b21608e648ed6bb8b9a0d0c652d1943c",
+    "git_apply_check": "PASS",
+    "new_side_blob_hashes_matched": {
+      "app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/PersistentWire.kt": "94f59e4a876fd5fdf1fd6de362665fa6ec9e8050",
+      "app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/PrivacyIndicator.kt": "3bf5a686b86b7c783ffb0ae7a60850ae09233d7b",
+      "app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/PrivacyState.java": "fb953cf0fffec1a5c31cf8b8c2312d5d847160ed",
+      "app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/TextLab.kt": "711b63012659389ad3cd48eda776055b85fa9eb9",
+      "tools/torlab/README.md": "e6a03e635c760c5eb0deea7f9a02d7c33a200fd7",
+      "tools/torlab/test/PrivacyStateTest.java": "48050ed3917dbee31435086cdaedd8ec184dc494"
+    },
+    "post_patch_note": "README received a supplementary protection-rules clarification after blob-hash verification."
+  },
+  "fixes": {
+    "direct_warning": {
+      "state": "PrivacyState.directSelected persists across expiry, failed attempts and credential edits; cleared only by selecting Tor, route change or leaving the screen",
+      "ui": "Amber #FFD082 warning stays up while direct is selected with suffix no connection confirmed / connecting / last reply not recent; typed security failure remains red with 'direct, relay can see your IP' appended; 15 s expiry applies to Tor verified only"
+    },
+    "direct_cancel_race": {
+      "mechanism": "GatedSockets checks closed under lifecycle lock immediately before TCP connect; open checks closed and route ticket under lifecycle before WebSocket creation; onOpen re-checks closed under lifecycle; failConnection atomically marks closed and captures socket/client under lifecycle before cancelling outside the lock",
+      "crash_fix": "Pool copies use ArrayList(pool.values)/ArrayList(entries) to avoid same-instant close mutation crash"
+    }
+  },
+  "verification": {
+    "host_tests": "PASS (test_ci_tools.py 11/11 including new direct-warning cases; check.py PASS)",
+    "android_build_lint": "PASS (real current Android/Kotlin/OkHttp toolchain: assembleDebug, assembleDebugAndroidTest, lintDebug)",
+    "android_instrumentation": {
+      "PrivacyIndicatorInstrumentedTest": "PASS 2/2 (added view assertion: amber #FFD082 after routeSelected(true), retained after clear(), grey #DEE7EA Offline after routeSelected(false))",
+      "PersistentTransportPolicyInstrumentedTest": "PASS 4/4",
+      "PersistentRouteIsolationInstrumentedTest": {
+        "result": "PASS 1/1",
+        "events": [
+          {"case": "direct_token_on_tor", "failed": true},
+          {"case": "tor_token_on_direct", "failed": true},
+          {"case": "stale_route_ticket", "failed": true},
+          {"separatePools": true, "routeChangeClosedBothPools": true, "torMs": 5004.205, "directMs": 66.579, "torReuseMs": 982.531, "directReuseMs": 3.21, "freshAfterRouteCloseMs": 5286.793}
+        ]
+      }
+    },
+    "manual_emulator_checks": [
+      "Selecting direct immediately shows amber Direct · relay can see your IP · no connection confirmed",
+      "Entering the direct token retains the amber warning",
+      "Check route succeeds via DIRECT; after 31 s idle header remains amber Direct · relay can see your IP · last reply not recent (not grey Unconfirmed)",
+      "Failed direct attempt with forwarder down retains amber (last reply not recent) and status Could not confirm … No automatic route change.",
+      "Tap Use Tor only immediately clears amber to grey Offline · waiting for connectivity",
+      "HOME during direct Check route: reopens Offline with no fatal exception",
+      "Wrong-primary APK: Tor shows red Security verification failed; direct shows red Security verification failed · direct, relay can see your IP",
+      "Restore good-pin patched APK: Tor Check route returns Tor verified",
+      "Tor Check route through Orbot works on patched wire; 15 s expiry still becomes Unconfirmed",
+      "Route isolation: cross-route tokens rejected, separate TOR/DIRECT pools coexist and reuse, stale ticket closes both pools, fresh Tor reopens",
+      "FLAG_SECURE retained; UI verification via uiautomator hierarchy and view-level instrumentation assertions"
+    ],
+    "race_test_note": "Reviewer separately measured 1,200 switches pre-fix (433 direct connections left open) vs 4,800 switches patched (0 left open); that dedicated harness is not in the patch/repository. This run verified the patched mechanism through compile, route isolation, cancel/switch and HOME checks."
+  },
+  "deferred_worth_fixing_soon": [
+    "Rename Tor verified to Reached via Orbot; separate onion-service gateway port for stronger proof",
+    "Show persisted messages before ACK/receipt rounds complete",
+    "Fix first-setup lockout when key exists but state file does not"
+  ],
+  "pending_gates": [
+    "Physical S24 performance and battery measurements",
+    "Physical Wi-Fi/mobile handover",
+    "Full TalkBack traversal and physical inset/landscape checks",
+    "Independent review (patch author is not independent review)"
+  ]
+}

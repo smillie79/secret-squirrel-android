@@ -210,7 +210,7 @@ class TextLab : Activity() {
         generation++
         route.selectTor()
         wire.cancel()
-        privacyBar.clear()
+        privacyBar.routeSelected(false)
         mode.text="Tor only • Orbot SOCKS on 127.0.0.1:${LabConfig.SOCKS}"
         status.text="Tap Show test identity to check queued state."
         if(::delivery.isInitialized)
@@ -243,6 +243,7 @@ class TextLab : Activity() {
                 .setNegativeButton("Keep Tor only",null)
                 .setPositiveButton("Use direct WSS") { _,_ ->
                     reset(); credential.text.clear(); route.confirmDirect()
+                    privacyBar.routeSelected(true)
                     mode.text="Direct WSS • relay can see IP • enter direct token"
                 }.show()
         }

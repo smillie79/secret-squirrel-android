@@ -4,8 +4,11 @@ import okhttp3.*
 import org.json.JSONObject
 import java.io.IOException
 import java.net.ConnectException
+import java.net.InetAddress
 import java.net.NoRouteToHostException
 import java.net.Proxy
+import java.net.Socket
+import java.net.SocketAddress
 import java.net.SocketTimeoutException
 import java.security.cert.CertificateException
 import java.util.concurrent.CompletableFuture
@@ -16,6 +19,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
+import javax.net.SocketFactory
 import javax.net.ssl.SSLPeerUnverifiedException
 
 /** Preserve only the failure type needed for display; never carry error text or credentials. */
@@ -55,6 +59,26 @@ private fun sanitizedFailure(error: Throwable?): IOException {
 }
 
 /**
+ * Direct sockets that check [allowed] immediately before dialling. OkHttp's cancel() misses
+ * a socket that is about to be created, so without this a cancelled session can still
+ * connect and expose the IP. (An EventListener cannot do it: OkHttp drops it for WebSockets.)
+ */
+private class GatedSockets(private val allowed: () -> Unit) : SocketFactory() {
+    override fun createSocket(): Socket = object : Socket(Proxy.NO_PROXY) {
+        override fun connect(endpoint: SocketAddress?, timeout: Int) {
+            allowed()
+            super.connect(endpoint, timeout)
+        }
+    }
+
+    private fun refused(): Socket = throw IOException("Unsupported socket path")
+    override fun createSocket(host: String?, port: Int): Socket = refused()
+    override fun createSocket(host: String?, port: Int, local: InetAddress?, localPort: Int): Socket = refused()
+    override fun createSocket(host: InetAddress?, port: Int): Socket = refused()
+    override fun createSocket(host: InetAddress?, port: Int, local: InetAddress?, localPort: Int): Socket = refused()
+}
+
+/**
  * Experimental persistent transport for the Tor text lab (Milestone 7E.1).
  *
  * One WebSocket is reused per (route, role, identity epoch, token) session and closed
@@ -80,7 +104,8 @@ internal class PersistentWire {
     }
 
     private fun closePool(pool: ConcurrentHashMap<PersistentSessionKey, Connection>) {
-        pool.values.toList().forEach { it.failConnection("cancelled") }
+        // Not toList(): it can throw if the only connection closes at the same moment.
+        ArrayList(pool.values).forEach { it.failConnection("cancelled") }
         pool.clear()
     }
 
@@ -114,7 +139,7 @@ internal class PersistentWire {
         val activePool = pool(ticket.mode)
 
         // Never keep another identity's connection alive in this route pool.
-        activePool.entries.toList().forEach { (otherKey, other) ->
+        ArrayList(activePool.entries).forEach { (otherKey, other) ->
             if (otherKey != key) {
                 activePool.remove(otherKey, other)
                 other.failConnection("identity_changed")
@@ -147,7 +172,7 @@ internal class PersistentWire {
                 reused = true
             } else {
                 try {
-                    created.open(op)
+                    created.open(op, ticket)
                     connection = created
                 } catch (error: IOException) {
                     activePool.remove(key, created)
@@ -195,6 +220,8 @@ internal class PersistentWire {
         private val idleTask = AtomicReference<ScheduledFuture<*>?>()
         private val closed = AtomicBoolean(false)
         private val requestLock = Any()
+        /** Makes "still allowed? then start the socket" atomic with [failConnection]. */
+        private val lifecycle = Any()
         @Volatile
         private var client: OkHttpClient? = null
         @Volatile
@@ -204,7 +231,7 @@ internal class PersistentWire {
         fun lastUsedAtNanos(): Long = lastUsedAt.get()
         fun isOpen(): Boolean = !closed.get() && socket.get() != null
 
-        fun open(op: String) {
+        fun open(op: String, ticket: Route.Ticket) {
             val openedFuture = CompletableFuture<Unit>()
             opening.set(openedFuture)
             val onionConnectedAt = AtomicLong(0)
@@ -222,9 +249,14 @@ internal class PersistentWire {
                 builder.dns(object : Dns {
                     override fun lookup(hostname: String) = listOf(OnionSockets.SENTINEL)
                 }).socketFactory(OnionSockets(LabConfig.ONION, LabConfig.SOCKS, onionConnectedAt))
+            } else {
+                builder.socketFactory(GatedSockets {
+                    synchronized(lifecycle) {
+                        if (closed.get()) throw IOException("Connection unavailable")
+                    }
+                })
             }
             val http = builder.build()
-            client = http
             val request = Request.Builder().url("wss://${LabConfig.HOST}/text-v1")
                 .header("Authorization", "Bearer $token")
                 .header("X-Lab-Role", who)
@@ -232,9 +264,11 @@ internal class PersistentWire {
                 .build()
             val listener = object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
-                    if (closed.get()) {
-                        webSocket.cancel()
-                        return
+                    synchronized(lifecycle) {
+                        if (closed.get()) {
+                            webSocket.cancel()
+                            return
+                        }
                     }
                     val openAt = LabTiming.now()
                     val startAt = requestStart.get()
@@ -285,7 +319,12 @@ internal class PersistentWire {
                 }
             }
             try {
-                synchronized(this) {
+                synchronized(lifecycle) {
+                    // Route changes invalidate the ticket first, then cancel(). Either this
+                    // check sees the change, or cancel() waits here and then closes the socket.
+                    if (closed.get()) throw IOException("Connection unavailable")
+                    ticket.check(key.route.name)
+                    client = http
                     requestStart.set(LabTiming.now())
                     socket.set(http.newWebSocket(request, listener))
                 }
@@ -412,19 +451,25 @@ internal class PersistentWire {
         }
 
         fun failConnection(reason: String) {
-            if (!closed.compareAndSet(false, true)) return
+            val activeSocket: WebSocket?
+            val activeClient: OkHttpClient?
+            synchronized(lifecycle) {
+                if (!closed.compareAndSet(false, true)) return
+                activeSocket = socket.getAndSet(null)
+                activeClient = client
+                client = null
+            }
             val connectionFailure = failure ?: IOException("Connection unavailable")
             idleTask.getAndSet(null)?.cancel(false)
             opening.getAndSet(null)?.let {
                 if (!it.isDone) it.completeExceptionally(connectionFailure)
             }
             pending.getAndSet(null)?.completeExceptionally(connectionFailure)
-            socket.getAndSet(null)?.cancel()
-            client?.let {
+            activeSocket?.cancel()
+            activeClient?.let {
                 it.connectionPool.evictAll()
                 it.dispatcher.executorService.shutdown()
             }
-            client = null
             pool(key.route).remove(key, this)
             LabTiming.record(
                 "WIRE", "connection_closed", 0.0, "", key.route.name, who,

@@ -194,21 +194,32 @@ Indicator states (colours are set in `PrivacyIndicator`):
 | State | Meaning |
 |---|---|
 | `● Tor verified` (green) | Recent authenticated Tor request; earned only after a successful verified reply |
-| `▲ Direct · relay can see your IP` (amber) | Recent authenticated direct-WSS request |
+| `▲ Direct · relay can see your IP` (amber) | Direct is selected. Stays up until Tor is selected, including while connecting, idle or after a failure; the text after it shows the last request's state |
 | `! Security verification failed` (red) | Typed certificate/peer verification failure in the cause chain; sticky until success or reset |
 | `… Connecting` (blue) | A request is establishing/awaiting verification; selecting a route alone never turns green |
 | `○ Offline · waiting for connectivity` (grey) | Initial/no connectivity or connection/timeout failure |
-| `? Unconfirmed · previous verification expired` (grey) | Greened/amber verification expired after 15 s (or an unknown/unconfirmed result) |
+| `? Unconfirmed · previous verification expired` (grey) | Tor verification expired after 15 s (or an unknown/unconfirmed result) |
 
 Protection rules:
 
-- **15 s expiry:** verified Tor/Direct turns into Unconfirmed automatically; the header
+- **15 s expiry:** Tor verified turns into Unconfirmed automatically. The direct IP warning
+  never expires, because an idle connection can outlive 15 s. The header
   polls only local state every 500 ms and adds no network requests or telemetry.
+- **Direct IP warning:** while direct is selected the amber warning remains through
+  expiry, failed attempts and token edits; only selecting Tor (route change/background)
+  clears it. A typed security failure stays red and appends `direct, relay can see your IP`.
+- **Direct cancellation race:** direct sockets use a gated factory that re-checks the
+  connection's closed state under the lifecycle lock immediately before TCP connect;
+  `open` checks closed and the route ticket before creating the WebSocket, `onOpen`
+  re-checks closed under the same lock, and `failConnection` atomically captures the
+  socket/client before cancelling outside the lock. Pool iterators are copied with
+  `ArrayList(...)` to avoid a concurrent-close crash.
 - **Stale responses:** `PrivacyIndicator.Scope` captured on the main thread before worker
   dispatch; `PrivacyState.reset()` advances generation and request ids, so results after
   HOME, role/credential changes or route resets are ignored.
 - **Session/credential changes:** `TextLab.reset()` clears on route/role/background;
-  `privacyBar.pause()` clears on pause; a `TextWatcher` clears on token edits.
+  `privacyBar.pause()` clears on pause; a `TextWatcher` clears last verification on token
+  edits while retaining the direct-selected IP warning.
 - **Typed failures only:** red requires a typed `SSLPeerUnverifiedException` or
   `CertificateException` in the cause chain (`PersistentWire` preserves sanitised typed
   failures with fixed messages; no error text or credentials are displayed). Timeouts and

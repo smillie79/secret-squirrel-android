@@ -14,6 +14,7 @@ public final class PrivacyState {
 
     private long generation, request, completed;
     private View view = View.OFFLINE;
+    private boolean directSelected;
 
     public synchronized long generation() { return generation; }
 
@@ -22,6 +23,19 @@ public final class PrivacyState {
         request++;
         view = View.OFFLINE;
     }
+
+    /** Call for every route selection. Starts a new generation, like reset(). */
+    public synchronized void selectRoute(boolean direct) {
+        directSelected = direct;
+        reset();
+    }
+
+    /**
+     * True for as long as direct is selected, whatever the last request did. An idle
+     * connection can outlive FRESH_MS and a failed attempt can still expose the IP, so
+     * this warning never expires; only selecting Tor clears it.
+     */
+    public synchronized boolean directSelected() { return directSelected; }
 
     public synchronized long begin(long scope) {
         if (scope != generation) return -1;
