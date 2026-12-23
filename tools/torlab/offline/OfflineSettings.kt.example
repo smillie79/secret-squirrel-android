@@ -1,0 +1,32 @@
+// Integration sketch only. Mount in the Tor lab settings after implementing the controller.
+// No permissions, scanning or persisted consent at startup.
+package au.com.whiterabbit.secretsquirrels.mlsdev.offline
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.widget.Button
+import au.com.whiterabbit.secretsquirrels.mlsdev.offline.OfflineConnectivity.Mode
+
+internal fun offlineSettings(owner: Activity, current: () -> Mode, applyMode: (Mode) -> Unit) =
+    Button(owner).apply {
+        val labels = arrayOf("Off", "Nearby only", "Nearby + carry for others")
+        fun refresh() { text = "Offline Connectivity · " + labels[current().ordinal] }
+        refresh()
+        setOnClickListener {
+            AlertDialog.Builder(owner).setTitle("Offline Connectivity")
+                .setItems(labels) { _, i ->
+                    val next = Mode.values()[i]
+                    if (next == Mode.OFF) {
+                        applyMode(next)
+                        refresh()
+                    } else {
+                        val extra = if (next == Mode.CARRY)
+                            " This phone may store and forward other people's encrypted packets for up to 24 hours. Other participants may carry yours." else ""
+                        AlertDialog.Builder(owner).setTitle(labels[i])
+                            .setMessage("Nearby devices may observe your presence, timing and packet sizes. Only approved messages can use this route."+extra)
+                            .setPositiveButton("Enable") { _, _ -> applyMode(next); refresh() }
+                            .setNegativeButton("Cancel", null).show()
+                    }
+                }.show()
+        }
+    }

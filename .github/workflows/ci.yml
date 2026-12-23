@@ -135,6 +135,12 @@ jobs:
           mkdir -p build/evidence
           printf '{"check":"host_gateway_probe_relay","result":"PASS"}\n' > build/evidence/host-checks.json
 
+      - name: Offline Connectivity host lab and independent verifier
+        run: |
+          sh tools/torlab/offline/run.sh
+          mkdir -p build/evidence
+          printf '{"check":"offline_connectivity_host_lab","result":"PASS"}\n' > build/evidence/offline-connectivity-host.json
+
       - name: Install Rust Android targets and cargo-ndk
         run: |
           if ! command -v rustup >/dev/null 2>&1; then
@@ -199,7 +205,7 @@ jobs:
           profile: pixel_2
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-metrics
-          script: python3 tools/torlab/test/retry_transient.py --attempts 3 --delay 20 -- ./gradlew -PssMlsSpike=true -PssTorLab=true :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevCrashRecoveryInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevJournalResilienceInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevDeliveryGuaranteeInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevReceiptsInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.TorRouteInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevStoreInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevOutboxInboxInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.PersistentTransportPolicyInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.PrivacyIndicatorInstrumentedTest --console=plain
+          script: python3 tools/torlab/test/retry_transient.py --attempts 3 --delay 20 -- ./gradlew -PssMlsSpike=true -PssTorLab=true :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevCrashRecoveryInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevJournalResilienceInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevDeliveryGuaranteeInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevReceiptsInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.TorRouteInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevStoreInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevOutboxInboxInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.PersistentTransportPolicyInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.PrivacyIndicatorInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.OfflineConnectivityInstrumentedTest --console=plain
 
       - name: Build redacted per-commit evidence
         if: always()

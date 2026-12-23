@@ -1,0 +1,63 @@
+{
+  "check": "android-torlab-offline-connectivity-0.1",
+  "date": "2026-12-23",
+  "milestone": "7E.3 experimental (separate branch)",
+  "branch": "experiment/7e3-offline-connectivity",
+  "base_branch": "experiment/7e2-privacy-indicator",
+  "base_commit": "e458ecbacc90a48edf0532ca04d0e5e16eb1ea2a",
+  "frozen_baseline_note": "e458ecb and development/0.3.0-torlab 93de6db were not modified; this branch is not merged. Offline Connectivity remains separate from the physical two-phone baseline and WireGuard work.",
+  "source_package": {
+    "filename": "Secret-Squirrel-Offline-Connectivity-0.1.zip",
+    "sha256": "3f28a9342473119c8dc98122615f40f8eb85ed8cb772bb2f7ba50501d83ae3f9",
+    "archived_path": "local development archive outside repository",
+    "files_sha256": {
+      "OfflineConnectivity.java": "015e5bc31c95b20e695f3e50540934ca4c6e646206d7082c74edb0008bdb9e93",
+      "Lab.java": "4c303ceb483e845ae295581939162afb31586edf371fcf085e3ca0486ed1de9b",
+      "verify.py": "3a8fc5a1719033f748f5b8be55b6f188f295582925e3703214b490433b8d2f36",
+      "run.sh": "d0bdd152b91d842ac3c292911888092a70c58f214156bb1ec17a1185e30778b2",
+      "OfflineSettings.kt.example": "fbbab3e339fe53cab15c86280d89482ab61d6fc453f4e605cfcf62487eafc99d",
+      "README.md": "900fa88fb94a41d3e2868e375c24dc242f5bce6ed3decd702603768f55331e0b",
+      "data/results.txt": "d407f6e81eba19122251aeea3d79066a1840fd331ada1570432a4853e246fd7d"
+    }
+  },
+  "integration": {
+    "core": "Copied verbatim to app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/offline/OfflineConnectivity.java (lab-only source set)",
+    "host_lab": "tools/torlab/offline/Lab.java and verify.py copied verbatim; run.sh adapted for temp-dir compilation and assertions",
+    "settings_sketch": "tools/torlab/offline/OfflineSettings.kt.example kept out of compilation; no UI mode wired (switch hidden)",
+    "default_state": "Mode.OFF in OfflineConnectivity; no discovery, authentication, transmission, MLS, persistence or radio adapters wired",
+    "apk_exclusion": "verify_apk.py adds OFFLINE_DEX_MARKER and has_offline_dex; default debug/release must be false; lab APK must be true; test_ci_tools.py fixtures/tests updated; redact_evidence allows has_offline_dex",
+    "ci": "torlab job adds separate Offline Connectivity host lab step and OfflineConnectivityInstrumentedTest to API 34 instrumentation list; experiment/** and fix/** branch triggers already active"
+  },
+  "verification": {
+    "package_reproduction": {
+      "command": "sh tools/torlab/offline/run.sh",
+      "result": "PASS",
+      "policy_snapshot_assertions": 233,
+      "independent_outcome_verification": "9000 delivery and receipt outcomes match independent temporal reachability checks",
+      "headline_results": {
+        "1_percent": {"direct_delivered": 401, "direct_confirmed": 324, "carry_delivered": 462, "carry_confirmed": 334, "transfers_blind": 1596, "transfers_skip_known": 1287},
+        "5_percent": {"direct_delivered": 932, "direct_confirmed": 893, "carry_delivered": 982, "carry_confirmed": 945, "transfers_blind": 8024, "transfers_skip_known": 3303},
+        "15_percent": {"direct_delivered": 1000, "direct_confirmed": 1000, "carry_delivered": 1000, "carry_confirmed": 1000, "transfers_blind": 24471, "transfers_skip_known": 3614}
+      },
+      "shipped_results_match": true
+    },
+    "host_tests": "PASS (test_ci_tools.py 11/11; check.py PASS; E2EE policy, validator/loop/dependency self-tests PASS)",
+    "default_apk_build_and_exclusion": "PASS (:app:assembleDebug :app:assembleRelease; verify_apk --mode default PASS for debug and release, has_mlsdev_dex=false, has_offline_dex=false)",
+    "lab_apk_build_lint": "PASS (:app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug with -PssMlsSpike=true -PssTorLab=true; verify_apk --mode lab PASS, has_mlsdev_dex=true, has_offline_dex=true)",
+    "android_instrumentation": "PASS 1/1 OfflineConnectivityInstrumentedTest.defaultOffConsentGatesAndSnapshotRoundTripWorkOnAndroid (API 34 emulator)",
+    "github_actions": "Configured to run quality and torlab (including offline host lab step and offline Android test) on experiment/7e3-offline-connectivity; recorded in branch CI run"
+  },
+  "review_caveats": [
+    "OfflineConnectivity.snapshot does not encode prior mode; future controller must persist consent mode separately and purge/ignore earlier NEARBY_ONLY snapshots before restoring under CARRY.",
+    "retireVerified removes only locally originated own packets; courier cargo cleanup on verified return receipt needs future receipt-return design.",
+    "Core snapshots are unencrypted/unauthenticated bytes; future controller must seal, authenticate and atomically persist them externally.",
+    "forMe, recipientProven, verified and permitted are trusted authenticated-session inputs, never wire data.",
+    "Simulations are synthetic (three devices, 512-byte placeholder, minute ticks, invented contact probabilities, no radio/battery/Android scheduling model); no real-world performance or anonymity claim."
+  ],
+  "pending": [
+    "Radio discovery, authenticated peer matching, encrypted persistent storage, MLS endpoint integration and delayed receipt return",
+    "Single-courier three-phone hardware trial, then multi-intermediary/performance/battery work",
+    "Offline settings exposure only after controller exists",
+    "Physical two-phone Tor baseline on frozen e458ecb and remaining physical/accessibility/independent-review gates"
+  ]
+}
