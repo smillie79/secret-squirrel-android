@@ -1,0 +1,206 @@
+{
+  "check": "android-torlab-m7e1-persistent-transport",
+  "date": "2026-12-23",
+  "branch": "experiment/7e1-persistent-tor",
+  "baseline_branch": "development/0.3.0-torlab",
+  "baseline_commit": "93de6db",
+  "scope": "development-only emulator A/B transport benchmark and privacy regression; physical devices pending",
+  "benchmark": {
+    "clients": "two API 34 x86_64 emulators with independent Keystores and real Orbot Direct Connection",
+    "transport": "real Tor onion route to private lab gateway",
+    "message_payload_bytes": 256,
+    "message_payload": "synthetic application envelope over the same gateway send op; local MLS crypto excluded",
+    "receipt_payload": "encoded delivery-receipt control frame sent through the same send op",
+    "messages_per_configuration": 100,
+    "receipts_per_configuration": 100,
+    "failures": 0,
+    "retries": 0,
+    "records": 402,
+    "configs": {
+      "fresh": {
+        "message": {
+          "count": 100,
+          "min_ms": 4133.252,
+          "mean_ms": 4633.968,
+          "p50_ms": 4601.095,
+          "p95_ms": 5160.886,
+          "p99_ms": 5389.451,
+          "max_ms": 5525.707,
+          "failures": 0,
+          "retries": 0
+        },
+        "receipt": {
+          "count": 100,
+          "min_ms": 4113.273,
+          "mean_ms": 4823.405,
+          "p50_ms": 4721.273,
+          "p95_ms": 5217.27,
+          "p99_ms": 7250.45,
+          "max_ms": 9566.199,
+          "failures": 0,
+          "retries": 0
+        }
+      },
+      "persistent": {
+        "cold_open": {
+          "count": 2,
+          "min_ms": 6344.391,
+          "mean_ms": 6399.823,
+          "p50_ms": 6344.391,
+          "p95_ms": 6455.254,
+          "p99_ms": 6455.254,
+          "max_ms": 6455.254,
+          "failures": 0,
+          "retries": 0
+        },
+        "message": {
+          "count": 100,
+          "min_ms": 673.562,
+          "mean_ms": 812.805,
+          "p50_ms": 735.665,
+          "p95_ms": 1085.509,
+          "p99_ms": 1277.596,
+          "max_ms": 1283.991,
+          "failures": 0,
+          "retries": 0
+        },
+        "receipt": {
+          "count": 100,
+          "min_ms": 672.711,
+          "mean_ms": 798.9,
+          "p50_ms": 739.463,
+          "p95_ms": 1085.177,
+          "p99_ms": 1258.566,
+          "max_ms": 1438.205,
+          "failures": 0,
+          "retries": 0
+        }
+      }
+    },
+    "comparison": {
+      "message": {
+        "p50_speedup": 6.25,
+        "p95_speedup": 4.75,
+        "p99_speedup": 4.22
+      },
+      "receipt": {
+        "p50_speedup": 6.38,
+        "p95_speedup": 4.81,
+        "p99_speedup": 5.76
+      }
+    },
+    "targets": {
+      "cold_connection_under_8s": {
+        "observed_total_ms": [
+          6344.391,
+          6455.254
+        ],
+        "pass": true
+      },
+      "warm_message_submission_under_1s": {
+        "p50_ms": 735.665,
+        "p95_ms": 1085.509,
+        "p99_ms": 1277.596,
+        "pass": true
+      },
+      "warm_receipt_transmission_under_1s": {
+        "p50_ms": 739.463,
+        "p95_ms": 1085.177,
+        "p99_ms": 1258.566,
+        "pass": true
+      },
+      "gateway_processing_under_20ms": {
+        "count": 402,
+        "p50_ms": 0.285,
+        "p95_ms": 0.411,
+        "max_ms": 3.301,
+        "pass": true
+      },
+      "unexplained_message_loss": {
+        "observed": 0,
+        "pass": true
+      },
+      "automatic_direct_fallback": {
+        "observed": 0,
+        "pass": true
+      }
+    },
+    "stage_summary": {
+      "gateway_processing": {
+        "count": 402,
+        "min_ms": 0.15,
+        "mean_ms": 0.318,
+        "p50_ms": 0.285,
+        "p95_ms": 0.411,
+        "max_ms": 3.301
+      },
+      "gateway_roundtrip": {
+        "count": 402,
+        "min_ms": 660.787,
+        "mean_ms": 813.116,
+        "p50_ms": 742.778,
+        "p95_ms": 1117.778,
+        "max_ms": 1531.404
+      },
+      "tor_connect": {
+        "count": 202,
+        "min_ms": 848.508,
+        "mean_ms": 1385.378,
+        "p50_ms": 1368.962,
+        "p95_ms": 1660.539,
+        "max_ms": 2899.865
+      },
+      "tls_websocket": {
+        "count": 202,
+        "min_ms": 2113.054,
+        "mean_ms": 2532.017,
+        "p50_ms": 2482.772,
+        "p95_ms": 2901.218,
+        "max_ms": 7229.141
+      },
+      "ws_open_total": {
+        "count": 202,
+        "min_ms": 3295.883,
+        "mean_ms": 3917.395,
+        "p50_ms": 3837.129,
+        "p95_ms": 4372.509,
+        "max_ms": 8828.501
+      },
+      "wire_total": {
+        "count": 402,
+        "min_ms": 672.449,
+        "mean_ms": 2784.806,
+        "p50_ms": 4112.9,
+        "p95_ms": 5103.908,
+        "max_ms": 9565.539
+      }
+    },
+    "route_observation": {
+      "all_recorded_wire_routes": [
+        "TOR"
+      ],
+      "direct_route_records": 0,
+      "end_of_benchmark_connection_closes": "2 cancelled (one per emulator); 0 failure closes"
+    }
+  },
+  "privacy_regression": {
+    "policy_instrumented_test": "PASS (3 tests: route/role/identity/token key separation, invalid token rejection, idle/max-age bounds)",
+    "gateway_persistent_multi_request_check": "PASS (local TLS WSS, three sequential health requests on one connection)",
+    "host_tests": "PASS (10 tests including benchmark parser and redaction/latency helpers)",
+    "ui_persistent_pairing_message_receipt": "PASS (pairing, application message and encrypted delivery receipt over PersistentWire; connection reuse observed for consecutive Wire ops)",
+    "queued_message_after_transient_send_failure": "PASS (one transient open failure left the message queued; next Receive/retry flushed it; recipient received it and sender received delivery receipt; no loss)",
+    "background_reset": "PASS (HOME closed connection with reason=cancelled; reopened app in Tor-only mode with token/message cleared)",
+    "idle_timeout_and_reconnect": "PASS (connection closed reason=idle_timeout after 30s; next Check route opened a new pinned connection and succeeded)",
+    "forced_tor_failure_no_fallback": "PASS (Orbot stopped; Check route failed closed in 19.4ms with \"No automatic route change.\"; guest pcap showed only loopback 127.0.0.1:9050 SYN/RST and unrelated emulator Google DNS/5228 traffic; zero gateway/onion DNS and zero TCP 443/9443)",
+    "cross_route_token_rejection": "PASS (direct token rejected on TOR route; Tor token accepted; no automatic route change)",
+    "direct_consent": "PASS (dialog required; declining kept Tor-only mode and existing connection; accepting switched to Direct WSS and cleared the token; returning to Tor only restored Tor-only mode)",
+    "pin_revalidation": "new OkHttpClient and CertificatePinner built for each connection open/reconnect; live wrong-pin/rotation matrix not repeated in this experiment run"
+  },
+  "correlation_risk": "Persistent connections link multiple operations in time and volume to one Tor circuit (and direct IP). Mitigations: route/identity-scoped separate pools, immediate cancel on route change/background, 30s idle and 5min age bounds, fail-closed reconnect and pinner rebuild. Unlinkability is not claimed.",
+  "limitations": [
+    "emulator measurements only; physical devices remain pending",
+    "transport-level synthetic message/receipt submissions, not full MLS 100-message delivery/ratchet run",
+    "live wrong-pin/rotation and direct pool connection matrix not repeated in this run; merge gates remain",
+    "experiment branch not merged"
+  ]
+}

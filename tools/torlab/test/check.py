@@ -70,6 +70,15 @@ with tempfile.TemporaryDirectory() as tmp:
             assert isinstance(health.get("processing_ms"),(int,float)) and health["processing_ms"]>=0
             health=req("DIRECT",a,"health")
             assert isinstance(health.get("processing_ms"),(int,float)) and health["processing_ms"]>=0
+            async def persistent_health():
+                headers={"X-Lab-Route":"TOR","X-Lab-Role":a,"Authorization":"Bearer "+keys["TOR"][a]}
+                async with connect(url,ssl=tls,proxy=None,open_timeout=3,additional_headers=headers,close_timeout=2) as ws:
+                    for _ in range(3):
+                        await ws.send(json.dumps(dict(op="health",body={},epoch=101)))
+                        result=json.loads(await asyncio.wait_for(ws.recv(),5))
+                        assert result["ok"] is True and result["role"]==a and result["route"]=="TOR" and result["epoch"]==101
+                        assert isinstance(result.get("processing_ms"),(int,float))
+            asyncio.run(persistent_health())
             req("TOR",a,"health",epoch=202,ok=False)
             req("DIRECT",a,"health",epoch=101,ok=False)
             req("TOR",a,"send",{"text":"PLAINTEXT_CANARY"},ok=False)

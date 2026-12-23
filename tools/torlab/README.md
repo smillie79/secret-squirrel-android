@@ -102,6 +102,59 @@ python3 tools/torlab/test/latency_report.py a.log b.log --out latencies.json
 phase/stage/op/route/role. Percentiles are nearest-rank. Use the same capture on physical
 devices for Milestone 7E; emulator measurements are a baseline only.
 
+## Experimental persistent transport (Milestone 7E.1)
+
+On the separate `experiment/7e1-persistent-tor` branch, `PersistentWire` reuses one
+WebSocket per active `(route, role, identity scope, token hash)` session instead of
+creating a fresh client and connection for every request. The gateway accepts multiple
+sequential request/response frames on one WebSocket while remaining compatible with
+single-request clients. `TextLab` uses `PersistentWire` on this branch; the original
+per-request `Wire` is retained for A/B comparison.
+
+Required guards implemented in the experiment:
+
+- **Separate pools:** Tor and Direct use distinct connection maps and require distinct
+  session keys (route, role, identity scope, hashed token).
+- **No cross-identity/route reuse:** a session key is bound to the role, identity epoch and
+  token hash; using a different identity in the same route closes the old connection.
+- **Route changes close immediately:** `TextLab.reset()` calls `wire.cancel()` on route
+  change/background; a stale `Route.Ticket` in `call` closes both pools and fails closed.
+- **Revalidate pins on reconnect:** every connection open builds a fresh OkHttp client and
+  `CertificatePinner` with the host's primary and backup SPKI pins; connections are never
+  pooled across reconnects.
+- **Direct consent and fail-closed:** Direct WSS still requires the explicit per-session
+  dialog/ticket; failures close the connection and throw without automatic retry or
+  route fallback.
+- **Bounded lifetime:** idle connections close after 30 s and no connection is reused
+  beyond 5 minutes (`PersistentTransportPolicy`).
+
+**Correlation risk:** keeping a connection open links multiple operations in time and
+volume to one Tor circuit (and, for Direct, to the device IP), giving the gateway/guard
+more opportunity to correlate a session than the fresh-connection baseline. The guards
+above reduce accidental reuse but do not claim unlinkability. Persistent transport stays
+experimental until the A/B benchmark and the privacy failure tests are repeated.
+
+Manual A/B benchmark (requires connected Orbot, app/test APKs installed, and a 64-hex
+token written to the app's `files/bench-token`):
+
+```sh
+adb -s emulator-5554 shell am instrument -w -r \
+  -e class au.com.whiterabbit.secretsquirrels.mlsdev.PersistentTransportBenchmarkInstrumentedTest \
+  -e role A -e iterations 50 \
+  au.com.whiterabbit.secretsquirrels.mlsdev.torlab.test/androidx.test.runner.AndroidJUnitRunner
+# role B on the second device, then:
+adb -s emulator-5554 logcat -d -v brief -s SS_BENCHMARK:I > a.log
+adb -s emulator-5556 logcat -d -v brief -s SS_BENCHMARK:I > b.log
+python3 tools/torlab/test/benchmark_report.py a.log b.log --out benchmark.json
+```
+
+Two devices each running 50 iterations produce 100 message and 100 receipt samples per
+configuration (fresh vs persistent). The benchmark uses synthetic application envelopes
+and encoded receipt frames over the real Tor/gateway path; local MLS crypto is measured
+separately in the stage-timing baseline. Each operation is attempted at most twice on the
+same route after a transport failure; retries are logged and included in elapsed time,
+while gateway envelope ids keep retries idempotent.
+
 ## Crash recovery, journal resilience and delivery states
 
 `MlsDevMessaging` commits MLS state, outbox, inbox and the encrypted message ledger through an encrypted write-ahead journal (`MlsDevStateJournal`) before replacing the individual files; recovery replays the journal idempotently then clears it. `MlsDevCrashRecoveryInstrumentedTest` injects one crash per persistence boundary and requires 100 consecutive successful recovery cycles per scenario: before MLS state save, after MLS save before queue append, after queue append before transmission, after relay acceptance before local acknowledgement, after decryption before inbox update, and after remote acknowledgement.

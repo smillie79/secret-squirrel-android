@@ -38,11 +38,12 @@ private class PairStore(
         val session=open()
         try { ids.forEach { session.markRead(it) } } finally { session.close() }
     }
-    fun run(op:String, fingerprint:String, message:String, ticket:Route.Ticket, wire:Wire):String {
+    fun run(op:String, fingerprint:String, message:String, ticket:Route.Ticket, wire:PersistentWire):String {
         val opStartedAt=LabTiming.now()
         val mode=ticket.mode.name
         ticket.check(mode)
-        fun request(action:String, body:JSONObject=JSONObject())=wire.call(ticket,token,me,action,body)
+        fun request(action:String, body:JSONObject=JSONObject())=
+            wire.call(ticket,token,me,action,body,"epoch:$identityEpoch")
         val session=open()
         try {
             val id=session.identity()
@@ -188,7 +189,7 @@ class TextLab : Activity() {
     private lateinit var credential: EditText
     private lateinit var msg: EditText
     private val route=Route()
-    private val wire=Wire()
+    private val wire=PersistentWire()
     private lateinit var status:TextView
     private lateinit var mode:TextView
     private var generation=0

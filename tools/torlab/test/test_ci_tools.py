@@ -4,6 +4,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import benchmark_report
 import latency_report
 import redact_evidence
 import retry_transient
@@ -205,6 +206,25 @@ class LatencyReportTests(unittest.TestCase):
         rendered = json.dumps(report)
         self.assertNotIn("SECRET_TOKEN_CANARY", rendered)
         self.assertIn("CLIENT|local_encrypt_persist|Send text|TOR|#lab-a", report["groups"])
+
+
+class BenchmarkReportTests(unittest.TestCase):
+    def test_parses_ab_records_and_computes_percentiles(self):
+        lines = [
+            'I SS_BENCHMARK: {"config":"persistent","kind":"message","ms":100.0,"ok":true}',
+            'I SS_BENCHMARK: {"config":"persistent","kind":"message","ms":120.0,"ok":true}',
+            'I SS_BENCHMARK: {"config":"fresh","kind":"message","ms":5000.0,"ok":true}',
+            'I SS_BENCHMARK: {"config":"fresh","kind":"message","ms":6000.0,"ok":false}',
+            'I SS_BENCHMARK: {"config":"persistent","kind":"cold_open","ms":4100.0,"ok":true}',
+            'noise SECRET_TOKEN_CANARY',
+        ]
+        report = benchmark_report.build_report(benchmark_report.parse_lines(lines))
+        self.assertEqual(report["records"], 5)
+        self.assertEqual(report["configs"]["persistent"]["message"]["p50_ms"], 100.0)
+        self.assertEqual(report["configs"]["persistent"]["message"]["p95_ms"], 120.0)
+        self.assertEqual(report["configs"]["fresh"]["message"]["failures"], 1)
+        self.assertIn("message", report["comparison"])
+        self.assertNotIn("SECRET_TOKEN_CANARY", json.dumps(report))
 
 
 if __name__ == "__main__":
