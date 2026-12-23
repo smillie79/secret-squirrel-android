@@ -50,4 +50,29 @@ class PersistentTransportPolicyInstrumentedTest {
         assertFalse(PersistentTransportPolicy.canReuse(last + idle + msNanos, opened, last))
         assertFalse(PersistentTransportPolicy.canReuse(opened + maxAge + msNanos, opened, opened + maxAge))
     }
+
+    @Test
+    fun idleTimeoutOverrideIsScopedAndResetsToDefault() {
+        val opened = 1_000_000_000_000L
+        val after45s = opened + 45_000 * msNanos
+        try {
+            assertEquals(PersistentTransportPolicy.IDLE_TIMEOUT_MS, PersistentTransportPolicy.idleTimeoutMs())
+            PersistentTransportPolicy.setIdleTimeoutForTest(60_000L)
+            assertEquals(60_000L, PersistentTransportPolicy.idleTimeoutMs())
+            assertTrue(
+                PersistentTransportPolicy.canReuse(
+                    after45s, opened, opened, PersistentTransportPolicy.idleTimeoutMs()
+                )
+            )
+            PersistentTransportPolicy.setIdleTimeoutForTest(30_000L)
+            assertFalse(
+                PersistentTransportPolicy.canReuse(
+                    after45s, opened, opened, PersistentTransportPolicy.idleTimeoutMs()
+                )
+            )
+        } finally {
+            PersistentTransportPolicy.resetIdleTimeoutForTest()
+        }
+        assertEquals(PersistentTransportPolicy.IDLE_TIMEOUT_MS, PersistentTransportPolicy.idleTimeoutMs())
+    }
 }

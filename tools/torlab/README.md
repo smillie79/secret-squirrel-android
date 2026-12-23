@@ -125,14 +125,19 @@ Required guards implemented in the experiment:
 - **Direct consent and fail-closed:** Direct WSS still requires the explicit per-session
   dialog/ticket; failures close the connection and throw without automatic retry or
   route fallback.
-- **Bounded lifetime:** idle connections close after 30 s and no connection is reused
-  beyond 5 minutes (`PersistentTransportPolicy`).
+- **Bounded lifetime:** idle connections close after 30 s (`reason=idle_timeout`) and no
+  connection is reused beyond 5 minutes (`reason=max_age`) via `PersistentTransportPolicy`.
+  Instrumentation probes may override the idle timeout in-process for comparison; the lab
+  UI default remains 30 s. The gateway WebSocket server idle timeout is configurable with
+  `--ws-idle-timeout` (default 60 s); for client idle timeouts of 60 s or more, the server
+  timeout must be set above the client timeout or the server closes first with
+  `peer_closing`.
 
 **Correlation risk:** keeping a connection open links multiple operations in time and
 volume to one Tor circuit (and, for Direct, to the device IP), giving the gateway/guard
 more opportunity to correlate a session than the fresh-connection baseline. The guards
 above reduce accidental reuse but do not claim unlinkability. Persistent transport stays
-experimental until the A/B benchmark and the privacy failure tests are repeated.
+experimental pending physical-device verification and review.
 
 Manual A/B benchmark (requires connected Orbot, app/test APKs installed, and a 64-hex
 token written to the app's `files/bench-token`):
@@ -154,6 +159,26 @@ and encoded receipt frames over the real Tor/gateway path; local MLS crypto is m
 separately in the stage-timing baseline. Each operation is attempted at most twice on the
 same route after a transport failure; retries are logged and included in elapsed time,
 while gateway envelope ids keep retries idempotent.
+
+Additional manual follow-up probes (not in the normal CI class list; all require a
+connected Orbot and token files in the app's private `files/` directory):
+
+- `PersistentPinProbeInstrumentedTest` (`SS_PINPROBE`): `mode=open|reconnect`, optional
+  `pauseMs`/`expectSecondOk`; uses `files/bench-token`. Pair with pin-variant APKs and
+  gateway cert swaps for rejection/rotation/reconnect-pin-revalidation evidence.
+- `PersistentLifecycleInstrumentedTest` (`SS_LIFECYCLE`): `mode=idle` with `label`, `idleMs`
+  and `pauseMs` verifies retained vs expired connections via `PersistentWire`; `mode=age`
+  with `durationMs`/`intervalMs` sustains traffic past the 5-minute max lifetime and
+  verifies the bounded reopen. Uses `files/bench-token`.
+- `PersistentRouteIsolationInstrumentedTest` (`SS_ISOLATION`): uses `persist-token-tor` and
+  `persist-token-direct`; requires the temporary direct-WSS lab harness and Orbot. Verifies
+  cross-route token rejection, simultaneous separate TOR/DIRECT pools, reuse in both, and
+  stale-route ticket closure of both pools.
+- `MlsBidirectional100InstrumentedTest` (`SS_MLS100`): uses `persist-token-a` and
+  `persist-token-b`; `count` defaults to 100. Runs two independent MLS identities in one
+  app process through the real Tor gateway, exchanges `count` messages each way with
+  automatic encrypted delivery receipts and verifies all delivery states. Bulk envelopes
+  are deliberately not ACKed to bound the 400-request run; rotate lab mailboxes afterwards.
 
 ## Crash recovery, journal resilience and delivery states
 

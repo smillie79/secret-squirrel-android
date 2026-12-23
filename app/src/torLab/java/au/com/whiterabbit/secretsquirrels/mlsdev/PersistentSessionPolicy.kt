@@ -15,6 +15,21 @@ internal object PersistentTransportPolicy {
     const val IDLE_TIMEOUT_MS = 30_000L
     const val MAX_CONNECTION_AGE_MS = 5 * 60_000L
 
+    @Volatile
+    private var idleTimeoutOverrideMs = IDLE_TIMEOUT_MS
+
+    /** Default remains 30 s in the lab UI; instrumentation tests may override this. */
+    fun idleTimeoutMs(): Long = idleTimeoutOverrideMs
+
+    fun setIdleTimeoutForTest(timeoutMs: Long) {
+        require(timeoutMs in 1_000L..300_000L) { "Invalid idle timeout" }
+        idleTimeoutOverrideMs = timeoutMs
+    }
+
+    fun resetIdleTimeoutForTest() {
+        idleTimeoutOverrideMs = IDLE_TIMEOUT_MS
+    }
+
     fun sessionKey(
         mode: Route.Mode,
         role: String,
@@ -34,13 +49,18 @@ internal object PersistentTransportPolicy {
         }
     }
 
-    fun canReuse(nowNanos: Long, openedAtNanos: Long, lastUsedAtNanos: Long): Boolean {
+    fun canReuse(
+        nowNanos: Long,
+        openedAtNanos: Long,
+        lastUsedAtNanos: Long,
+        idleTimeoutMs: Long = IDLE_TIMEOUT_MS
+    ): Boolean {
         if (openedAtNanos <= 0L || lastUsedAtNanos < openedAtNanos || nowNanos < lastUsedAtNanos) {
             return false
         }
         val idleNanos = nowNanos - lastUsedAtNanos
         val ageNanos = nowNanos - openedAtNanos
-        return idleNanos <= IDLE_TIMEOUT_MS * 1_000_000L &&
+        return idleNanos <= idleTimeoutMs * 1_000_000L &&
             ageNanos <= MAX_CONNECTION_AGE_MS * 1_000_000L
     }
 }

@@ -100,7 +100,7 @@ class Lab:
                 return {"acked":True}
             raise ValueError()
 
-def server(lab,port,cert,key):
+def server(lab,port,cert,key,ws_idle_timeout=60):
     ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version=ssl.TLSVersion.TLSv1_2
     ctx.load_cert_chain(cert,key)
@@ -115,7 +115,7 @@ def server(lab,port,cert,key):
             return
         while True:
             try:
-                raw=ws.recv(timeout=60)
+                raw=ws.recv(timeout=ws_idle_timeout)
             except Exception:
                 return
             try:
@@ -145,7 +145,10 @@ if __name__=="__main__":
     parser.add_argument("--direct-epoch",type=int,required=True)
     parser.add_argument("--ttl",type=int,default=3600)
     parser.add_argument("--port",type=int,default=9443)
+    parser.add_argument("--ws-idle-timeout",type=int,default=60)
     args=parser.parse_args()
+    if not 5<=args.ws_idle_timeout<=600:
+        parser.error("--ws-idle-timeout must be between 5 and 600 seconds")
     lab=Lab(
         args.db,args.ttl,args.tor_epoch,args.direct_epoch,
         Path(args.token_a).read_text().strip(),
@@ -153,4 +156,4 @@ if __name__=="__main__":
         Path(args.direct_token_a).read_text().strip(),
         Path(args.direct_token_b).read_text().strip(),
     )
-    with server(lab,args.port,args.cert,args.key) as service:service.serve_forever()
+    with server(lab,args.port,args.cert,args.key,args.ws_idle_timeout) as service:service.serve_forever()
