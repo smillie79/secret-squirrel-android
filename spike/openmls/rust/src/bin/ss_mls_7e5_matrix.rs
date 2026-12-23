@@ -2,9 +2,11 @@
 //! legacy/compact receipts and effective budget boundaries.
 //!
 //! Prints only configuration and byte counts; never keys, plaintext or ciphertext bytes.
-//! Receipt frames reproduce the current legacy MlsDevReceipts layout (70 bytes) and the
-//! lab-only CompactReceipt layout (18 bytes). Complete framing adds the 21-byte
-//! authenticated metadata as MLS AAD (measured 1:1) plus a 17-byte outer routing hint.
+//! Receipt frames compare the legacy MlsDevReceipts layout (70 bytes), a test-only
+//! 18-byte truncated-identifier trial, and the adopted 34-byte full 256-bit identifier
+//! CompactReceipt layout. Complete framing adds the 21-byte authenticated metadata as
+//! MLS AAD (measured 1:1) plus a 17-byte outer routing hint. The 18/34-byte comparison
+//! exists to prove whether truncating the association identifier saves any bytes.
 //! No radio, fragmentation or app-state code is involved.
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
@@ -21,7 +23,9 @@ const SEALED_CAP: usize = 4096;
 const BUDGETS: &[usize] = &[180, 200, 220, 230, 233];
 const PADDINGS: &[usize] = &[0, 16, 32, 64, 128];
 const GROUP_SIZES: &[usize] = &[2, 5, 10];
-const PLAINTEXTS: &[usize] = &[1, 16, 32, 45, 46, 64, 256, 1024, 2048, 4096];
+const PLAINTEXTS: &[usize] = &[
+    1, 16, 18, 32, 34, 44, 45, 46, 64, 256, 1024, 2048, 4096,
+];
 const HEADER: &str = "padding_bytes,group_size,kind,budget_bytes,plaintext_bytes,encoding,\
 base_envelope_bytes,aad_bytes,aad_envelope_bytes,encoded_envelope_bytes,outer_hint_bytes,\
 complete_framed_bytes,next_plaintext_bytes,next_complete_framed_bytes,fits_180,fits_200,\
@@ -38,15 +42,27 @@ fn legacy_receipt(receipt_type: u8, id_hex: &str) -> Vec<u8> {
     frame
 }
 
-fn compact_receipt(receipt_type: u8, id_hex: &str) -> Result<Vec<u8>, Box<dyn Error>> {
+fn compact_receipt_18b_trial(receipt_type: u8, id_hex: &str) -> Result<Vec<u8>, Box<dyn Error>> {
     let tag = hex::decode(&id_hex[..32])?;
     if tag.len() != 16 {
-        return Err("compact receipt tag must be 16 bytes".into());
+        return Err("trial truncated receipt tag must be 16 bytes".into());
     }
     let mut frame = Vec::with_capacity(18);
     frame.push(0);
     frame.push((1 << 4) | receipt_type);
     frame.extend_from_slice(&tag);
+    Ok(frame)
+}
+
+fn compact_receipt_full_id(receipt_type: u8, id_hex: &str) -> Result<Vec<u8>, Box<dyn Error>> {
+    let id = hex::decode(id_hex)?;
+    if id.len() != 32 {
+        return Err("full receipt association identifier must be 32 bytes".into());
+    }
+    let mut frame = Vec::with_capacity(34);
+    frame.push(0);
+    frame.push((1 << 4) | receipt_type);
+    frame.extend_from_slice(&id);
     Ok(frame)
 }
 
@@ -218,13 +234,14 @@ fn measure_group(
             "data", &vec![0x41u8; n], Some(n))?;
     }
     let id_hex = envelope_id_hex();
-    for (kind, receipt_type, frame) in [
-        ("legacy_delivery_receipt", 0u8, legacy_receipt(0, &id_hex)),
-        ("legacy_read_receipt", 1u8, legacy_receipt(1, &id_hex)),
-        ("compact_delivery_receipt", 0u8, compact_receipt(0, &id_hex)?),
-        ("compact_read_receipt", 1u8, compact_receipt(1, &id_hex)?),
+    for (kind, frame) in [
+        ("legacy_delivery_receipt", legacy_receipt(0, &id_hex)),
+        ("legacy_read_receipt", legacy_receipt(1, &id_hex)),
+        ("compact_delivery_receipt", compact_receipt_full_id(0, &id_hex)?),
+        ("compact_read_receipt", compact_receipt_full_id(1, &id_hex)?),
+        ("compact18_delivery_receipt_trial", compact_receipt_18b_trial(0, &id_hex)?),
+        ("compact18_read_receipt_trial", compact_receipt_18b_trial(1, &id_hex)?),
     ] {
-        let _ = receipt_type;
         measure_payload(out, &mut sender, &mut receiver, padding, group_size,
             kind, &frame, Some(frame.len()))?;
     }
