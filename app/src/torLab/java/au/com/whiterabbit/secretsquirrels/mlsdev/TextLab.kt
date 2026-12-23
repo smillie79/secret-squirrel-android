@@ -45,7 +45,9 @@ private class PairStore(
             runCatching { lastStatuses=session.messageStatuses() }
         } finally { session.close() }
     }
-    fun run(op:String, fingerprint:String, message:String, ticket:Route.Ticket, wire:PersistentWire):String {
+    /** [onMessages] gets received text once it is durably saved, before any slow relay ACKs. */
+    fun run(op:String, fingerprint:String, message:String, ticket:Route.Ticket, wire:PersistentWire,
+            onMessages:(String)->Unit):String {
         val opStartedAt=LabTiming.now()
         val mode=ticket.mode.name
         ticket.check(mode)
@@ -145,6 +147,22 @@ private class PairStore(
                         LabTiming.record(me, "receipt_return_fetch", (decryptDoneAt-receiveStartedAt)/1_000_000.0, "Receive", mode, me,
                             JSONObject().put("receipts",result.receipts.size))
                     }
+                    // Everything below is already in the encrypted ledger, so show it now.
+                    // Recover received-but-undisplayed messages from the ledger and
+                    // show each envelope id at most once.
+                    val shown=LinkedHashMap<String,MlsDevMessaging.DecryptedMessage>()
+                    result.messages.forEach { shown[it.envelopeId]=it }
+                    session.pendingInbound().forEach {
+                        if (!shown.containsKey(it.envelopeId)) shown[it.envelopeId]=it else it.plaintext.fill(0)
+                    }
+                    val lines=shown.values.joinToString("\n") {
+                        try { String(it.plaintext,Charsets.UTF_8) } finally { it.plaintext.fill(0) }
+                    }
+                    // Not READ yet: the screen may already be gone. The activity
+                    // marks these only after it has actually shown the text.
+                    presented=shown.keys.toList()
+                    if(presented.isNotEmpty())
+                        onMessages("Received ${presented.size}. Saved on this phone. Confirming with the relay…\n"+lines)
                     // Never acknowledge rejected or unrecognised items. Acknowledged
                     // only after the encrypted durable ledger commit inside drainInbox.
                     val accepted=(result.messages.map { it.envelopeId }+result.alreadyDelivered+result.receipts.map { it.envelopeId }).toSet()
@@ -168,19 +186,6 @@ private class PairStore(
                         LabTiming.record(me, "receipt_flush_total", LabTiming.elapsedMs(receiptFlushStart), "Receive", mode, me)
                         flushed
                     } else ""
-                    // Recover received-but-undisplayed messages from the ledger and
-                    // show each envelope id at most once.
-                    val shown=LinkedHashMap<String,MlsDevMessaging.DecryptedMessage>()
-                    result.messages.forEach { shown[it.envelopeId]=it }
-                    session.pendingInbound().forEach {
-                        if (!shown.containsKey(it.envelopeId)) shown[it.envelopeId]=it else it.plaintext.fill(0)
-                    }
-                    val lines=shown.values.joinToString("\n") {
-                        try { String(it.plaintext,Charsets.UTF_8) } finally { it.plaintext.fill(0) }
-                    }
-                    // Not READ yet: the screen may already be gone. The activity
-                    // marks these only after it has actually shown the text.
-                    presented=shown.keys.toList()
                     return "Joined ${result.joinedGroups.size} • received ${result.messages.size} • already delivered ${result.alreadyDelivered.size} • receipts ${result.receipts.size} • rejected ${result.rejected.size} • unconfirmed ACKs $pending\n"+lines+
                         (if(receiptFlush.isNotEmpty()) "\n"+receiptFlush else "")
                 }
@@ -285,22 +290,36 @@ class TextLab : Activity() {
                     status.text="Working via ${ticket.mode}…"
                     worker.execute {
                         val store=PairStore(privacyScope,applicationContext,who,token,rr)
-                        val result=runCatching { store.run(op,f,text,ticket,wire) }
+                        var displayed=false // main thread only
+                        val result=runCatching {
+                            store.run(op,f,text,ticket,wire) { received ->
+                                runOnUiThread {
+                                    if(v==generation && !isDestroyed) {
+                                        displayed=true
+                                        status.text=received
+                                        // Queued on the single worker: runs after this Receive's ACKs and
+                                        // before any later tap, even if the user leaves meanwhile.
+                                        // If it fails, the message is shown again rather than lost.
+                                        worker.execute {
+                                            runCatching { store.markPresentedRead() }
+                                            runOnUiThread {
+                                                if(v==generation && !isDestroyed)
+                                                    delivery.text=deliveryStatusText(store.lastStatuses)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         runOnUiThread {
                             busy=false
                             if(v==generation && !isDestroyed) {
-                                status.text=result.getOrElse { "Could not confirm. Check role, token, fingerprint and network. Show test identity before retrying. No automatic route change." }
+                                // Never replace received text already on screen with an error.
+                                if(result.isFailure && displayed)
+                                    status.append("\nCould not finish confirming with the relay. These messages are saved. Tap Receive to retry.")
+                                else
+                                    status.text=result.getOrElse { "Could not confirm. Check role, token, fingerprint and network. Show test identity before retrying. No automatic route change." }
                                 delivery.text=deliveryStatusText(store.lastStatuses)
-                                // Queued on the single worker, so it finishes before any later tap runs.
-                                // If it fails, the message is shown again rather than lost.
-                                if(result.isSuccess && store.presented.isNotEmpty())
-                                    worker.execute {
-                                        runCatching { store.markPresentedRead() }
-                                        runOnUiThread {
-                                            if(v==generation && !isDestroyed)
-                                                delivery.text=deliveryStatusText(store.lastStatuses)
-                                        }
-                                    }
                                 if(result.isSuccess && op in listOf("Queue text","Send text") && msg.text.toString()==text) msg.text.clear()
                             }
                         }

@@ -47,8 +47,8 @@ internal class PrivacyIndicator(private val owner: Activity) {
     private fun baseCopy(view: State) = when (view) {
         State.TOR -> Copy(
             "#74E5A6",
-            "●  Tor verified",
-            "Recent successful Tor request. The relay answered through the configured Tor proxy and the response passed pin, route, role and epoch validation. This confirms the last request only and expires after 15 seconds. Other apps and traffic may take different routes. It does not report whether a message was queued, relay accepted, delivered or read — see Message delivery below."
+            "●  Reached via Orbot",
+            "The relay answered a recent request sent to its onion address through the Orbot port on this phone, and the reply passed pin, route, role and epoch validation. The app cannot check which app owns that port, so this is not proof that Orbot or the Tor network itself is working as it should. This confirms the last request only and expires after 15 seconds. Other apps and traffic may take different routes. It does not report whether a message was queued, relay accepted, delivered or read — see Message delivery below."
         )
         State.DIRECT -> Copy(
             "#FFD082",
@@ -63,7 +63,7 @@ internal class PrivacyIndicator(private val owner: Activity) {
         State.CHECKING -> Copy(
             "#8ED6FF",
             "…  Connecting",
-            "Establishing a verified connection. The selected route alone does not confirm connectivity; Tor verified appears only after an authenticated reply passes pin, route, role and epoch validation."
+            "Establishing a verified connection. The selected route alone does not confirm connectivity; Reached via Orbot appears only after an authenticated reply passes pin, route, role and epoch validation."
         )
         State.OFFLINE -> Copy(
             "#DEE7EA",

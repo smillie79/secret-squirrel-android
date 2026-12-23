@@ -30,11 +30,16 @@ class MlsDevStore(
 ) {
     companion object {
         const val DEFAULT_FILE_NAME = "ss_mls_dev_state.bin"
+        private const val SETUP_MARKER_SCHEMA = "ss-mls-dev-setup-v1"
+
+        fun setupMarkerName(stateFileName: String): String = "$stateFileName.setup-pending"
     }
 
     private val appContext = context.applicationContext
     private val file = File(appContext.filesDir, fileName)
     private val atomicFile = AtomicFile(file)
+    private val setupMarker = File(appContext.filesDir, setupMarkerName(fileName))
+    private val setupMarkerFile = AtomicFile(setupMarker)
     private val keystore = MlsDevKeystore(keyAlias)
     private val aad = "ss-mls-dev-v1:$handle".toByteArray(Charsets.UTF_8)
 
@@ -45,18 +50,28 @@ class MlsDevStore(
      * when neither state nor Keystore key exists; if the state file disappears
      * while its key remains, fail closed instead of silently creating a new
      * identity under the old key.
+     *
+     * The one exception is a first setup that never finished. A marker is written
+     * before the key is created and removed once the state is on disk, so a key with
+     * a marker but no state never belonged to a usable identity: discard it and start
+     * again rather than locking the user out.
      */
     @Synchronized
     fun loadOrCreate(): MlsFfiClient {
         if (!exists()) {
             if (keystore.hasKey()) {
-                throw MlsDevStateMissingException(
-                    "MLS state file missing while Keystore key exists; refusing to create a new identity"
-                )
+                if (!setupMarker.exists()) {
+                    throw MlsDevStateMissingException(
+                        "MLS state file missing while Keystore key exists; refusing to create a new identity"
+                    )
+                }
+                check(keystore.deleteKey()) { "Unfinished setup key could not be removed" }
             }
+            beginSetup()
             val client = MlsFfiClient(handle)
             try {
                 save(client)
+                finishSetup()
                 return client
             } catch (error: Exception) {
                 client.close()
@@ -76,10 +91,37 @@ class MlsDevStore(
                 client.close()
                 throw IllegalStateException("stored MLS state belongs to a different handle")
             }
+            // Setup finished but stopped before its marker was removed.
+            try {
+                finishSetup()
+            } catch (error: Exception) {
+                client.close()
+                throw error
+            }
             return client
         } finally {
             plain.fill(0)
         }
+    }
+
+    private fun beginSetup() {
+        val stream = setupMarkerFile.startWrite()
+        try {
+            stream.write((SETUP_MARKER_SCHEMA + "\n").toByteArray(Charsets.UTF_8))
+            setupMarkerFile.finishWrite(stream)
+        } catch (error: Exception) {
+            setupMarkerFile.failWrite(stream)
+            throw error
+        }
+        // A silently failed write here would bring the lockout back.
+        check(setupMarker.exists()) { "Setup marker could not be written" }
+    }
+
+    /** Must really be gone: a leftover marker would weaken the missing-state check later. */
+    private fun finishSetup() {
+        if (!setupMarker.exists()) return
+        setupMarkerFile.delete()
+        check(!setupMarker.exists()) { "Setup marker could not be removed" }
     }
 
     /** Exports the current client state sealed with this store's Keystore AAD. */
@@ -124,6 +166,7 @@ class MlsDevStore(
         listOf(file, File(file.path + ".bak"), File(file.path + ".new")).forEach {
             if (it.exists()) it.delete()
         }
+        setupMarkerFile.delete()
     }
 
     fun hasKeystoreKey(): Boolean = keystore.hasKey()

@@ -193,7 +193,7 @@ Indicator states (colours are set in `PrivacyIndicator`):
 
 | State | Meaning |
 |---|---|
-| `● Tor verified` (green) | Recent authenticated Tor request; earned only after a successful verified reply |
+| `● Reached via Orbot` (green) | Recent authenticated reply through the local Orbot SOCKS port; the app cannot attest which app owns that port |
 | `▲ Direct · relay can see your IP` (amber) | Direct is selected. Stays up until Tor is selected, including while connecting, idle or after a failure; the text after it shows the last request's state |
 | `! Security verification failed` (red) | Typed certificate/peer verification failure in the cause chain; sticky until success or reset |
 | `… Connecting` (blue) | A request is establishing/awaiting verification; selecting a route alone never turns green |
@@ -202,7 +202,7 @@ Indicator states (colours are set in `PrivacyIndicator`):
 
 Protection rules:
 
-- **15 s expiry:** Tor verified turns into Unconfirmed automatically. The direct IP warning
+- **15 s expiry:** Reached via Orbot turns into Unconfirmed automatically. The direct IP warning
   never expires, because an idle connection can outlive 15 s. The header
   polls only local state every 500 ms and adds no network requests or telemetry.
 - **Direct IP warning:** while direct is selected the amber warning remains through
@@ -253,6 +253,12 @@ Ledger scalability: the whole-file ledger is a lab-only design. The emulator ben
 ## Cross-route behaviour (6F)
 
 **Architectural decision: strict route affinity with manual route switching.** Tor and direct WSS are separate mailbox namespaces with separate credentials, transport epochs and gateway stores. Both phones must use the same route to exchange messages; pairing key packages are also route-scoped. Alice on Tor and Bob on direct cannot see each other's envelopes and cannot pair or ACK across routes. Either/both must switch manually to the same route (fresh warning, direct token, route-bound queue). Messages sent on a route stay in that route's mailbox: they are retrieved when the recipient uses that route or expire under TTL; while the recipient is on the other route they remain queued/relay-accepted and can become undecryptable if newer group traffic on the active route advances the MLS ratchet beyond key retention. **For the first two-phone hardware test keep both phones on Tor; do not switch routes mid-conversation.** Retrieving mail on one route does not expose the other route's mailbox or envelope ids. Same MLS verified identity/group is preserved across route switches by design, so the linkability limitation above still applies; the gateway operator/infrastructure could correlate if both routes are operated together.
+
+## First setup and Receive order
+
+First setup writes a `<state>.setup-pending` marker before creating the Keystore key and removes it once the sealed state is on disk. If setup stops in between, the next open discards that unused key and starts again. A missing state file without the marker still fails closed.
+
+Receive shows messages as soon as they are in the encrypted ledger, then sends relay ACKs and receipts. A message is marked READ only after it was on screen. If confirming fails, the text stays on screen and Receive can be repeated safely.
 
 ## Device acceptance
 
