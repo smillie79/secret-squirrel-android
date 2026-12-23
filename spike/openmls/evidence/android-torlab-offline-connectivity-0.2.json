@@ -1,0 +1,59 @@
+{
+  "check": "android-torlab-offline-connectivity-0.2",
+  "date": "2026-12-23",
+  "milestone": "7E.3 Offline Connectivity v0.2 consent/snapshot/storage hardening (isolated branch)",
+  "branch": "experiment/7e3-offline-connectivity",
+  "base_branch": "experiment/7e2-privacy-indicator",
+  "frozen_base_commit": "e458ecbacc90a48edf0532ca04d0e5e16eb1ea2a",
+  "previous_experimental_commit": "8f0b26f746c87c9a02e2729892f4c27b632566e2",
+  "frozen_baseline_note": "e458ecb and development/0.3.0-torlab 93de6db untouched; offline branch not merged; no UI/radio/MLS/controller wiring; default Mode.OFF.",
+  "confirmed_v01_defect": "Restoring a NEARBY_ONLY snapshot under CARRY mode made previously restricted messages eligible for courier forwarding.",
+  "requirements_implemented": {
+    "1_origin_consent": "Packet.consent (NEARBY_ONLY|CARRY; never OFF) persisted per packet; legacy 4-arg constructor defaults to NEARBY_ONLY; enqueue requires packet.consent == current mode; withConsent returns a copy.",
+    "2_versioned_snapshot": "OfflineConnectivity.SNAPSHOT_VERSION = 2 written first; mode + count + per-record local/consent/IDs/expiry/length/sealed; v1 (0x53434f31), unknown/invalid/truncated/trailing/cargo-consent snapshots fail closed with IOException.",
+    "3_no_widening_restore": "restore retains persisted per-packet consent regardless of current mode; Nearby-only snapshot restored under Carry remains non-forwardable for courier (canOffer recipientProven=false); re-snapshot/restore preserves restriction; cargo restored only under CARRY with CARRY consent.",
+    "4_explicit_renewal": "renewForCarry(id, explicitConsent, now) only when current CARRY, explicitConsent=true, local unexpired packet not already CARRY; live setMode NEARBY_ONLY->CARRY clears own and requires explicit requeue.",
+    "5_transition_regressions": "Host lab covers all nine origin/target mode pairs across snapshot/restart, re-snapshot/restore, live transition matrix, explicit renewal, cargo cleanup, v1/malformed snapshots, mode/consent mismatch, limits/expiry; 334 assertions; 9000 independent outcomes unchanged.",
+    "6_secure_snapshot_storage": "OfflineSnapshotStore.kt: Android Keystore AES-256-GCM via MlsDevKeystore, AAD binds snapshot format version + filename, AtomicFile startWrite/finishWrite/failWrite atomic replacement, envelope/payload validation, fail-closed on tamper/wrong file/missing key, delete() and destroy() purge.",
+    "7_courier_cleanup": "retireVerified(id) removes own and/or cargo only after app validates and commits authenticated end-to-end recipient delivery receipt; unauthenticated wire messages/read receipts never call it; no receipt -> expiry/cancel/revocation."
+  },
+  "files_sha256": {
+    "app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/offline/OfflineConnectivity.java": "fbc8bac969369677ec75fa05b82ff1794db1b7ff994fe7d620dedd06c9d5b88d",
+    "app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/offline/OfflineSnapshotStore.kt": "79574928878a0d4bad86231cd311eae8ee67f045a1a4e464bde54d0488eac9e4",
+    "tools/torlab/offline/Lab.java": "8720f72f61933079df7dea68e44c7ea12f8d832d9b74b9990e92dbc646f3845d",
+    "tools/torlab/offline/run.sh": "8b3e45347b9e8c246f7c7075c56339b3a7ff5d4fbfbba9da3ad1409d454bcc7b",
+    "app/src/torLabTest/java/au/com/whiterabbit/secretsquirrels/mlsdev/OfflineConnectivityInstrumentedTest.kt": "30e736025975cacd1fc0d292a3ad243ffb3ca40c4cd6676fa5c019845dd97ae7",
+    "app/src/torLabTest/java/au/com/whiterabbit/secretsquirrels/mlsdev/OfflineSnapshotStoreInstrumentedTest.kt": "73d66c9050bc1d3eb636317651a7a997f021106d3087707e83c1d19f5010c664"
+  },
+  "source_package_v01": {
+    "filename": "Secret-Squirrel-Offline-Connectivity-0.1.zip",
+    "sha256": "3f28a9342473119c8dc98122615f40f8eb85ed8cb772bb2f7ba50501d83ae3f9"
+  },
+  "verification": {
+    "host_lab": {
+      "command": "sh tools/torlab/offline/run.sh",
+      "result": "PASS",
+      "policy_snapshot_assertions": 334,
+      "independent_outcome_verification": "9000 delivery and receipt outcomes match independent temporal reachability checks",
+      "outcomes_unchanged_vs_v01": true,
+      "headline_results": {
+        "1_percent": {"direct_delivered": 401, "direct_confirmed": 324, "carry_delivered": 462, "carry_confirmed": 334, "transfers_blind": 1596, "transfers_skip_known": 1287},
+        "5_percent": {"direct_delivered": 932, "direct_confirmed": 893, "carry_delivered": 982, "carry_confirmed": 945, "transfers_blind": 8024, "transfers_skip_known": 3303},
+        "15_percent": {"direct_delivered": 1000, "direct_confirmed": 1000, "carry_delivered": 1000, "carry_confirmed": 1000, "transfers_blind": 24471, "transfers_skip_known": 3614}
+      }
+    },
+    "host_tests": "PASS (test_ci_tools.py 11/11; check.py PASS)",
+    "android_instrumentation": {
+      "OfflineConnectivityInstrumentedTest": "PASS 1/1",
+      "OfflineSnapshotStoreInstrumentedTest": "PASS 1/1"
+    },
+    "default_apk": "PASS build/exclusion for debug and release; has_mlsdev_dex=false, has_offline_dex=false",
+    "lab_apk": "PASS build/lint; verify_apk --mode lab PASS; has_mlsdev_dex=true, has_offline_dex=true",
+    "github_actions": "branch push triggers quality + torlab including Offline host lab and both offline Android tests; result recorded in final branch evidence"
+  },
+  "pending": [
+    "Controller integration, offline settings exposure, radio discovery/transmission, authenticated peer matching, MLS endpoint integration and delayed receipt return",
+    "Three-phone courier physical trial, battery/throughput and multi-intermediary design",
+    "Physical two-phone Tor baseline on frozen e458ecb remains the next milestone; WireGuard separate; production eligibility on hold"
+  ]
+}

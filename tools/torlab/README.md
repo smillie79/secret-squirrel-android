@@ -236,16 +236,23 @@ classification, sticky security state). `PrivacyIndicatorInstrumentedTest` verif
 pinned header structure, initial Offline text/colour, background colour and accessibility
 in the lab emulator suite.
 
-## Offline Connectivity 0.1 (Milestone 7E.3 experimental branch)
+## Offline Connectivity 0.2 (Milestone 7E.3 experimental branch)
 
 On `experiment/7e3-offline-connectivity` (separate from the frozen 7E.2 physical-testing
-baseline `e458ecb`), the Offline Connectivity 0.1 policy/queue core lives in the lab-only
+baseline `e458ecb`), the Offline Connectivity 0.2 policy/queue core lives in the lab-only
 source set at
-`app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/offline/OfflineConnectivity.java`.
-It is **not wired into the UI, discovery, authentication, MLS, storage or any radio**;
-the core defaults to `Mode.OFF`, `OfflineSettings.kt.example` remains outside compilation,
-and no settings mode is exposed yet. Production APK verification explicitly asserts the
-offline package is absent from default APKs and present in the lab APK.
+`app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/offline/OfflineConnectivity.java`
+with the lab Android snapshot adapter in `OfflineSnapshotStore.kt`. It is **not wired
+into the UI, discovery, authentication, MLS or any radio**; the core defaults to
+`Mode.OFF`, `OfflineSettings.kt.example` remains outside compilation, and no settings mode
+is exposed yet. Production APK verification explicitly asserts the offline package is
+absent from default APKs and present in the lab APK.
+
+v0.2 fixes the confirmed v0.1 consent-widening defect: every packet persists its
+originating consent; snapshot format v2 is versioned and v1 is rejected; restoration never
+widens consent; `renewForCarry` requires explicit approval; courier cargo cleanup follows
+verified delivery (`retireVerified`); and `OfflineSnapshotStore` provides Android
+Keystore AES-256-GCM authenticated, encrypted, AtomicFile snapshot storage.
 
 Host simulation and independent verifier (separate CI step):
 
@@ -253,12 +260,13 @@ Host simulation and independent verifier (separate CI step):
 sh tools/torlab/offline/run.sh
 ```
 
-Runs 233 policy/snapshot assertions plus 9,000 synthetic delivery scenarios (seed 731)
-and `verify.py`, reproducing the package's results (including 1,596→1,287,
-8,024→3,303 and 24,471→3,614 optimised transfer counts). `OfflineConnectivityInstrumentedTest`
-re-verifies default-off consent gating and snapshot restore on Android. See
-`tools/torlab/offline/README.md` for the full integration contract and privacy caveats
-(including snapshot mode/consent handling before persistence is wired).
+Runs 334 policy/snapshot assertions including all nine origin/target mode transitions
+across restarts, plus 9,000 synthetic delivery scenarios (seed 731) and `verify.py`,
+reproducing the v0.1 outcomes/transfer counts (1,596→1,287, 8,024→3,303, 24,471→3,614).
+`OfflineConnectivityInstrumentedTest` and `OfflineSnapshotStoreInstrumentedTest`
+re-verify default-off consent gating, no-widening restore, explicit renewal and encrypted
+atomic storage on Android. See `tools/torlab/offline/README.md` for the full integration
+contract and remaining controller/radio/MLS requirements.
 
 ## Crash recovery, journal resilience and delivery states
 

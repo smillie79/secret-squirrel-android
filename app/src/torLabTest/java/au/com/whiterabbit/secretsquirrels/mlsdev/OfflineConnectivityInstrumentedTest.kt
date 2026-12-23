@@ -41,10 +41,22 @@ class OfflineConnectivityInstrumentedTest {
         assertEquals(Result.ENDPOINT, queue.accept(packet, verified, true, 1))
 
         // Android runtime can serialise and restore the merged offline queue.
-        val restored = OfflineConnectivity.restore(queue.snapshot(1), Mode.NEARBY_ONLY, 1)
+        val savedNearby = queue.snapshot(1)
+        val restored = OfflineConnectivity.restore(savedNearby, Mode.NEARBY_ONLY, 1)
         assertEquals(1, restored.size(1))
         assertTrue(restored.alreadyQueued(packet, 1))
         assertEquals(Result.ENDPOINT, restored.accept(packet, verified, true, 1))
+
+        // Restoring a Nearby-only snapshot under Carry must not widen consent.
+        val widened = OfflineConnectivity.restore(savedNearby, Mode.CARRY, 2)
+        assertEquals(1, widened.size(2))
+        val carryCourier = Contact(Link.LAN, Mode.CARRY, true)
+        assertFalse(widened.canOffer(packet, carryCourier, false, 3))
+        assertFalse(widened.renewForCarry(packet.id, false, 3))
+        assertTrue(widened.renewForCarry(packet.id, true, 3))
+        assertTrue(
+            widened.canOffer(packet.withConsent(Mode.CARRY), carryCourier, false, 3)
+        )
 
         // Widening from nearby-only to carry clears local offline copies.
         queue.setMode(Mode.CARRY)
