@@ -268,6 +268,18 @@ re-verify default-off consent gating, no-widening restore, explicit renewal and 
 atomic storage on Android. See `tools/torlab/offline/README.md` for the full integration
 contract and remaining controller/radio/MLS requirements.
 
+**Communication modes and transport policy (ADR-0002):** the four modes — Standard,
+Secret, Top Secret (Tor onion service) and Offline Connectivity — and their consent,
+conversation pinning, delivery-state, background-delivery and bounded-storage rules are
+recorded in `docs/adr/0002-communication-modes-and-offline-connectivity.md`. The pure
+Java policy/state machine is
+`app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/TransportModeStateMachine.java`
+with host regression `tools/torlab/test/TransportModeStateMachineTest.java` run by
+`test_ci_tools.py`. It preserves MLS E2EE across every mode, requires explicit consent
+and a new session epoch to change a conversation's mode, never automatically transitions
+a Tor-only conversation into proximity delivery, uses the v0.2 offline consent-safe
+queue, and keeps physical radio implementation experimental and disabled by default.
+
 ## Crash recovery, journal resilience and delivery states
 
 `MlsDevMessaging` commits MLS state, outbox, inbox and the encrypted message ledger through an encrypted write-ahead journal (`MlsDevStateJournal`) before replacing the individual files; recovery replays the journal idempotently then clears it. `MlsDevCrashRecoveryInstrumentedTest` injects one crash per persistence boundary and requires 100 consecutive successful recovery cycles per scenario: before MLS state save, after MLS save before queue append, after queue append before transmission, after relay acceptance before local acknowledgement, after decryption before inbox update, and after remote acknowledgement.
