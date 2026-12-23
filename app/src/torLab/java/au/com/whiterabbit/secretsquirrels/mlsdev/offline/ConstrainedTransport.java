@@ -1,8 +1,8 @@
 package au.com.whiterabbit.secretsquirrels.mlsdev.offline;
 
 /**
- * Pure sizing policy for constrained transports (7E.5). No radio, fragmentation or
- * cryptographic implementation lives here.
+ * Pure sizing policy for constrained transports (7E.5 corrective verification). No radio,
+ * fragmentation or cryptographic implementation lives here.
  *
  * <p>Complete application framing model:
  * <ul>
@@ -15,6 +15,13 @@ package au.com.whiterabbit.secretsquirrels.mlsdev.offline;
  *   <li>the MLS-sealed payload or compact receipt.</li>
  * </ul>
  *
+ * <p><strong>Privacy note:</strong> MLS {@code authenticated_data} is integrity-protected but
+ * is observable outside the encrypted content (RFC 9420 PrivateMessage). The version/kind,
+ * message id and expiry metadata in AAD, and the outer destination hint, are visible to
+ * transports, couriers and observers. Use a fresh random 128-bit message id per envelope,
+ * never reuse identifiers across routes/transports, and treat expiry/kind as metadata leaks;
+ * see ADR-0004's privacy assessment.
+ *
  * <p>Therefore {@code completeFrameBytes(baseMlsEnvelopeBytes)} adds 38 bytes. The sealed
  * MLS envelope itself remains capped at 4,096 bytes; budgets are evaluated against the
  * actual complete framed size. Unknown/non-positive capacity is unavailable and never
@@ -22,10 +29,20 @@ package au.com.whiterabbit.secretsquirrels.mlsdev.offline;
  */
 public final class ConstrainedTransport {
     public static final int SEALED_ENVELOPE_CAP = OfflineConnectivity.MAX_BYTES;
+    public static final int OUTER_VERSION_BYTES = 1;
+    public static final int OUTER_DESTINATION_TOKEN_BYTES = 16;
     /** Format version (1) + opaque destination routing hint (16). */
-    public static final int OUTER_HINT_BYTES = 17;
-    /** Version/kind (1) + message id (16) + expiry seconds (4), carried as MLS AAD. */
-    public static final int AUTH_METADATA_BYTES = 21;
+    public static final int OUTER_HINT_BYTES =
+            OUTER_VERSION_BYTES + OUTER_DESTINATION_TOKEN_BYTES;
+    public static final int AUTH_VERSION_KIND_BYTES = 1;
+    public static final int AUTH_MESSAGE_ID_BYTES = 16;
+    public static final int AUTH_EXPIRY_BYTES = 4;
+    /**
+     * Version/kind (1) + message id (16) + expiry seconds (4), carried as MLS AAD.
+     * These bytes are integrity-protected but externally observable on the wire.
+     */
+    public static final int AUTH_METADATA_BYTES =
+            AUTH_VERSION_KIND_BYTES + AUTH_MESSAGE_ID_BYTES + AUTH_EXPIRY_BYTES;
     public static final int COMPLETE_OVERHEAD_BYTES = OUTER_HINT_BYTES + AUTH_METADATA_BYTES;
     /** Legacy CompactTrial 41-byte unauthenticated header model, retained for comparison. */
     public static final int LEGACY_OUTER_HEADER_BYTES = 41;

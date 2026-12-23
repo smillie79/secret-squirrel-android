@@ -24,31 +24,44 @@ public final class ConstrainedTransportTest {
         throw new AssertionError(message);
     }
 
+    static int base64Bytes(int binaryBytes) {
+        return 4 * ((binaryBytes + 2) / 3);
+    }
+
     public static void main(String[] args) {
         String envelopeId =
                 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
         check(envelopeId.length() == 64, "synthetic envelope id length");
 
-        // Legacy and compact receipt layout.
+        // Legacy and full-identifier compact receipt layout.
         check(CompactReceipt.LEGACY_FRAME_BYTES == 70, "legacy receipt layout is 70 bytes");
-        check(CompactReceipt.COMPACT_FRAME_BYTES == 18, "compact receipt layout is 18 bytes");
-        check(CompactReceipt.TAG_BYTES == 16, "compact association tag is 128 bits");
+        check(CompactReceipt.COMPACT_FRAME_BYTES == 34,
+                "compact receipt keeps full 256-bit identifier (34 bytes)");
+        check(CompactReceipt.ASSOCIATION_ID_BYTES == 32,
+                "full association id is 32 bytes");
+        check(CompactReceipt.COMPACT_FRAME_BYTES <= 45,
+                "34-byte receipt is inside padding-64 190-byte bucket (1..45)");
         byte[] delivery = CompactReceipt.encode(CompactReceipt.Type.DELIVERY, envelopeId);
-        check(delivery.length == 18, "encoded compact delivery receipt length");
+        check(delivery.length == 34, "encoded full-id delivery receipt length");
         check(delivery[0] == 0, "compact receipt magic");
         check(delivery[1] == 0x10, "compact receipt version/type delivery");
-        check(delivery[2] == 0x01 && delivery[17] == (byte) 0xef, "compact association tag bytes");
+        check(delivery[2] == 0x01, "full identifier first byte");
+        check(delivery[18] == 0x01 && delivery[33] == (byte) 0xef,
+                "full identifier retains all 32 bytes");
         CompactReceipt.Receipt decoded = CompactReceipt.decode(delivery);
         check(decoded != null && decoded.type == CompactReceipt.Type.DELIVERY,
                 "compact delivery receipt decodes");
+        check(decoded.associationId().length == 32, "decoded association id is 32 bytes");
         check(CompactReceipt.matchesEnvelopeId(decoded, envelopeId),
-                "compact receipt associates envelope id");
+                "compact receipt associates full envelope id");
         byte[] read = CompactReceipt.encode(CompactReceipt.Type.READ, envelopeId);
         check(read[1] == 0x11, "compact receipt version/type read");
         check(CompactReceipt.decode(read).type == CompactReceipt.Type.READ, "read decodes");
         check(CompactReceipt.decode(null) == null, "null frame rejected");
-        check(CompactReceipt.decode(Arrays.copyOf(delivery, 17)) == null, "short frame rejected");
-        check(CompactReceipt.decode(Arrays.copyOf(delivery, 19)) == null, "long frame rejected");
+        check(CompactReceipt.decode(Arrays.copyOf(delivery, 33)) == null,
+                "33-byte frame rejected");
+        check(CompactReceipt.decode(Arrays.copyOf(delivery, 35)) == null,
+                "35-byte frame rejected");
         byte[] badMagic = delivery.clone();
         badMagic[0] = 1;
         check(CompactReceipt.decode(badMagic) == null, "wrong magic rejected");
@@ -62,17 +75,27 @@ public final class ConstrainedTransportTest {
                 "short envelope id rejected");
         throwsIae(() -> CompactReceipt.encode(CompactReceipt.Type.DELIVERY,
                 envelopeId.toUpperCase()), "uppercase envelope id rejected");
-        String sameTagDifferentSuffix =
-                envelopeId.substring(0, 32) + "ffffffffffffffffffffffffffffffff";
-        check(Arrays.equals(CompactReceipt.associationTag(envelopeId),
-                CompactReceipt.associationTag(sameTagDifferentSuffix)),
-                "association tag uses first 128 bits; pending-map ambiguity must be rejected");
+
+        // Full identifier is sensitive to the final byte; no truncation collision remains.
+        String differentSuffix = envelopeId.substring(0, 63) + "e";
+        check(!CompactReceipt.matchesEnvelopeId(decoded, differentSuffix),
+                "full identifier distinguishes final byte");
+        byte[] different = CompactReceipt.encode(CompactReceipt.Type.DELIVERY, differentSuffix);
+        check(delivery[33] != different[33], "full identifier bytes differ at last byte");
 
         // Complete authenticated framing constants and measured padding-64 sizes.
         check(ConstrainedTransport.SEALED_ENVELOPE_CAP == 4096, "4,096 sealed cap retained");
+        check(ConstrainedTransport.OUTER_VERSION_BYTES == 1, "outer version byte");
+        check(ConstrainedTransport.OUTER_DESTINATION_TOKEN_BYTES == 16,
+                "outer destination token 16 bytes");
         check(ConstrainedTransport.OUTER_HINT_BYTES == 17, "outer hint is 17 bytes");
-        check(ConstrainedTransport.AUTH_METADATA_BYTES == 21, "authenticated metadata is 21 bytes");
-        check(ConstrainedTransport.COMPLETE_OVERHEAD_BYTES == 38, "complete overhead is 38 bytes");
+        check(ConstrainedTransport.AUTH_VERSION_KIND_BYTES == 1, "AAD kind byte");
+        check(ConstrainedTransport.AUTH_MESSAGE_ID_BYTES == 16, "AAD message id 16 bytes");
+        check(ConstrainedTransport.AUTH_EXPIRY_BYTES == 4, "AAD expiry 4 bytes");
+        check(ConstrainedTransport.AUTH_METADATA_BYTES == 21,
+                "authenticated metadata is 21 bytes");
+        check(ConstrainedTransport.COMPLETE_OVERHEAD_BYTES == 38,
+                "complete overhead is 38 bytes");
         check(Arrays.equals(ConstrainedTransport.effectiveBudgets(),
                 new int[] {180, 200, 220, 230, 233}), "effective budgets");
         check(ConstrainedTransport.completeFrameBytes(190) == 228,
@@ -85,6 +108,13 @@ public final class ConstrainedTransportTest {
                 "zero envelope rejected");
         throwsIae(() -> ConstrainedTransport.completeFrameBytes(4097),
                 "over-cap envelope rejected");
+
+        // Corrected Base64 arithmetic: 211-byte AAD envelope -> 284 bytes, +17 -> 301.
+        check(base64Bytes(211) == 284, "base64 of 211-byte envelope is 284 bytes");
+        check(base64Bytes(211) + ConstrainedTransport.OUTER_HINT_BYTES == 301,
+                "complete Base64 frame is 301 bytes");
+        check(base64Bytes(211) + ConstrainedTransport.OUTER_HINT_BYTES != 297,
+                "earlier 297 figure reconciled");
 
         // Exact-fit and one-byte-overflow policy checks for every effective budget.
         for (int budget : ConstrainedTransport.effectiveBudgets()) {
@@ -109,7 +139,6 @@ public final class ConstrainedTransportTest {
         }
         check(ConstrainedTransport.assessComplete(254, 233) == TOO_LARGE,
                 "292 does not fit 233");
-        // Padding 0 smallest measured message (base 146 -> complete 184) fits 200+ only.
         check(ConstrainedTransport.completeFrameBytes(146) == 184, "padding-0 minimum complete");
         check(ConstrainedTransport.assessComplete(146, 180) == TOO_LARGE,
                 "184 does not fit 180");
@@ -151,7 +180,8 @@ public final class ConstrainedTransportTest {
                 != MESSAGE_TOO_LARGE, "fits grants size result only");
 
         System.out.println("PASS constrained transport sizing: " + checks
-                + " assertions (compact 18B receipt, 38B authenticated framing, "
-                + "budgets 180/200/220/230/233 exact-fit/overflow, unknown unavailable)");
+                + " assertions (34B full-id receipt, 38B authenticated framing, "
+                + "budgets 180/200/220/230/233 exact-fit/overflow, Base64 301, "
+                + "unknown unavailable)");
     }
 }

@@ -485,7 +485,7 @@ class ConstrainedTransportHostTests(unittest.TestCase):
             "ConstrainedTransportTest.java",
         )
         self.assertIn("PASS constrained transport sizing:", output)
-        self.assertIn("79 assertions", output)
+        self.assertIn("91 assertions", output)
 
     def test_emergency_comms_private_and_public_sizing(self):
         output = self._compile_and_run(
@@ -582,13 +582,17 @@ class OpenMls7E5MatrixTests(unittest.TestCase):
         self.assertEqual(
             {int(r["plaintext_bytes"]) for r in rows
              if r["kind"] == "data" and r["plaintext_bytes"] and r["encoding"] == "binary"},
-            {1, 16, 32, 45, 46, 64, 256, 1024, 2048, 4096},
+            {1, 16, 18, 32, 34, 44, 45, 46, 64, 256, 1024, 2048, 4096},
         )
         for kind in ("legacy_delivery_receipt", "legacy_read_receipt",
-                     "compact_delivery_receipt", "compact_read_receipt"):
+                     "compact_delivery_receipt", "compact_read_receipt",
+                     "compact18_delivery_receipt_trial",
+                     "compact18_read_receipt_trial"):
             self.assertTrue(any(r["kind"] == kind for r in rows), kind)
 
-        for n in (16, 32, 45):
+        # Corrective verification: 18/32/34/44/45-byte plaintexts and the 34-byte
+        # full-identifier receipt all occupy the same 190 -> 211 -> 228 byte frame.
+        for n in (16, 18, 32, 34, 44, 45):
             r = row(64, 2, "data", n)
             self.assertEqual(
                 (int(r["base_envelope_bytes"]), int(r["aad_envelope_bytes"]),
@@ -608,22 +612,59 @@ class OpenMls7E5MatrixTests(unittest.TestCase):
 
         for kind, plaintext in (("legacy_delivery_receipt", 70),
                                 ("legacy_read_receipt", 70),
-                                ("compact_delivery_receipt", 18),
-                                ("compact_read_receipt", 18)):
+                                ("compact_delivery_receipt", 34),
+                                ("compact_read_receipt", 34),
+                                ("compact18_delivery_receipt_trial", 18),
+                                ("compact18_read_receipt_trial", 18)):
             for group in (2, 5, 10):
                 r = row(64, group, kind, plaintext)
                 if kind.startswith("legacy"):
                     self.assertEqual(int(r["complete_framed_bytes"]), 292)
                     self.assertEqual([r[f"fits_{b}"] for b in budgets], ["false"] * 5)
                 else:
+                    self.assertEqual(int(r["base_envelope_bytes"]), 190)
                     self.assertEqual(int(r["complete_framed_bytes"]), 228)
                     self.assertEqual(
                         [r[f"fits_{b}"] for b in budgets],
                         ["false", "false", "false", "true", "true"])
-        compact0 = row(0, 2, "compact_delivery_receipt", 18)
+        # Full 256-bit identifier saves zero transmitted bytes vs the 18-byte trial.
+        for group in (2, 5, 10):
+            self.assertEqual(
+                row(64, group, "compact_delivery_receipt", 34)["complete_framed_bytes"],
+                row(64, group, "compact18_delivery_receipt_trial", 18)
+                ["complete_framed_bytes"])
+            self.assertEqual(
+                row(64, group, "compact_read_receipt", 34)["complete_framed_bytes"],
+                row(64, group, "compact18_read_receipt_trial", 18)
+                ["complete_framed_bytes"])
+        compact0 = row(0, 2, "compact_delivery_receipt", 34)
         self.assertEqual(
             (int(compact0["base_envelope_bytes"]), int(compact0["complete_framed_bytes"])),
+            (179, 217))
+        compact18_0 = row(0, 2, "compact18_delivery_receipt_trial", 18)
+        self.assertEqual(
+            (int(compact18_0["base_envelope_bytes"]),
+             int(compact18_0["complete_framed_bytes"])),
             (163, 201))
+
+        # Corrected Base64 arithmetic: 211-byte AAD envelope -> 284 + 17 = 301 (not 297).
+        base64_data = row(64, 2, "data", 16, encoding="base64")
+        self.assertEqual(
+            (int(base64_data["aad_envelope_bytes"]),
+             int(base64_data["encoded_envelope_bytes"]),
+             int(base64_data["complete_framed_bytes"])),
+            (211, 284, 301),
+        )
+        self.assertEqual(
+            [base64_data[f"fits_{b}"] for b in budgets], ["false"] * 5)
+        base64_receipt = row(64, 2, "compact_delivery_receipt", 34, encoding="base64")
+        self.assertEqual(
+            (int(base64_receipt["aad_envelope_bytes"]),
+             int(base64_receipt["encoded_envelope_bytes"]),
+             int(base64_receipt["complete_framed_bytes"])),
+            (211, 284, 301),
+        )
+        self.assertNotEqual(int(base64_data["complete_framed_bytes"]), 297)
 
         expected_boundaries = {
             (0, 180): (None, 0, 184), (0, 200): (17, 200, 201),

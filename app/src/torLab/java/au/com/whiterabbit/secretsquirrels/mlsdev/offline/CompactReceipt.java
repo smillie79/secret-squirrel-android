@@ -14,15 +14,17 @@ import java.util.Objects;
  * <p>Legacy MlsDevReceipts layout (70 bytes): 5-byte magic/version (0x00 'S' 'S' 'R' 0x01),
  * 1-byte type (0 delivery, 1 read), 64-byte ASCII lowercase hex envelope id.
  *
- * <p>Compact layout (18 bytes): 1-byte magic 0x00, 1-byte version/type nibble
- * ((1 &lt;&lt; 4) | type), and the first 16 raw bytes (128 bits) of the 256-bit envelope id as
- * the association tag. The full envelope id remains in the sender's pending-message map; a
- * tag must resolve unambiguously to one pending id or the receipt is rejected.
+ * <p>Compact layout (34 bytes): 1-byte magic 0x00, 1-byte version/type nibble
+ * ((1 &lt;&lt; 4) | type), and the complete 32-byte (256-bit) binary envelope identifier.
+ * The 34-byte plaintext and an earlier test-only 18-byte truncated-identifier trial occupy
+ * the same padding-64 MLS envelope bucket (190 bytes; complete framed 228 bytes), so
+ * truncating the identifier saves no transmitted bytes. The full identifier is therefore
+ * retained.
  */
 public final class CompactReceipt {
     public static final int LEGACY_FRAME_BYTES = 70;
-    public static final int COMPACT_FRAME_BYTES = 18;
-    public static final int TAG_BYTES = 16;
+    public static final int COMPACT_FRAME_BYTES = 34;
+    public static final int ASSOCIATION_ID_BYTES = 32;
     public static final int VERSION = 1;
     private static final int MAGIC = 0;
 
@@ -30,39 +32,39 @@ public final class CompactReceipt {
 
     public static final class Receipt {
         public final Type type;
-        private final byte[] tag;
+        private final byte[] associationId;
 
-        private Receipt(Type type, byte[] tag) {
+        private Receipt(Type type, byte[] associationId) {
             this.type = type;
-            this.tag = tag.clone();
+            this.associationId = associationId.clone();
         }
 
-        public byte[] tag() {
-            return tag.clone();
+        public byte[] associationId() {
+            return associationId.clone();
         }
     }
 
     private CompactReceipt() {}
 
-    /** Derive the 128-bit compact association tag from the first 32 lowercase hex chars. */
-    public static byte[] associationTag(String envelopeId) {
+    /** Decode the full 64 lowercase hex characters into the 32-byte association identifier. */
+    public static byte[] associationId(String envelopeId) {
         validateEnvelopeId(envelopeId);
-        byte[] tag = new byte[TAG_BYTES];
-        for (int i = 0; i < TAG_BYTES; i++) {
+        byte[] out = new byte[ASSOCIATION_ID_BYTES];
+        for (int i = 0; i < ASSOCIATION_ID_BYTES; i++) {
             int hi = Character.digit(envelopeId.charAt(i * 2), 16);
             int lo = Character.digit(envelopeId.charAt(i * 2 + 1), 16);
-            tag[i] = (byte) ((hi << 4) | lo);
+            out[i] = (byte) ((hi << 4) | lo);
         }
-        return tag;
+        return out;
     }
 
     public static byte[] encode(Type type, String envelopeId) {
         Objects.requireNonNull(type, "type");
-        byte[] tag = associationTag(envelopeId);
+        byte[] id = associationId(envelopeId);
         byte[] frame = new byte[COMPACT_FRAME_BYTES];
         frame[0] = (byte) MAGIC;
         frame[1] = (byte) ((VERSION << 4) | type.ordinal());
-        System.arraycopy(tag, 0, frame, 2, TAG_BYTES);
+        System.arraycopy(id, 0, frame, 2, ASSOCIATION_ID_BYTES);
         return frame;
     }
 
@@ -78,7 +80,8 @@ public final class CompactReceipt {
     }
 
     public static boolean matchesEnvelopeId(Receipt receipt, String envelopeId) {
-        return receipt != null && Arrays.equals(receipt.tag, associationTag(envelopeId));
+        return receipt != null
+                && Arrays.equals(receipt.associationId, associationId(envelopeId));
     }
 
     private static void validateEnvelopeId(String envelopeId) {

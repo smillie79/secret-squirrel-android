@@ -307,16 +307,23 @@ v0.1's no-widen fix. Emergency Comms is designed as two separate functions (priv
 vs explicit public plaintext broadcast), disabled by default, with no automatic
 downgrade, public broadcasting, fragmentation or radio transmission at this milestone.
 
-**Constrained transport readiness (Milestone 7E.5, ADR-0004):** recorded in
-`docs/adr/0004-constrained-transport-readiness.md`. The existing 70-byte receipt frame
-(5-byte magic/version + 1-byte type + 64-byte ASCII hex id) becomes a 254-byte MLS envelope
-and 292-byte complete frame at padding 64, exceeding 233 bytes. The lab-only
-`CompactReceipt` model uses 18 bytes (magic + version/type + 128-bit association tag),
-encrypted/authenticated by MLS as usual, giving a 190-byte envelope and 228-byte complete
-frame (fits 230/233, not 180/200/220). Complete framing is 17-byte outer routing hint +
-21-byte authenticated metadata carried as MLS AAD + MLS payload/receipt; the matrix
-measures actual OpenMLS AAD round trips and exact padding-64 boundaries (plaintext 1..45
--> 228 complete; 46 -> 292). The state machine now supports `PENDING_ACK`, pending return
+**Constrained transport readiness (Milestone 7E.5, ADR-0004; corrective verification):**
+recorded in `docs/adr/0004-constrained-transport-readiness.md`. The existing 70-byte
+receipt frame (5-byte magic/version + 1-byte type + 64-byte ASCII hex id) becomes a
+254-byte MLS envelope and 292-byte complete frame at padding 64, exceeding 233 bytes. The
+lab-only `CompactReceipt` model retains the **full 256-bit identifier in 34 bytes** (magic
++ version/type + 32-byte binary id), encrypted/authenticated by MLS as usual, giving a
+190-byte envelope and 228-byte complete frame (fits 230/233, not 180/200/220). A test-only
+18-byte truncated-identifier trial measured the identical 190/211/228 bytes, proving
+truncation saved nothing; it remains only as a matrix comparison row. Complete framing is
+17-byte outer routing hint + 21-byte authenticated metadata carried as MLS AAD + MLS
+payload/receipt; the matrix measures actual OpenMLS AAD round trips and exact padding-64
+boundaries (plaintext 1..45 -> 228 complete; 46 -> 292). Base64 of the 211-byte AAD
+envelope is 284 bytes, so the complete Base64 frame is **301 bytes** (not the earlier
+misreported 297); binary framing remains required. AAD metadata (version/kind, message id,
+expiry) and the outer destination hint are integrity-protected but externally observable;
+message ids/tokens must be fresh and never reused across transports, and Top Secret needs
+separate anonymous route metadata. The state machine supports `PENDING_ACK`, pending return
 receipts, exact-fit/one-byte overflow, unknown capacity as unavailable, interrupted sends,
 expiry/consent revocation, and delayed receipt reconciliation only over explicitly
 authorised routes (Top Secret receipts remain Tor-only). Emergency Comms has separate
@@ -328,7 +335,7 @@ cargo run --locked --manifest-path spike/openmls/rust/Cargo.toml \
   --bin ss_mls_7e5_matrix -- tools/torlab/compact/openmls-7e5-matrix.csv
 ```
 
-Host tests: `ConstrainedTransportTest` (79 assertions), `EmergencyCommsTest` (49) and
+Host tests: `ConstrainedTransportTest` (91 assertions), `EmergencyCommsTest` (49) and
 `ConstrainedDeliveryTest` (115), run by `test_ci_tools.py`. `verify_apk.py` checks
 `has_readiness_dex` for CompactReceipt/ConstrainedTransport/EmergencyComms so production
 APKs exclude them and the lab APK includes them. No radio, fragmentation or public
