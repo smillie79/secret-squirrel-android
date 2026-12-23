@@ -116,16 +116,27 @@ pub struct MlsClient {
     credential_with_key: CredentialWithKey,
     identity: PublicIdentity,
     group: Option<MlsGroup>,
+    padding_bytes: usize,
 }
 
 impl MlsClient {
-    /// Generate a fresh synthetic identity. In the production app this will be bound
-    /// to the existing Android Keystore identity key; the spike keeps an Ed25519 key
-    /// inside OpenMLS storage.
+    /// Generate a fresh synthetic identity with the spike's existing 64-byte padding.
+    /// In the production app this will be bound to the existing Android Keystore identity
+    /// key; the spike keeps an Ed25519 key inside OpenMLS storage.
     pub fn new(handle: &str) -> Result<Self, SpikeError> {
+        Self::new_with_padding(handle, MLS_PADDING_BYTES)
+    }
+
+    /// Generate a fresh synthetic identity with an explicit MLS padding configuration.
+    /// Measurement probes use this to isolate padding boundaries; the app and existing
+    /// lab APK paths always use `new()` and therefore keep the 64-byte default.
+    pub fn new_with_padding(handle: &str, padding_bytes: usize) -> Result<Self, SpikeError> {
         let handle = handle.trim();
         if handle.is_empty() || handle.len() > 64 {
             return Err(SpikeError::Input("handle must be 1..=64 bytes".into()));
+        }
+        if padding_bytes > MAX_PLAINTEXT_BYTES {
+            return Err(SpikeError::Input("padding exceeds limit".into()));
         }
         let provider = OpenMlsRustCrypto::default();
         let signer = SignatureKeyPair::new(CIPHERSUITE.signature_algorithm()).map_err(mls_err)?;
@@ -143,11 +154,16 @@ impl MlsClient {
             credential_with_key,
             identity,
             group: None,
+            padding_bytes,
         })
     }
 
     pub fn identity(&self) -> &PublicIdentity {
         &self.identity
+    }
+
+    pub fn padding_bytes(&self) -> usize {
+        self.padding_bytes
     }
 
     /// Publish one one-time KeyPackage for another member to add.
@@ -169,16 +185,32 @@ impl MlsClient {
     /// Create a two-party group and add the peer identified by its KeyPackage.
     /// The returned commit and welcome are MLS wire messages for the delivery service.
     pub fn create_group(&mut self, peer_key_package: &[u8]) -> Result<GroupStart, SpikeError> {
+        self.create_group_with_key_packages(&[peer_key_package])
+    }
+
+    /// Create a group with one or more peers from their one-time KeyPackages. Measurement
+    /// probes use this for 2/5/10-member groups; `create_group` keeps the existing
+    /// two-party API and behavior unchanged.
+    pub fn create_group_with_key_packages(
+        &mut self,
+        peer_key_packages: &[&[u8]],
+    ) -> Result<GroupStart, SpikeError> {
         if self.group.is_some() {
             return Err(SpikeError::State(
                 "group already exists on this client".into(),
             ));
         }
-        let peer_key_package = parse_key_package(&self.provider, peer_key_package)?;
+        if peer_key_packages.is_empty() {
+            return Err(SpikeError::Input("at least one peer KeyPackage required".into()));
+        }
+        let mut parsed = Vec::with_capacity(peer_key_packages.len());
+        for bytes in peer_key_packages {
+            parsed.push(parse_key_package(&self.provider, bytes)?);
+        }
         let config = MlsGroupCreateConfig::builder()
             .ciphersuite(CIPHERSUITE)
             .wire_format_policy(PURE_CIPHERTEXT_WIRE_FORMAT_POLICY)
-            .padding_size(MLS_PADDING_BYTES)
+            .padding_size(self.padding_bytes)
             .use_ratchet_tree_extension(true)
             .build();
         let mut group = MlsGroup::new(
@@ -189,11 +221,7 @@ impl MlsClient {
         )
         .map_err(mls_err)?;
         let (commit_out, welcome_out, _group_info) = group
-            .add_members(
-                &self.provider,
-                &self.signer,
-                std::slice::from_ref(&peer_key_package),
-            )
+            .add_members(&self.provider, &self.signer, &parsed)
             .map_err(mls_err)?;
         group
             .merge_pending_commit(&self.provider)
@@ -228,7 +256,7 @@ impl MlsClient {
         };
         let config = MlsGroupJoinConfig::builder()
             .wire_format_policy(PURE_CIPHERTEXT_WIRE_FORMAT_POLICY)
-            .padding_size(MLS_PADDING_BYTES)
+            .padding_size(self.padding_bytes)
             .use_ratchet_tree_extension(true)
             .build();
         let staged = StagedWelcome::new_from_welcome(&self.provider, &config, welcome, None)
@@ -418,6 +446,7 @@ impl MlsClient {
             credential_with_key,
             identity,
             group,
+            padding_bytes: MLS_PADDING_BYTES,
         })
     }
 }

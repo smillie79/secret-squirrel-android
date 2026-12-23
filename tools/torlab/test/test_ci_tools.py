@@ -1,5 +1,5 @@
 """Host unit tests for Tor lab CI helper scripts."""
-import io, json, re, shutil, subprocess, sys, tempfile, textwrap, unittest
+import csv, io, json, os, re, shutil, subprocess, sys, tempfile, textwrap, unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -92,6 +92,7 @@ class ApkPolicyTests(unittest.TestCase):
             "native_dev_libs": [],
             "has_mlsdev_dex": False,
             "has_offline_dex": False,
+            "has_compact_trial_dex": False,
         }
 
     def lab_info(self):
@@ -105,6 +106,7 @@ class ApkPolicyTests(unittest.TestCase):
             ],
             "has_mlsdev_dex": True,
             "has_offline_dex": True,
+            "has_compact_trial_dex": True,
         }
 
     def test_default_clean_passes_and_leak_fails(self):
@@ -119,6 +121,10 @@ class ApkPolicyTests(unittest.TestCase):
         offline["has_offline_dex"] = True
         failures = verify_apk.check_default(offline)
         self.assertTrue(any("offline" in f for f in failures))
+        compact = self.default_info()
+        compact["has_compact_trial_dex"] = True
+        failures = verify_apk.check_default(compact)
+        self.assertTrue(any("CompactTrial" in f for f in failures))
 
     def test_lab_isolation_policy(self):
         self.assertEqual(verify_apk.check_lab(Path("unused.apk"), self.lab_info(), zipalign=False), [])
@@ -129,6 +135,10 @@ class ApkPolicyTests(unittest.TestCase):
         missing_offline["has_offline_dex"] = False
         failures = verify_apk.check_lab(Path("unused.apk"), missing_offline, zipalign=False)
         self.assertTrue(any("offline" in f for f in failures))
+        missing_compact = self.lab_info()
+        missing_compact["has_compact_trial_dex"] = False
+        failures = verify_apk.check_lab(Path("unused.apk"), missing_compact, zipalign=False)
+        self.assertTrue(any("CompactTrial" in f for f in failures))
 
 
 class LedgerBenchmarkReportTests(unittest.TestCase):
@@ -279,6 +289,161 @@ class TransportModeStateMachineTests(unittest.TestCase):
             )
             self.assertEqual(run.returncode, 0, run.stderr)
             self.assertIn("PASS transport mode state machine", run.stdout)
+
+
+class OfflineSnapshotConsentRegressionTests(unittest.TestCase):
+    def test_snapshot_consent_widening_has_focused_regression(self):
+        if shutil.which("javac") is None or shutil.which("java") is None:
+            self.skipTest("JDK not available")
+        repo = HERE.parents[2]
+        base = repo / "app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/offline"
+        source = base / "OfflineConnectivity.java"
+        test = HERE / "OfflineSnapshotConsentRegressionTest.java"
+        with tempfile.TemporaryDirectory() as out:
+            compiled = subprocess.run(
+                ["javac", "-d", out, str(source), str(test)],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(compiled.returncode, 0, compiled.stderr)
+            run = subprocess.run(
+                [
+                    "java",
+                    "-cp",
+                    out,
+                    "au.com.whiterabbit.secretsquirrels.mlsdev.offline."
+                    "OfflineSnapshotConsentRegressionTest",
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertIn("PASS offline snapshot consent-widening regression", run.stdout)
+            self.assertIn("NEARBY_ONLY restore under CARRY blocks courier", run.stdout)
+
+
+class CompactTrialTests(unittest.TestCase):
+    def test_supplied_compact_trial_uses_repository_core(self):
+        if shutil.which("javac") is None or shutil.which("java") is None:
+            self.skipTest("JDK not available")
+        repo = HERE.parents[2]
+        relative_core = (
+            "app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/offline/"
+            "OfflineConnectivity.java"
+        )
+        env = os.environ.copy()
+        env["CORE_SOURCE"] = relative_core
+        run = subprocess.run(
+            ["sh", str(repo / "tools/torlab/compact/run.sh")],
+            cwd=repo,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("Using " + relative_core, run.stderr)
+        self.assertNotIn("fixture/OfflineConnectivity.java.ref", run.stderr)
+        self.assertIn(
+            "PASS: 16421 checks including all 4096 synthetic envelope lengths", run.stderr
+        )
+        expected = (repo / "tools/torlab/compact/results.csv").read_text()
+        self.assertEqual(run.stdout, expected)
+
+
+class OpenMlsMatrixTests(unittest.TestCase):
+    def test_measurement_matrix_csv_invariants(self):
+        path = HERE.parents[2] / "tools/torlab/compact/openmls-padding-matrix.csv"
+        with path.open(newline="") as handle:
+            rows = list(csv.DictReader(handle))
+        self.assertTrue(rows)
+        self.assertEqual(
+            list(rows[0].keys()),
+            [
+                "padding_bytes", "group_size", "kind", "plaintext_bytes", "encoding",
+                "envelope_bytes", "encoded_bytes", "header_bytes",
+                "complete_framed_bytes", "fragment_count_233", "meshtastic_233_fits",
+                "sealed_cap_4096_fits",
+            ],
+        )
+        self.assertEqual({int(r["padding_bytes"]) for r in rows}, {0, 16, 32, 64, 128})
+        self.assertEqual({int(r["group_size"]) for r in rows}, {2, 5, 10})
+        for r in rows:
+            self.assertIn(r["encoding"], {"binary", "base64"})
+            envelope = int(r["envelope_bytes"])
+            encoded = int(r["encoded_bytes"])
+            header = int(r["header_bytes"])
+            framed = int(r["complete_framed_bytes"])
+            if r["encoding"] == "binary":
+                self.assertEqual(encoded, envelope)
+            else:
+                self.assertEqual(encoded, 4 * ((envelope + 2) // 3))
+            self.assertEqual(framed, encoded + header)
+            self.assertEqual(int(r["fragment_count_233"]), (framed + 232) // 233)
+            self.assertEqual(r["meshtastic_233_fits"], str(framed <= 233).lower())
+            self.assertEqual(r["sealed_cap_4096_fits"], str(envelope <= 4096).lower())
+
+        data_plaintexts = {
+            int(r["plaintext_bytes"])
+            for r in rows
+            if r["kind"] == "data" and r["plaintext_bytes"]
+        }
+        for required in (1, 4, 8, 16, 24, 32, 48, 64, 96, 128, 256):
+            self.assertIn(required, data_plaintexts)
+        self.assertTrue({"delivery_receipt", "read_receipt"}.issubset({r["kind"] for r in rows}))
+
+        def row(padding, group, kind, plaintext=None, encoding="binary"):
+            for candidate in rows:
+                if int(candidate["padding_bytes"]) != padding:
+                    continue
+                if int(candidate["group_size"]) != group:
+                    continue
+                if candidate["kind"] != kind or candidate["encoding"] != encoding:
+                    continue
+                if plaintext is not None and candidate["plaintext_bytes"] != str(plaintext):
+                    continue
+                return candidate
+            self.fail(f"missing matrix row {padding}/{group}/{kind}/{plaintext}/{encoding}")
+
+        for n in (16, 32):
+            r = row(64, 2, "data", n)
+            self.assertEqual(int(r["envelope_bytes"]), 190)
+            self.assertEqual(int(r["complete_framed_bytes"]), 231)
+            self.assertEqual(int(r["fragment_count_233"]), 1)
+            self.assertEqual(r["meshtastic_233_fits"], "true")
+        r64 = row(64, 2, "data", 64)
+        self.assertEqual((int(r64["envelope_bytes"]), int(r64["complete_framed_bytes"])), (254, 295))
+        self.assertEqual(r64["meshtastic_233_fits"], "false")
+        r256 = row(64, 2, "data", 256)
+        self.assertEqual((int(r256["envelope_bytes"]), int(r256["fragment_count_233"])), (446, 3))
+        for receipt in ("delivery_receipt", "read_receipt"):
+            r = row(64, 2, receipt)
+            self.assertEqual(int(r["envelope_bytes"]), 254)
+            self.assertEqual(int(r["complete_framed_bytes"]), 295)
+            self.assertEqual(r["meshtastic_233_fits"], "false")
+        r4096 = row(64, 2, "data", 4096)
+        self.assertEqual(int(r4096["envelope_bytes"]), 4286)
+        self.assertEqual(r4096["sealed_cap_4096_fits"], "false")
+
+        boundary = {
+            int(r["padding_bytes"]): int(r["plaintext_bytes"])
+            for r in rows
+            if r["kind"] == "data_max_plaintext_fits_4096"
+            and r["encoding"] == "binary"
+            and int(r["group_size"]) == 2
+        }
+        self.assertEqual(boundary, {0: 3950, 16: 3948, 32: 3948, 64: 3948, 128: 3884})
+        for r in rows:
+            if r["kind"] == "data_max_plaintext_fits_4096":
+                self.assertLessEqual(int(r["envelope_bytes"]), 4096)
+                self.assertEqual(r["sealed_cap_4096_fits"], "true")
+
+        def setup_envelope(group, kind):
+            return int(row(64, group, kind)["envelope_bytes"])
+
+        self.assertEqual(setup_envelope(2, "key_package"), 283)
+        self.assertGreater(setup_envelope(5, "welcome"), setup_envelope(2, "welcome"))
+        self.assertGreater(setup_envelope(10, "welcome"), setup_envelope(5, "welcome"))
+        self.assertGreater(setup_envelope(10, "commit"), setup_envelope(2, "commit"))
 
 
 class BenchmarkReportTests(unittest.TestCase):

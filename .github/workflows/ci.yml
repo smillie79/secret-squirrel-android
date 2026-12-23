@@ -141,6 +141,19 @@ jobs:
           mkdir -p build/evidence
           printf '{"check":"offline_connectivity_host_lab","result":"PASS"}\n' > build/evidence/offline-connectivity-host.json
 
+      - name: Compact transport sizing and snapshot consent regression
+        run: |
+          mkdir -p build/evidence
+          export CORE_SOURCE=app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/offline/OfflineConnectivity.java
+          sh tools/torlab/compact/run.sh > build/evidence/compact-trial.csv
+          diff -u tools/torlab/compact/results.csv build/evidence/compact-trial.csv
+          python3 -c "import hashlib,json,pathlib; p=pathlib.Path('build/evidence/compact-trial.csv'); pathlib.Path('build/evidence/compact-trial.json').write_text(json.dumps({'check':'compact_trial','result':'PASS','file':p.name,'sha256':hashlib.sha256(p.read_bytes()).hexdigest()},indent=2,sort_keys=True)+'\n')"
+          classes=$(mktemp -d)
+          javac -d "$classes" app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/offline/OfflineConnectivity.java tools/torlab/test/OfflineSnapshotConsentRegressionTest.java
+          java -cp "$classes" au.com.whiterabbit.secretsquirrels.mlsdev.offline.OfflineSnapshotConsentRegressionTest > build/evidence/offline-snapshot-consent-regression.txt
+          cat build/evidence/offline-snapshot-consent-regression.txt
+          printf '{"check":"offline_snapshot_consent_regression","result":"PASS"}\n' > build/evidence/offline-snapshot-consent-regression.json
+
       - name: Install Rust Android targets and cargo-ndk
         run: |
           if ! command -v rustup >/dev/null 2>&1; then
@@ -150,6 +163,15 @@ jobs:
           if [ -f "$HOME/.cargo/env" ]; then source "$HOME/.cargo/env"; fi
           rustup target add aarch64-linux-android x86_64-linux-android
           cargo install cargo-ndk --version 4.1.2 --locked
+
+      - name: OpenMLS padding, receipt and framing measurement matrix
+        run: |
+          mkdir -p build/evidence
+          export PATH="$HOME/.cargo/bin:$PATH"
+          cargo test --locked --quiet --manifest-path spike/openmls/rust/Cargo.toml
+          cargo run --locked --manifest-path spike/openmls/rust/Cargo.toml --bin ss_mls_matrix -- build/evidence/openmls-padding-matrix.csv
+          diff -u tools/torlab/compact/openmls-padding-matrix.csv build/evidence/openmls-padding-matrix.csv
+          python3 -c "import hashlib,json,pathlib; p=pathlib.Path('build/evidence/openmls-padding-matrix.csv'); pathlib.Path('build/evidence/openmls-padding-matrix.json').write_text(json.dumps({'check':'openmls_padding_matrix','result':'PASS','file':p.name,'sha256':hashlib.sha256(p.read_bytes()).hexdigest()},indent=2,sort_keys=True)+'\n')"
 
       - name: Build OpenMLS Android libraries and bindings
         run: spike/openmls/scripts/build-android.sh

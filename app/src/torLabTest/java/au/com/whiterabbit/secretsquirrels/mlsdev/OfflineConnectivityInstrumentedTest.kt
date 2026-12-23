@@ -62,4 +62,34 @@ class OfflineConnectivityInstrumentedTest {
         queue.setMode(Mode.CARRY)
         assertEquals(0, queue.size(2))
     }
+
+    @Test
+    fun nearbyOnlySnapshotRestoredUnderCarryDoesNotWidenConsent() {
+        val queue = OfflineConnectivity()
+        queue.setMode(Mode.NEARBY_ONLY)
+        val packet = Packet(
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            Mode.NEARBY_ONLY,
+            600,
+            byteArrayOf(9, 8, 7, 6)
+        )
+        assertEquals(Result.STORED, queue.enqueue(packet, true, 1))
+        val snapshot = queue.snapshot(2)
+
+        // Restoring under a broader mode must keep the originating consent and deny
+        // courier forwarding until explicit renewal.
+        val restored = OfflineConnectivity.restore(snapshot, Mode.CARRY, 3)
+        assertEquals(1, restored.size(3))
+        val courier = Contact(Link.BLUETOOTH, Mode.CARRY, true)
+        assertFalse(restored.canOffer(packet, courier, false, 4))
+        assertTrue(restored.canOffer(packet, courier, true, 4))
+        val resaved = restored.snapshot(5)
+        val again = OfflineConnectivity.restore(resaved, Mode.CARRY, 6)
+        assertFalse(again.canOffer(packet, courier, false, 7))
+        assertFalse(again.renewForCarry(packet.id, false, 8))
+        assertTrue(again.renewForCarry(packet.id, true, 8))
+        assertTrue(again.canOffer(packet.withConsent(Mode.CARRY), courier, false, 8))
+        assertEquals(OfflineConnectivity.SNAPSHOT_VERSION, 2)
+    }
 }
