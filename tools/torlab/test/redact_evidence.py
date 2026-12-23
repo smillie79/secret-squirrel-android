@@ -7,7 +7,7 @@ SAFE_KEY_RE = re.compile(r"^[a-z0-9_]+$")
 SAFE_STRING_RE = re.compile(r"^[A-Za-z0-9_./+:=\-\[\] ,]*$")
 ALLOWED_EXTRA_KEYS = {
     "check", "result", "file", "sha256", "package", "version_name",
-    "launchable_activities", "native_dev_libs", "has_mlsdev_dex", "failures",
+    "launchable_activities", "native_dev_libs", "has_mlsdev_dex", "has_offline_dex", "failures",
     "notes", "scenario", "cycles",
 }
 

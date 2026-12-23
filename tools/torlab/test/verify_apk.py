@@ -7,6 +7,7 @@ LAB_PACKAGE = "au.com.whiterabbit.secretsquirrels.mlsdev.torlab"
 MAIN_ACTIVITY = "au.com.whiterabbit.secretsquirrels.MainActivity"
 LAB_ACTIVITY = "au.com.whiterabbit.secretsquirrels.mlsdev.TextLab"
 MLSDEV_DEX_MARKER = b"Lau/com/whiterabbit/secretsquirrels/mlsdev/"
+OFFLINE_DEX_MARKER = b"Lau/com/whiterabbit/secretsquirrels/mlsdev/offline/"
 
 
 def find_build_tool(name):
@@ -44,18 +45,21 @@ def inspect(apk):
         names = z.namelist()
         native = sorted(n for n in names if re.match(r"^lib/[^/]+/lib(ss_mls|jnidispatch)\.so$", n))
         has_mlsdev_dex = False
+        has_offline_dex = False
         for name in names:
             if re.match(r"^classes[0-9]*\.dex$", name):
                 data = z.read(name)
                 if MLSDEV_DEX_MARKER in data:
                     has_mlsdev_dex = True
-                    break
+                if OFFLINE_DEX_MARKER in data:
+                    has_offline_dex = True
     return {
         "package": pkg,
         "version_name": version,
         "launchable_activities": sorted(activities),
         "native_dev_libs": native,
         "has_mlsdev_dex": has_mlsdev_dex,
+        "has_offline_dex": has_offline_dex,
     }
 
 
@@ -69,6 +73,8 @@ def check_default(info):
         failures.append("default APK contains dev native libraries: " + repr(info["native_dev_libs"]))
     if info["has_mlsdev_dex"]:
         failures.append("default APK contains mlsdev/Tor lab classes")
+    if info["has_offline_dex"]:
+        failures.append("default APK contains offline connectivity classes")
     return failures
 
 
@@ -86,6 +92,8 @@ def check_lab(apk, info, zipalign=True):
         failures.append("unexpected lab native libraries: " + repr(info["native_dev_libs"]))
     if not info["has_mlsdev_dex"]:
         failures.append("lab APK is missing mlsdev/Tor lab classes")
+    if not info["has_offline_dex"]:
+        failures.append("lab APK is missing offline connectivity classes")
     if zipalign:
         tool = find_build_tool("zipalign")
         result = subprocess.run([tool, "-c", "-P", "16", "-v", "4", str(apk)],
@@ -117,6 +125,7 @@ def main():
         "launchable_activities": info["launchable_activities"],
         "native_dev_libs": info["native_dev_libs"],
         "has_mlsdev_dex": info["has_mlsdev_dex"],
+        "has_offline_dex": info["has_offline_dex"],
         "failures": failures,
     }
     if args.json_out:

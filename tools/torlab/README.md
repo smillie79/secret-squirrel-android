@@ -236,6 +236,30 @@ classification, sticky security state). `PrivacyIndicatorInstrumentedTest` verif
 pinned header structure, initial Offline text/colour, background colour and accessibility
 in the lab emulator suite.
 
+## Offline Connectivity 0.1 (Milestone 7E.3 experimental branch)
+
+On `experiment/7e3-offline-connectivity` (separate from the frozen 7E.2 physical-testing
+baseline `e458ecb`), the Offline Connectivity 0.1 policy/queue core lives in the lab-only
+source set at
+`app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/offline/OfflineConnectivity.java`.
+It is **not wired into the UI, discovery, authentication, MLS, storage or any radio**;
+the core defaults to `Mode.OFF`, `OfflineSettings.kt.example` remains outside compilation,
+and no settings mode is exposed yet. Production APK verification explicitly asserts the
+offline package is absent from default APKs and present in the lab APK.
+
+Host simulation and independent verifier (separate CI step):
+
+```sh
+sh tools/torlab/offline/run.sh
+```
+
+Runs 233 policy/snapshot assertions plus 9,000 synthetic delivery scenarios (seed 731)
+and `verify.py`, reproducing the package's results (including 1,596→1,287,
+8,024→3,303 and 24,471→3,614 optimised transfer counts). `OfflineConnectivityInstrumentedTest`
+re-verifies default-off consent gating and snapshot restore on Android. See
+`tools/torlab/offline/README.md` for the full integration contract and privacy caveats
+(including snapshot mode/consent handling before persistence is wired).
+
 ## Crash recovery, journal resilience and delivery states
 
 `MlsDevMessaging` commits MLS state, outbox, inbox and the encrypted message ledger through an encrypted write-ahead journal (`MlsDevStateJournal`) before replacing the individual files; recovery replays the journal idempotently then clears it. `MlsDevCrashRecoveryInstrumentedTest` injects one crash per persistence boundary and requires 100 consecutive successful recovery cycles per scenario: before MLS state save, after MLS save before queue append, after queue append before transmission, after relay acceptance before local acknowledgement, after decryption before inbox update, and after remote acknowledgement.

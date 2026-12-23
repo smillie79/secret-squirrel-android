@@ -91,6 +91,7 @@ class ApkPolicyTests(unittest.TestCase):
             "launchable_activities": [verify_apk.MAIN_ACTIVITY],
             "native_dev_libs": [],
             "has_mlsdev_dex": False,
+            "has_offline_dex": False,
         }
 
     def lab_info(self):
@@ -103,6 +104,7 @@ class ApkPolicyTests(unittest.TestCase):
                 "lib/x86_64/libss_mls.so", "lib/x86_64/libjnidispatch.so",
             ],
             "has_mlsdev_dex": True,
+            "has_offline_dex": True,
         }
 
     def test_default_clean_passes_and_leak_fails(self):
@@ -113,12 +115,20 @@ class ApkPolicyTests(unittest.TestCase):
         failures = verify_apk.check_default(bad)
         self.assertTrue(any("mlsdev" in f for f in failures))
         self.assertTrue(any("native" in f for f in failures))
+        offline = self.default_info()
+        offline["has_offline_dex"] = True
+        failures = verify_apk.check_default(offline)
+        self.assertTrue(any("offline" in f for f in failures))
 
     def test_lab_isolation_policy(self):
         self.assertEqual(verify_apk.check_lab(Path("unused.apk"), self.lab_info(), zipalign=False), [])
         bad = self.lab_info()
         bad["launchable_activities"] = [verify_apk.MAIN_ACTIVITY]
         self.assertTrue(verify_apk.check_lab(Path("unused.apk"), bad, zipalign=False))
+        missing_offline = self.lab_info()
+        missing_offline["has_offline_dex"] = False
+        failures = verify_apk.check_lab(Path("unused.apk"), missing_offline, zipalign=False)
+        self.assertTrue(any("offline" in f for f in failures))
 
 
 class LedgerBenchmarkReportTests(unittest.TestCase):
