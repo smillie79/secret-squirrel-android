@@ -88,7 +88,8 @@ internal class PersistentWire {
                     !PersistentTransportPolicy.canReuse(
                         now,
                         connection.openedAtNanos(),
-                        connection.lastUsedAtNanos()
+                        connection.lastUsedAtNanos(),
+                        PersistentTransportPolicy.idleTimeoutMs()
                     )
                 )
         ) {
@@ -265,7 +266,10 @@ internal class PersistentWire {
                 val ws = socket.get() ?: throw IOException("Connection unavailable")
                 ticket.check(key.route.name)
                 if (!PersistentTransportPolicy.canReuse(
-                        System.nanoTime(), openedAt.get(), lastUsedAt.get()
+                        System.nanoTime(),
+                        openedAt.get(),
+                        lastUsedAt.get(),
+                        PersistentTransportPolicy.idleTimeoutMs()
                     )
                 ) {
                     failConnection("stale")
@@ -332,7 +336,8 @@ internal class PersistentWire {
             val opened = openedAt.get()
             val last = lastUsedAt.get()
             if (opened <= 0L) return
-            val idleRemaining = PersistentTransportPolicy.IDLE_TIMEOUT_MS * 1_000_000L - (now - last)
+            val idleRemaining =
+                PersistentTransportPolicy.idleTimeoutMs() * 1_000_000L - (now - last)
             val ageRemaining = PersistentTransportPolicy.MAX_CONNECTION_AGE_MS * 1_000_000L - (now - opened)
             val delayMs = maxOf(0L, minOf(idleRemaining, ageRemaining)) / 1_000_000L + 1
             scheduleIdleCheck(delayMs)
@@ -341,15 +346,19 @@ internal class PersistentWire {
         private fun scheduleIdleCheck(delayMs: Long) {
             val task = idleScheduler.schedule({
                 if (!closed.get()) {
+                    val idleTimeout = PersistentTransportPolicy.idleTimeoutMs()
                     if (PersistentTransportPolicy.canReuse(
-                            System.nanoTime(), openedAt.get(), lastUsedAt.get()
+                            System.nanoTime(), openedAt.get(), lastUsedAt.get(), idleTimeout
                         )
                     ) {
                         scheduleIdle()
                     } else if (pending.get() != null) {
                         scheduleIdleCheck(1_000L)
                     } else {
-                        failConnection("idle_timeout")
+                        val now = System.nanoTime()
+                        val ageExpired = now - openedAt.get() >
+                            PersistentTransportPolicy.MAX_CONNECTION_AGE_MS * 1_000_000L
+                        failConnection(if (ageExpired) "max_age" else "idle_timeout")
                     }
                 }
             }, delayMs, TimeUnit.MILLISECONDS)

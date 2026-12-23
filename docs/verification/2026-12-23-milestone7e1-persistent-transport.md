@@ -124,16 +124,19 @@ All tests below ran on the rebuilt experiment APK after the idle-timer fix:
   "Direct WSS • relay can see IP • enter direct token" and cleared the token; returning
   to Tor-only restored Tor-only mode.
 - **Pin revalidation:** every connection open/reconnect constructs a new
-  `OkHttpClient` and `CertificatePinner`; the idle-expiry reconnect succeeded.
-  The live wrong-pin rejection/rotation matrix was not repeated in this run and remains
-  a merge gate.
+  `OkHttpClient` and `CertificatePinner`; the idle-expiry reconnect succeeded. The live
+  wrong-pin rejection/rotation matrix and direct/Tor persistent isolation matrix were
+  subsequently completed on the experiment branch — see
+  `2026-12-23-milestone7e1-followup.md`.
 
 ## Limitations and merge gates
 
 - Emulator measurements only; physical-device 7E/7B–7F remain pending.
-- Benchmark covers transport-level synthetic message and receipt submissions, not full
-  end-to-end MLS message delivery/ratchet behaviour at 100-message scale.
-- The experiment branch is not merged. Before merging, repeat the live wrong-pin/rotation
-  and direct-pool connection matrix and the full privacy failure matrix on physical
-  devices, then review the correlation-risk trade-off.
+- Benchmark covers transport-level synthetic message and receipt submissions; a full
+  100-message bidirectional MLS delivery/receipt test was completed in
+  `2026-12-23-milestone7e1-followup.md`.
+- The experiment branch is not merged. Physical S24 performance/battery measurements,
+  physical Wi-Fi↔mobile handover, and physical-device repetition of the follow-up tests
+  remain gates; review the correlation-risk trade-off and idle-timeout recommendation in
+  the follow-up document.
 - Whole-file encrypted ledger remains excluded from production integration.

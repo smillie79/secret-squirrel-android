@@ -1,0 +1,967 @@
+{
+  "check": "android-torlab-m7e1-persistent-followup",
+  "date": "2026-12-23",
+  "branch": "experiment/7e1-persistent-tor",
+  "baseline_branch": "development/0.3.0-torlab",
+  "baseline_commit": "93de6db",
+  "prior_experiment_commit": "559a05f",
+  "scope": "reviewer-requested follow-up tests on emulator; physical S24 battery/performance and Wi-Fi/mobile handover remain pending",
+  "persistent_idle_default_ms": 30000,
+  "persistent_max_connection_age_ms": 300000,
+  "idle_timeout_override": "lab instrumentation only; default UI timeout unchanged",
+  "certificate_pin_matrix": {
+    "transport": "real Orbot/Tor onion route with PersistentWire; gateway served primary and backup Let's Encrypt certs in turn",
+    "rows": [
+      {
+        "name": "primary_good_open",
+        "serve_start": "primary",
+        "serve_final": "primary",
+        "apk": "good",
+        "mode": "open",
+        "expect": "PASS",
+        "pass": true,
+        "first_ok": true,
+        "second_ok": true,
+        "ws_open_total_count": 1,
+        "connection_closed": [
+          "cancelled"
+        ],
+        "instrumentation_ok": true
+      },
+      {
+        "name": "primary_wrong_primary_open",
+        "serve_start": "primary",
+        "serve_final": "primary",
+        "apk": "wrong_primary",
+        "mode": "open",
+        "expect": "FAIL_OPEN",
+        "pass": true,
+        "first_ok": false,
+        "second_ok": null,
+        "ws_open_total_count": 0,
+        "connection_closed": [
+          "failure"
+        ],
+        "instrumentation_ok": false
+      },
+      {
+        "name": "primary_wrong_backup_open",
+        "serve_start": "primary",
+        "serve_final": "primary",
+        "apk": "wrong_backup",
+        "mode": "open",
+        "expect": "PASS",
+        "pass": true,
+        "first_ok": true,
+        "second_ok": true,
+        "ws_open_total_count": 1,
+        "connection_closed": [
+          "cancelled"
+        ],
+        "instrumentation_ok": true
+      },
+      {
+        "name": "backup_good_open",
+        "serve_start": "backup",
+        "serve_final": "backup",
+        "apk": "good",
+        "mode": "open",
+        "expect": "PASS",
+        "pass": true,
+        "first_ok": true,
+        "second_ok": true,
+        "ws_open_total_count": 1,
+        "connection_closed": [
+          "cancelled"
+        ],
+        "instrumentation_ok": true
+      },
+      {
+        "name": "backup_wrong_primary_open",
+        "serve_start": "backup",
+        "serve_final": "backup",
+        "apk": "wrong_primary",
+        "mode": "open",
+        "expect": "PASS",
+        "pass": true,
+        "first_ok": true,
+        "second_ok": true,
+        "ws_open_total_count": 1,
+        "connection_closed": [
+          "cancelled"
+        ],
+        "instrumentation_ok": true
+      },
+      {
+        "name": "backup_wrong_backup_open",
+        "serve_start": "backup",
+        "serve_final": "backup",
+        "apk": "wrong_backup",
+        "mode": "open",
+        "expect": "FAIL_OPEN",
+        "pass": true,
+        "first_ok": false,
+        "second_ok": null,
+        "ws_open_total_count": 0,
+        "connection_closed": [
+          "failure"
+        ],
+        "instrumentation_ok": false
+      },
+      {
+        "name": "backup_both_wrong_open",
+        "serve_start": "backup",
+        "serve_final": "backup",
+        "apk": "both_wrong",
+        "mode": "open",
+        "expect": "FAIL_OPEN",
+        "pass": true,
+        "first_ok": false,
+        "second_ok": null,
+        "ws_open_total_count": 0,
+        "connection_closed": [
+          "failure"
+        ],
+        "instrumentation_ok": false
+      },
+      {
+        "name": "rotation_reconnect_accept",
+        "serve_start": "primary",
+        "serve_final": "backup",
+        "apk": "good",
+        "mode": "reconnect",
+        "expect": "RECONNECT_OK",
+        "pass": true,
+        "first_ok": true,
+        "second_ok": true,
+        "ws_open_total_count": 2,
+        "connection_closed": [
+          "failure",
+          "cancelled"
+        ],
+        "instrumentation_ok": true
+      },
+      {
+        "name": "rotation_reconnect_reject",
+        "serve_start": "primary",
+        "serve_final": "backup",
+        "apk": "wrong_backup",
+        "mode": "reconnect",
+        "expect": "RECONNECT_REJECT",
+        "pass": true,
+        "first_ok": true,
+        "second_ok": false,
+        "ws_open_total_count": 1,
+        "connection_closed": [
+          "failure",
+          "failure"
+        ],
+        "instrumentation_ok": true
+      },
+      {
+        "name": "restored_primary_good_open",
+        "serve_start": "primary",
+        "serve_final": "primary",
+        "apk": "good",
+        "mode": "open",
+        "expect": "PASS",
+        "pass": true,
+        "first_ok": true,
+        "second_ok": true,
+        "ws_open_total_count": 1,
+        "connection_closed": [
+          "cancelled"
+        ],
+        "instrumentation_ok": true
+      }
+    ],
+    "all_expected": true,
+    "notes": [
+      "good pins accepted on primary and backup certs; wrong-pin opens failed closed",
+      "rotation reconnect with good pins reopened on backup cert (2 ws_open_total records)",
+      "rotation reconnect with correct primary + wrong backup rejected the new backup cert after the old connection was gone",
+      "gateway restored to primary cert and good-pin APK reinstalled after the matrix"
+    ]
+  },
+  "full_mls_bidirectional": {
+    "test_class": "au.com.whiterabbit.secretsquirrels.mlsdev.MlsBidirectional100InstrumentedTest",
+    "topology": "two independent MLS identities/Keystores in one Android process using separate PersistentWire instances through the real Tor gateway",
+    "messages_per_direction": 100,
+    "total_messages": 200,
+    "delivery_receipts_per_direction": 100,
+    "total_receipts": 200,
+    "events": [
+      {
+        "event": "group_established",
+        "groupIdMatches": true
+      },
+      {
+        "event": "phase1_complete",
+        "messages": 100,
+        "receipts": 100,
+        "ms": 197219.733
+      },
+      {
+        "event": "phase2_complete",
+        "messages": 100,
+        "receipts": 100,
+        "ms": 186473.997
+      },
+      {
+        "event": "phase3_complete",
+        "alreadyDelivered": 100,
+        "receipts": 100,
+        "ms": 17449.32
+      },
+      {
+        "event": "summary",
+        "countPerDirection": 100,
+        "totalMessages": 200,
+        "receiptsPerDirection": 100,
+        "totalReceipts": 200,
+        "allDelivered": true,
+        "rejectedTotal": 0,
+        "transportRetries": 0,
+        "unackedBulkEnvelopes": 400,
+        "totalMs": 413745.58
+      }
+    ],
+    "summary": {
+      "event": "summary",
+      "countPerDirection": 100,
+      "totalMessages": 200,
+      "receiptsPerDirection": 100,
+      "totalReceipts": 200,
+      "allDelivered": true,
+      "rejectedTotal": 0,
+      "transportRetries": 0,
+      "unackedBulkEnvelopes": 400,
+      "totalMs": 413745.58
+    },
+    "wire_requests": 408,
+    "wire_stages": {
+      "gateway_processing": {
+        "count": 408,
+        "min_ms": 0.31,
+        "mean_ms": 25.627,
+        "p50_ms": 5.483,
+        "p95_ms": 169.461,
+        "max_ms": 465.477
+      },
+      "gateway_roundtrip": {
+        "count": 408,
+        "min_ms": 681.669,
+        "mean_ms": 811.281,
+        "p50_ms": 716.798,
+        "p95_ms": 1220.714,
+        "max_ms": 3006.744
+      },
+      "wire_total": {
+        "count": 408,
+        "min_ms": 682.434,
+        "mean_ms": 852.438,
+        "p50_ms": 717.545,
+        "p95_ms": 1223.208,
+        "max_ms": 5681.691
+      },
+      "tor_connect": {
+        "count": 5,
+        "min_ms": 736.576,
+        "mean_ms": 777.333,
+        "p50_ms": 753.073,
+        "p95_ms": 863.637,
+        "max_ms": 863.637
+      },
+      "tls_websocket": {
+        "count": 5,
+        "min_ms": 2316.599,
+        "mean_ms": 2499.436,
+        "p50_ms": 2361.994,
+        "p95_ms": 2791.178,
+        "max_ms": 2791.178
+      },
+      "ws_open_total": {
+        "count": 5,
+        "min_ms": 3066.333,
+        "mean_ms": 3276.769,
+        "p50_ms": 3118.288,
+        "p95_ms": 3556.402,
+        "max_ms": 3556.402
+      }
+    },
+    "notes": [
+      "all 200 messages decrypted and all 200 encrypted delivery receipts processed; 0 rejected, 0 transport retries, all delivery states DELIVERED",
+      "bulk envelopes intentionally not ACKed to bound the 400-request test; lab mailboxes rotated after the run"
+    ]
+  },
+  "direct_tor_persistent_isolation": {
+    "test_class": "au.com.whiterabbit.secretsquirrels.mlsdev.PersistentRouteIsolationInstrumentedTest",
+    "transport": "Orbot/Tor plus temporary loopback direct-WSS test harness (removed after test)",
+    "cross_route_cases": [
+      {
+        "case": "direct_token_on_tor",
+        "failed": true,
+        "event": "cross_route"
+      },
+      {
+        "case": "tor_token_on_direct",
+        "failed": true,
+        "event": "cross_route"
+      },
+      {
+        "case": "stale_route_ticket",
+        "failed": true,
+        "event": "cross_route"
+      }
+    ],
+    "summary": {
+      "torMs": 3777.652,
+      "directMs": 98.2,
+      "torReuseMs": 678.117,
+      "directReuseMs": 2.787,
+      "freshAfterRouteCloseMs": 3717.044,
+      "separatePools": true,
+      "routeChangeClosedBothPools": true,
+      "event": "summary"
+    },
+    "latency_records": [
+      {
+        "phase": "WIRE",
+        "stage": "connection_closed",
+        "ms": 0,
+        "op": "",
+        "route": "TOR",
+        "role": "#lab-a",
+        "extra": {
+          "reason": "failure"
+        }
+      },
+      {
+        "phase": "WIRE",
+        "stage": "connection_closed",
+        "ms": 0,
+        "op": "",
+        "route": "DIRECT",
+        "role": "#lab-a",
+        "extra": {
+          "reason": "failure"
+        }
+      },
+      {
+        "phase": "WIRE",
+        "stage": "tor_connect",
+        "ms": 736.928,
+        "op": "health",
+        "route": "TOR",
+        "role": "#lab-a"
+      },
+      {
+        "phase": "WIRE",
+        "stage": "tls_websocket",
+        "ms": 2315.875,
+        "op": "health",
+        "route": "TOR",
+        "role": "#lab-a"
+      },
+      {
+        "phase": "WIRE",
+        "stage": "ws_open_total",
+        "ms": 3052.803,
+        "op": "health",
+        "route": "TOR",
+        "role": "#lab-a"
+      },
+      {
+        "phase": "WIRE",
+        "stage": "gateway_roundtrip",
+        "ms": 721.022,
+        "op": "health",
+        "route": "TOR",
+        "role": "#lab-a",
+        "extra": {
+          "reused": true
+        }
+      },
+      {
+        "phase": "WIRE",
+        "stage": "gateway_processing",
+        "ms": 0.199,
+        "op": "health",
+        "route": "TOR",
+        "role": "#lab-a"
+      },
+      {
+        "phase": "WIRE",
+        "stage": "wire_total",
+        "ms": 3776.763,
+        "op": "health",
+        "route": "TOR",
+        "role": "#lab-a",
+        "extra": {
+          "reused": false
+        }
+      },
+      {
+        "phase": "WIRE",
+        "stage": "tls_websocket",
+        "ms": 93.545,
+        "op": "health",
+        "route": "DIRECT",
+        "role": "#lab-a"
+      },
+      {
+        "phase": "WIRE",
+        "stage": "ws_open_total",
+        "ms": 93.545,
+        "op": "health",
+        "route": "DIRECT",
+        "role": "#lab-a"
+      },
+      {
+        "phase": "WIRE",
+        "stage": "gateway_roundtrip",
+        "ms": 1.862,
+        "op": "health",
+        "route": "DIRECT",
+        "role": "#lab-a",
+        "extra": {
+          "reused": true
+        }
+      },
+      {
+        "phase": "WIRE",
+        "stage": "gateway_processing",
+        "ms": 0.425,
+        "op": "health",
+        "route": "DIRECT",
+        "role": "#lab-a"
+      },
+      {
+        "phase": "WIRE",
+        "stage": "wire_total",
+        "ms": 97.996,
+        "op": "health",
+        "route": "DIRECT",
+        "role": "#lab-a",
+        "extra": {
+          "reused": false
+        }
+      },
+      {
+        "phase": "WIRE",
+        "stage": "gateway_roundtrip",
+        "ms": 676.785,
+        "op": "health",
+        "route": "TOR",
+        "role": "#lab-a",
+        "extra": {
+          "reused": true
+        }
+      },
+      {
+        "phase": "WIRE",
+        "stage": "gateway_processing",
+        "ms": 0.13,
+        "op": "health",
+        "route": "TOR",
+        "role": "#lab-a"
+      },
+      {
+        "phase": "WIRE",
+        "stage": "wire_total",
+        "ms": 677.934,
+        "op": "health",
+        "route": "TOR",
+        "role": "#lab-a",
+        "extra": {
+          "reused": true
+        }
+      },
+      {
+        "phase": "WIRE",
+        "stage": "gateway_roundtrip",
+        "ms": 1.549,
+        "op": "health",
+        "route": "DIRECT",
+        "role": "#lab-a",
+        "extra": {
+          "reused": true
+        }
+      },
+      {
+        "phase": "WIRE",
+        "stage": "gateway_processing",
+        "ms": 0.114,
+        "op": "health",
+        "route": "DIRECT",
+        "role": "#lab-a"
+      },
+      {
+        "phase": "WIRE",
+        "stage": "wire_total",
+        "ms": 2.599,
+        "op": "health",
+        "route": "DIRECT",
+        "role": "#lab-a",
+        "extra": {
+          "reused": true
+        }
+      },
+      {
+        "phase": "WIRE",
+        "stage": "connection_closed",
+        "ms": 0,
+        "op": "",
+        "route": "TOR",
+        "role": "#lab-a",
+        "extra": {
+          "reason": "cancelled"
+        }
+      },
+      {
+        "phase": "WIRE",
+        "stage": "connection_closed",
+        "ms": 0,
+        "op": "",
+        "route": "DIRECT",
+        "role": "#lab-a",
+        "extra": {
+          "reason": "cancelled"
+        }
+      },
+      {
+        "phase": "WIRE",
+        "stage": "tor_connect",
+        "ms": 1011.132,
+        "op": "health",
+        "route": "TOR",
+        "role": "#lab-a"
+      },
+      {
+        "phase": "WIRE",
+        "stage": "tls_websocket",
+        "ms": 2007.691,
+        "op": "health",
+        "route": "TOR",
+        "role": "#lab-a"
+      },
+      {
+        "phase": "WIRE",
+        "stage": "ws_open_total",
+        "ms": 3018.823,
+        "op": "health",
+        "route": "TOR",
+        "role": "#lab-a"
+      },
+      {
+        "phase": "WIRE",
+        "stage": "gateway_roundtrip",
+        "ms": 694.977,
+        "op": "health",
+        "route": "TOR",
+        "role": "#lab-a",
+        "extra": {
+          "reused": true
+        }
+      },
+      {
+        "phase": "WIRE",
+        "stage": "gateway_processing",
+        "ms": 0.112,
+        "op": "health",
+        "route": "TOR",
+        "role": "#lab-a"
+      },
+      {
+        "phase": "WIRE",
+        "stage": "wire_total",
+        "ms": 3716.838,
+        "op": "health",
+        "route": "TOR",
+        "role": "#lab-a",
+        "extra": {
+          "reused": false
+        }
+      },
+      {
+        "phase": "WIRE",
+        "stage": "connection_closed",
+        "ms": 0,
+        "op": "",
+        "route": "TOR",
+        "role": "#lab-a",
+        "extra": {
+          "reason": "cancelled"
+        }
+      }
+    ],
+    "notes": [
+      "direct token on TOR rejected and Tor token on DIRECT rejected",
+      "TOR and DIRECT connections coexisted with separate pools (1 each) and reused independently",
+      "stale route ticket closed both pools before a fresh TOR connection reopened",
+      "temporary direct passthrough/socat/DNAT/reverse removed; gateway restored to normal loopback-only state"
+    ]
+  },
+  "lifecycle_idle_and_age": {
+    "default_server_60s": {
+      "idle": [
+        {
+          "label": "p30_pause35",
+          "idleMs": 30000,
+          "pauseMs": 35000,
+          "instrumentation_ok": true,
+          "elapsedWallMs": 43552.0,
+          "summary": {
+            "label": "p30_pause35",
+            "idleMs": 30000,
+            "pauseMs": 35000,
+            "openBeforeSecond": 0,
+            "reused": false,
+            "firstMs": 4094.161,
+            "secondMs": 3847.972,
+            "appRxBytesDelta": 11462,
+            "appTxBytesDelta": 4062,
+            "event": "idle_summary"
+          },
+          "ws_open_total_count": 2,
+          "connection_closed": [
+            "idle_timeout",
+            "cancelled"
+          ],
+          "reused_wire_flags": [
+            false,
+            false
+          ],
+          "resource_delta": {
+            "tun0_rx_bytes_delta": 289937,
+            "tun0_tx_bytes_delta": 144809,
+            "battery_before": "100",
+            "battery_after": "100"
+          }
+        },
+        {
+          "label": "p60_pause35",
+          "idleMs": 60000,
+          "pauseMs": 35000,
+          "instrumentation_ok": true,
+          "elapsedWallMs": 39923.1,
+          "summary": {
+            "label": "p60_pause35",
+            "idleMs": 60000,
+            "pauseMs": 35000,
+            "openBeforeSecond": 1,
+            "reused": true,
+            "firstMs": 3824.019,
+            "secondMs": 695.965,
+            "appRxBytesDelta": 5975,
+            "appTxBytesDelta": 2190,
+            "event": "idle_summary"
+          },
+          "ws_open_total_count": 1,
+          "connection_closed": [
+            "cancelled"
+          ],
+          "reused_wire_flags": [
+            false,
+            true
+          ],
+          "resource_delta": {
+            "tun0_rx_bytes_delta": 6320,
+            "tun0_tx_bytes_delta": 2506,
+            "battery_before": "100",
+            "battery_after": "100"
+          }
+        },
+        {
+          "label": "p60_pause65",
+          "idleMs": 60000,
+          "pauseMs": 65000,
+          "instrumentation_ok": true,
+          "elapsedWallMs": 72944.4,
+          "summary": {
+            "label": "p60_pause65",
+            "idleMs": 60000,
+            "pauseMs": 65000,
+            "openBeforeSecond": 0,
+            "reused": false,
+            "firstMs": 3688.395,
+            "secondMs": 3899.876,
+            "appRxBytesDelta": 11675,
+            "appTxBytesDelta": 4178,
+            "event": "idle_summary"
+          },
+          "ws_open_total_count": 2,
+          "connection_closed": [
+            "idle_timeout",
+            "cancelled"
+          ],
+          "reused_wire_flags": [
+            false,
+            false
+          ],
+          "resource_delta": {
+            "tun0_rx_bytes_delta": 0,
+            "tun0_tx_bytes_delta": 0,
+            "battery_before": "100",
+            "battery_after": "100"
+          }
+        },
+        {
+          "label": "p120_pause35",
+          "idleMs": 120000,
+          "pauseMs": 35000,
+          "instrumentation_ok": true,
+          "elapsedWallMs": 39859.8,
+          "summary": {
+            "label": "p120_pause35",
+            "idleMs": 120000,
+            "pauseMs": 35000,
+            "openBeforeSecond": 1,
+            "reused": true,
+            "firstMs": 3812.813,
+            "secondMs": 699.401,
+            "appRxBytesDelta": 5975,
+            "appTxBytesDelta": 2190,
+            "event": "idle_summary"
+          },
+          "ws_open_total_count": 1,
+          "connection_closed": [
+            "cancelled"
+          ],
+          "reused_wire_flags": [
+            false,
+            true
+          ],
+          "resource_delta": {
+            "tun0_rx_bytes_delta": 0,
+            "tun0_tx_bytes_delta": 0,
+            "battery_before": "100",
+            "battery_after": "100"
+          }
+        },
+        {
+          "label": "p120_pause65",
+          "idleMs": 120000,
+          "pauseMs": 65000,
+          "instrumentation_ok": false,
+          "elapsedWallMs": 72706.8,
+          "summary": null,
+          "ws_open_total_count": 2,
+          "connection_closed": [
+            "peer_closing",
+            "cancelled"
+          ],
+          "reused_wire_flags": [
+            false,
+            false
+          ],
+          "resource_delta": {
+            "tun0_rx_bytes_delta": 932,
+            "tun0_tx_bytes_delta": 280,
+            "battery_before": "100",
+            "battery_after": "100"
+          }
+        },
+        {
+          "label": "p120_pause125",
+          "idleMs": 120000,
+          "pauseMs": 125000,
+          "instrumentation_ok": true,
+          "elapsedWallMs": 132566.3,
+          "summary": {
+            "label": "p120_pause125",
+            "idleMs": 120000,
+            "pauseMs": 125000,
+            "openBeforeSecond": 0,
+            "reused": false,
+            "firstMs": 3465.848,
+            "secondMs": 3769.399,
+            "appRxBytesDelta": 11703,
+            "appTxBytesDelta": 4126,
+            "event": "idle_summary"
+          },
+          "ws_open_total_count": 2,
+          "connection_closed": [
+            "peer_closing",
+            "cancelled"
+          ],
+          "reused_wire_flags": [
+            false,
+            false
+          ],
+          "resource_delta": {
+            "tun0_rx_bytes_delta": 6454,
+            "tun0_tx_bytes_delta": 2598,
+            "battery_before": "100",
+            "battery_after": "100"
+          }
+        }
+      ],
+      "age": {
+        "mode": "age",
+        "elapsedWallMs": 338152.8,
+        "instrumentation_ok": true,
+        "summary": {
+          "durationMs": 337739,
+          "calls": 27,
+          "failures": 0,
+          "reopensAfterAgeClose": 1,
+          "maxCallMs": 3890.072,
+          "open": 1,
+          "event": "age_summary"
+        },
+        "ws_open_total_count": 2,
+        "connection_closed": [
+          "max_age",
+          "cancelled"
+        ],
+        "reused_wire_flags": [
+          false,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          false,
+          true,
+          true
+        ]
+      }
+    },
+    "server_150s_rerun": [
+      {
+        "label": "p60_pause65_s150",
+        "idleMs": 60000,
+        "pauseMs": 65000,
+        "instrumentation_ok": true,
+        "elapsedWallMs": 78115.9,
+        "summary": {
+          "label": "p60_pause65_s150",
+          "idleMs": 60000,
+          "pauseMs": 65000,
+          "openBeforeSecond": 0,
+          "reused": false,
+          "firstMs": 8461.08,
+          "secondMs": 4172.277,
+          "appRxBytesDelta": 11727,
+          "appTxBytesDelta": 4230,
+          "event": "idle_summary"
+        },
+        "ws_open_total_count": 2,
+        "connection_closed": [
+          "idle_timeout",
+          "cancelled"
+        ],
+        "reused_wire_flags": [
+          false,
+          false
+        ],
+        "resource_delta": {
+          "tun0_rx_bytes_delta": 0,
+          "tun0_tx_bytes_delta": 0,
+          "battery_before": "100",
+          "battery_after": "100"
+        }
+      },
+      {
+        "label": "p120_pause65_s150",
+        "idleMs": 120000,
+        "pauseMs": 65000,
+        "instrumentation_ok": true,
+        "elapsedWallMs": 70324.1,
+        "summary": {
+          "label": "p120_pause65_s150",
+          "idleMs": 120000,
+          "pauseMs": 65000,
+          "openBeforeSecond": 1,
+          "reused": true,
+          "firstMs": 4189.072,
+          "secondMs": 755.364,
+          "appRxBytesDelta": 6239,
+          "appTxBytesDelta": 2358,
+          "event": "idle_summary"
+        },
+        "ws_open_total_count": 1,
+        "connection_closed": [
+          "cancelled"
+        ],
+        "reused_wire_flags": [
+          false,
+          true
+        ],
+        "resource_delta": {
+          "tun0_rx_bytes_delta": 0,
+          "tun0_tx_bytes_delta": 48,
+          "battery_before": "100",
+          "battery_after": "100"
+        }
+      },
+      {
+        "label": "p120_pause125_s150",
+        "idleMs": 120000,
+        "pauseMs": 125000,
+        "instrumentation_ok": true,
+        "elapsedWallMs": 133517.5,
+        "summary": {
+          "label": "p120_pause125_s150",
+          "idleMs": 120000,
+          "pauseMs": 125000,
+          "openBeforeSecond": 0,
+          "reused": false,
+          "firstMs": 4096.394,
+          "secondMs": 4041.237,
+          "appRxBytesDelta": 12124,
+          "appTxBytesDelta": 4482,
+          "event": "idle_summary"
+        },
+        "ws_open_total_count": 2,
+        "connection_closed": [
+          "idle_timeout",
+          "cancelled"
+        ],
+        "reused_wire_flags": [
+          false,
+          false
+        ],
+        "resource_delta": {
+          "tun0_rx_bytes_delta": 6319,
+          "tun0_tx_bytes_delta": 2508,
+          "battery_before": "100",
+          "battery_after": "100"
+        }
+      }
+    ],
+    "finding": "120s client idle requires raising gateway --ws-idle-timeout above 120s; default server 60s closes first with peer_closing. Default client and server timeouts restored afterward.",
+    "recommendation": "keep client default 30s; 60s is the smallest candidate for a physical S24 trial if server timeout is raised above 60s; 120s requires server >120s and longer correlation window."
+  },
+  "policy_and_host_checks": {
+    "persistent_policy_instrumented_test": "PASS (4 tests including idle override)",
+    "host_tool_tests": "PASS (10 tests)",
+    "gateway_check": "PASS (includes persistent multi-request; --ws-idle-timeout added with default 60 s)",
+    "lab_build_and_lint": "PASS"
+  },
+  "pending": [
+    "physical S24 performance and battery measurements",
+    "physical Wi-Fi/mobile handover during active conversation",
+    "physical-device repetition of pin/lifecycle/MLS tests and independent verification",
+    "independent review before merge into development lab"
+  ]
+}
