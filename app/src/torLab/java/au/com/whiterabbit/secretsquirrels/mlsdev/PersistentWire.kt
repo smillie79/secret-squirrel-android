@@ -3,7 +3,11 @@ package au.com.whiterabbit.secretsquirrels.mlsdev
 import okhttp3.*
 import org.json.JSONObject
 import java.io.IOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
 import java.net.Proxy
+import java.net.SocketTimeoutException
+import java.security.cert.CertificateException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -12,6 +16,43 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
+import javax.net.ssl.SSLPeerUnverifiedException
+
+/** Preserve only the failure type needed for display; never carry error text or credentials. */
+private fun sanitizedFailure(error: Throwable?): IOException {
+    var cause: Throwable? = error
+    var certificate: CertificateException? = null
+    var connect = false
+    var noRoute = false
+    var timeout = false
+    var depth = 0
+    while (cause != null && depth < 12) {
+        if (cause is SSLPeerUnverifiedException) {
+            return IOException(
+                "TLS peer verification failed",
+                SSLPeerUnverifiedException("TLS peer verification failed")
+            )
+        }
+        when (cause) {
+            is CertificateException -> certificate = cause
+            is ConnectException -> connect = true
+            is NoRouteToHostException -> noRoute = true
+            is SocketTimeoutException -> timeout = true
+        }
+        cause = cause.cause
+        depth++
+    }
+    if (certificate != null) {
+        return IOException(
+            "TLS certificate verification failed",
+            CertificateException("TLS certificate verification failed")
+        )
+    }
+    if (connect) return IOException("Connection unavailable", ConnectException("Connection failed"))
+    if (noRoute) return IOException("Connection unavailable", NoRouteToHostException("No route to host"))
+    if (timeout) return IOException("Connection timed out", SocketTimeoutException("Connection timed out"))
+    return IOException("Connection unavailable")
+}
 
 /**
  * Experimental persistent transport for the Tor text lab (Milestone 7E.1).
@@ -156,6 +197,8 @@ internal class PersistentWire {
         private val requestLock = Any()
         @Volatile
         private var client: OkHttpClient? = null
+        @Volatile
+        private var failure: IOException? = null
 
         fun openedAtNanos(): Long = openedAt.get()
         fun lastUsedAtNanos(): Long = lastUsedAt.get()
@@ -233,6 +276,7 @@ internal class PersistentWire {
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    failure = sanitizedFailure(t)
                     failConnection("failure")
                 }
 
@@ -251,7 +295,7 @@ internal class PersistentWire {
             } catch (error: Exception) {
                 opening.set(null)
                 failConnection("open_failed")
-                throw IOException("Connection unavailable")
+                throw failure ?: IOException("Connection unavailable")
             }
         }
 
@@ -296,8 +340,10 @@ internal class PersistentWire {
                     answer.get(55, TimeUnit.SECONDS)
                 } catch (error: Exception) {
                     pending.compareAndSet(answer, null)
+                    val typed = sanitizedFailure(error)
+                    if (typed.cause != null) failure = typed
                     failConnection("request_timeout")
-                    throw IOException("Connection unavailable")
+                    throw failure ?: typed
                 }
                 val messageAt = LabTiming.now()
                 val result = try {
@@ -367,11 +413,12 @@ internal class PersistentWire {
 
         fun failConnection(reason: String) {
             if (!closed.compareAndSet(false, true)) return
+            val connectionFailure = failure ?: IOException("Connection unavailable")
             idleTask.getAndSet(null)?.cancel(false)
             opening.getAndSet(null)?.let {
-                if (!it.isDone) it.completeExceptionally(IOException("Connection unavailable"))
+                if (!it.isDone) it.completeExceptionally(connectionFailure)
             }
-            pending.getAndSet(null)?.completeExceptionally(IOException("Connection unavailable"))
+            pending.getAndSet(null)?.completeExceptionally(connectionFailure)
             socket.getAndSet(null)?.cancel()
             client?.let {
                 it.connectionPool.evictAll()

@@ -1,5 +1,5 @@
 """Host unit tests for Tor lab CI helper scripts."""
-import io, json, re, subprocess, sys, tempfile, textwrap, unittest
+import io, json, re, shutil, subprocess, sys, tempfile, textwrap, unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -206,6 +206,37 @@ class LatencyReportTests(unittest.TestCase):
         rendered = json.dumps(report)
         self.assertNotIn("SECRET_TOKEN_CANARY", rendered)
         self.assertIn("CLIENT|local_encrypt_persist|Send text|TOR|#lab-a", report["groups"])
+
+
+class PrivacyStateTests(unittest.TestCase):
+    def test_privacy_state_java_regression(self):
+        if shutil.which("javac") is None or shutil.which("java") is None:
+            self.skipTest("JDK not available")
+        repo = HERE.parents[2]
+        state = (
+            repo
+            / "app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/PrivacyState.java"
+        )
+        test = HERE / "PrivacyStateTest.java"
+        with tempfile.TemporaryDirectory() as out:
+            compiled = subprocess.run(
+                ["javac", "-d", out, str(state), str(test)],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(compiled.returncode, 0, compiled.stderr)
+            run = subprocess.run(
+                [
+                    "java",
+                    "-cp",
+                    out,
+                    "au.com.whiterabbit.secretsquirrels.mlsdev.PrivacyStateTest",
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertIn("PASS privacy state", run.stdout)
 
 
 class BenchmarkReportTests(unittest.TestCase):

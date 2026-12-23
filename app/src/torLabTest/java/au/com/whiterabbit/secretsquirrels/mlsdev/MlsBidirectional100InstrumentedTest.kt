@@ -18,9 +18,9 @@ import java.io.File
  *
  * Two independent local MLS identities (separate Keystores/files) exchange [count]
  * application messages in both directions using PersistentWire. Delivery receipts are
- * automatic encrypted control frames. Both token files and a connected Orbot are required.
- * Bulk envelopes are not ACKed to keep the 400-request test bounded; the lab mailboxes are
- * rotated after the run.
+ * automatic encrypted control frames. Every accepted envelope is ACKed after the durable
+ * drainInbox commit; final empty mailboxes are asserted. Both token files and a connected
+ * Orbot are required; the lab mailboxes are rotated after the run.
  */
 @RunWith(AndroidJUnit4::class)
 class MlsBidirectional100InstrumentedTest {
@@ -41,6 +41,7 @@ class MlsBidirectional100InstrumentedTest {
     private fun ms(startNanos: Long): Double = (System.nanoTime() - startNanos) / 1_000_000.0
 
     private var transportRetries = 0
+    private var ackedCount = 0
 
     private fun logSummary(payload: JSONObject) {
         Log.i(TAG, payload.toString())
@@ -106,8 +107,7 @@ class MlsBidirectional100InstrumentedTest {
         me: String,
         peer: String,
         peerFingerprint: String,
-        scope: String,
-        ackWelcome: Boolean
+        scope: String
     ): FetchOutcome {
         val response = callWithRetry(wire, ticket, token, role, "inbox", JSONObject(), scope)
         val rows = response.getJSONArray("envelopes")
@@ -135,20 +135,25 @@ class MlsBidirectional100InstrumentedTest {
         }
         session.receive(incoming)
         val drain = session.drainInbox()
-        if (ackWelcome) {
-            for (index in incoming.indices) {
-                val envelope = incoming[index]
-                if (envelope.kind == MlsDevEnvelope.KIND_WELCOME &&
-                    drain.joinedGroups.isNotEmpty() &&
-                    drain.rejected.none { it.envelopeId == envelope.id }
-                ) {
-                    val ack = callWithRetry(
-                        wire, ticket, token, role, "ack",
-                        JSONObject().put("id", gatewayIds[index]), scope
-                    )
-                    assertTrue("welcome ack failed", ack.optBoolean("acked", false))
-                }
-            }
+        // Complete acknowledgement lifecycle: ACK every accepted envelope only after the
+        // durable drainInbox commit, matching the lab's Receive semantics.
+        val accepted = (
+            drain.messages.map { it.envelopeId } +
+                drain.alreadyDelivered +
+                drain.receipts.map { it.envelopeId }
+            ).toSet()
+        for (index in incoming.indices) {
+            val envelope = incoming[index]
+            val welcomeAccepted = envelope.kind == MlsDevEnvelope.KIND_WELCOME &&
+                drain.joinedGroups.isNotEmpty() &&
+                drain.rejected.none { it.envelopeId == envelope.id }
+            if (envelope.id !in accepted && !welcomeAccepted) continue
+            val ack = callWithRetry(
+                wire, ticket, token, role, "ack",
+                JSONObject().put("id", gatewayIds[index]), scope
+            )
+            assertTrue("ack failed", ack.optBoolean("acked", false))
+            ackedCount++
         }
         return FetchOutcome(incoming.size, drain)
     }
@@ -185,6 +190,7 @@ class MlsBidirectional100InstrumentedTest {
         assertTrue(tokenB.matches(Regex("[a-f0-9]{64}")))
 
         transportRetries = 0
+        ackedCount = 0
         val base = "mls100_" + System.nanoTime()
         val aliasA = "$base-a"
         val aliasB = "$base-b"
@@ -274,7 +280,7 @@ class MlsBidirectional100InstrumentedTest {
             assertEquals("welcome send count", 1, sendOutbox(alice, wireA, ticketA, tokenA, HANDLE_A, scopeA))
             val welcomeFetch = fetchAndReceive(
                 bob, wireB, ticketB, tokenB, HANDLE_B, HANDLE_B, HANDLE_A,
-                identityA.fingerprint, scopeB, ackWelcome = true
+                identityA.fingerprint, scopeB
             )
             assertEquals("welcome incoming", 1, welcomeFetch.incomingCount)
             assertEquals("joined groups", listOf(start.groupId), welcomeFetch.drain.joinedGroups)
@@ -299,7 +305,7 @@ class MlsBidirectional100InstrumentedTest {
             }
             val bFetch1 = fetchAndReceive(
                 bob, wireB, ticketB, tokenB, HANDLE_B, HANDLE_B, HANDLE_A,
-                identityA.fingerprint, scopeB, ackWelcome = false
+                identityA.fingerprint, scopeB
             )
             assertEquals("B incoming", count, bFetch1.incomingCount)
             assertEquals("B decrypted", count, bFetch1.drain.messages.size)
@@ -340,7 +346,7 @@ class MlsBidirectional100InstrumentedTest {
             }
             val aFetch = fetchAndReceive(
                 alice, wireA, ticketA, tokenA, HANDLE_A, HANDLE_A, HANDLE_B,
-                identityB.fingerprint, scopeA, ackWelcome = false
+                identityB.fingerprint, scopeA
             )
             assertEquals("A incoming (receipts + messages)", 2 * count, aFetch.incomingCount)
             assertEquals("A decrypted B messages", count, aFetch.drain.messages.size)
@@ -366,14 +372,15 @@ class MlsBidirectional100InstrumentedTest {
                     .toString()
             )
 
-            // Phase 3: B receives A's receipts; old unacked A messages dedup as alreadyDelivered.
+            // Phase 3: B receives and ACKs A's receipts; earlier A messages were already ACKed.
             val phase3 = System.nanoTime()
             val bFetch2 = fetchAndReceive(
                 bob, wireB, ticketB, tokenB, HANDLE_B, HANDLE_B, HANDLE_A,
-                identityA.fingerprint, scopeB, ackWelcome = false
+                identityA.fingerprint, scopeB
             )
-            assertEquals("B incoming (old messages + receipts)", 2 * count, bFetch2.incomingCount)
-            assertEquals("B old messages dedup", count, bFetch2.drain.alreadyDelivered.size)
+            assertEquals("B incoming (receipts)", count, bFetch2.incomingCount)
+            assertEquals("B messages empty", 0, bFetch2.drain.messages.size)
+            assertEquals("B alreadyDelivered empty", 0, bFetch2.drain.alreadyDelivered.size)
             assertEquals("B received A receipts", count, bFetch2.drain.receipts.size)
             assertTrue("B rejected phase3", bFetch2.drain.rejected.isEmpty())
             b2aEnvelopes.forEach {
@@ -382,7 +389,7 @@ class MlsBidirectional100InstrumentedTest {
             assertTrue(bob.outboxEnvelopes().isEmpty())
             Log.i(
                 TAG,
-                JSONObject().put("event", "phase3_complete").put("alreadyDelivered", count)
+                JSONObject().put("event", "phase3_complete").put("alreadyDelivered", 0)
                     .put("receipts", count).put("ms", Math.round(ms(phase3) * 1000.0) / 1000.0)
                     .toString()
             )
@@ -396,6 +403,16 @@ class MlsBidirectional100InstrumentedTest {
                 assertEquals(MlsDevDeliveryState.DELIVERED, bob.messageState(it.id))
                 assertEquals(MlsDevDeliveryState.DELIVERED, alice.messageState(it.id))
             }
+            // Full ACK lifecycle: no accepted envelope remains in either mailbox.
+            val bobRemaining = callWithRetry(
+                wireB, ticketB, tokenB, HANDLE_B, "inbox", JSONObject(), scopeB
+            ).getJSONArray("envelopes").length()
+            val aliceRemaining = callWithRetry(
+                wireA, ticketA, tokenA, HANDLE_A, "inbox", JSONObject(), scopeA
+            ).getJSONArray("envelopes").length()
+            assertEquals("Bob inbox remaining", 0, bobRemaining)
+            assertEquals("Alice inbox remaining", 0, aliceRemaining)
+            assertEquals("total acked envelopes", 4 * count + 1, ackedCount)
             val summary = JSONObject()
                 .put("event", "summary")
                 .put("countPerDirection", count)
@@ -405,7 +422,9 @@ class MlsBidirectional100InstrumentedTest {
                 .put("allDelivered", true)
                 .put("rejectedTotal", 0)
                 .put("transportRetries", transportRetries)
-                .put("unackedBulkEnvelopes", 4 * count)
+                .put("ackedEnvelopes", ackedCount)
+                .put("unackedBulkEnvelopes", 0)
+                .put("finalInboxesEmpty", true)
                 .put("totalMs", Math.round(ms(totalStarted) * 1000.0) / 1000.0)
             logSummary(summary)
         } finally {
