@@ -84,9 +84,11 @@ Tor gateway (one emulator). Result:
 - Phase timings: A→B+receipts 197.2 s; B→A+receipts 186.5 s; final receipt/dedup fetch
   17.4 s.
 
-Scope note: this is two identities in one app process, not two physical devices. Bulk
-envelopes were deliberately not ACKed to keep the run bounded; the lab mailboxes were
-rotated after the test.
+Scope note: this is two identities in one app process, not two physical devices. In this
+initial run bulk envelopes were deliberately not ACKed to keep the run bounded; the lab
+mailboxes were rotated after the test. This qualification was subsequently closed by the
+full acknowledgement-lifecycle rerun in
+`2026-12-23-milestone7e2-privacy-indicator.md` (401 ACKs, both mailboxes empty).
 
 ## 4. Sustained traffic beyond the 5-minute connection lifetime
 

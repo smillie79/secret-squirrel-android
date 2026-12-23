@@ -16,6 +16,7 @@ private fun String.bytes64() = Base64.decode(this, Base64.NO_WRAP)
 
 /** One lab pair per epoch. MLS state stays exclusively in MlsDevStore. */
 private class PairStore(
+    private val privacyScope: PrivacyIndicator.Scope,
     val context: Context,
     val me: String,
     val token: String,
@@ -28,6 +29,9 @@ private class PairStore(
     /** Inbound ids included in the last Receive result; still DELIVERED until displayed. */
     @Volatile var presented: List<String> = emptyList()
         private set
+    /** Local message-delivery rows shown separately from the transport privacy indicator. */
+    @Volatile var lastStatuses: List<MlsDevMessageStatus> = emptyList()
+        private set
     private fun open()=MlsDevMessaging(context,me,identityEpoch,prefix+"_key",
         prefix+"_state.bin",prefix+"_out.bin",prefix+"_in.bin",
         deliveryReceiptsEnabled = true, readReceiptsEnabled = readReceipts)
@@ -36,14 +40,19 @@ private class PairStore(
         val ids=presented
         if(ids.isEmpty()) return
         val session=open()
-        try { ids.forEach { session.markRead(it) } } finally { session.close() }
+        try {
+            ids.forEach { session.markRead(it) }
+            runCatching { lastStatuses=session.messageStatuses() }
+        } finally { session.close() }
     }
     fun run(op:String, fingerprint:String, message:String, ticket:Route.Ticket, wire:PersistentWire):String {
         val opStartedAt=LabTiming.now()
         val mode=ticket.mode.name
         ticket.check(mode)
         fun request(action:String, body:JSONObject=JSONObject())=
-            wire.call(ticket,token,me,action,body,"epoch:$identityEpoch")
+            privacyScope.observe(ticket) {
+                wire.call(ticket,token,me,action,body,"epoch:$identityEpoch")
+            }
         val session=open()
         try {
             val id=session.identity()
@@ -179,6 +188,7 @@ private class PairStore(
             }
             return "Request complete.\n"+summary()
         } finally {
+            runCatching { lastStatuses=session.messageStatuses() }
             LabTiming.record(me, "op_total", LabTiming.elapsedMs(opStartedAt), op, mode, me)
             session.close()
         }
@@ -186,27 +196,33 @@ private class PairStore(
 }
 
 class TextLab : Activity() {
+    private val privacyBar by lazy { PrivacyIndicator(this) }
     private lateinit var credential: EditText
     private lateinit var msg: EditText
     private val route=Route()
     private val wire=PersistentWire()
     private lateinit var status:TextView
     private lateinit var mode:TextView
+    private lateinit var delivery:TextView
     private var generation=0
     private var busy=false
     private fun reset() {
         generation++
         route.selectTor()
         wire.cancel()
+        privacyBar.clear()
         mode.text="Tor only • Orbot SOCKS on 127.0.0.1:${LabConfig.SOCKS}"
         status.text="Tap Show test identity to check queued state."
+        if(::delivery.isInitialized)
+            delivery.text="No message status loaded for this session. Run Show test identity or Receive to refresh."
     }
-    override fun onPause() { reset(); credential.text.clear(); msg.text.clear(); super.onPause() }
+    override fun onPause() { privacyBar.pause(); reset(); credential.text.clear(); msg.text.clear(); super.onPause() }
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val col=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(40,88,40,100) }
         setContentView(ScrollView(this).apply { addView(col) })
+        privacyBar.attach()
         fun label(s:String)=TextView(this).apply { text=s; textSize=16f; col.addView(this) }
         fun button(s:String, action:()->Unit) {
             col.addView(Button(this).apply { text=s; isAllCaps=false; setOnClickListener { action() } })
@@ -217,6 +233,8 @@ class TextLab : Activity() {
         label("Strict route affinity: both phones must use the same route. A message stays on the route it was sent on and is not visible on the other route. For the first two-phone test keep both phones on Tor. Do not switch routes mid-conversation: older messages left on the other route can become undecryptable after newer group traffic; messages are not migrated between routes. Automatic delivery receipts also consume the same five-message ratchet window. States: queued → relay accepted → delivered (durably stored) → read.")
         mode=label("")
         status=label("").apply { setTextIsSelectable(true) }
+        label("Message delivery • what happened to each message").textSize=18f
+        delivery=label("").apply { setTextIsSelectable(true) }
         reset()
         button("Use Tor only") { reset(); credential.text.clear() }
         button("Allow direct WSS…") {
@@ -243,6 +261,11 @@ class TextLab : Activity() {
             inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
             importantForAutofill=android.view.View.IMPORTANT_FOR_AUTOFILL_NO
         }
+        credential.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(s: android.text.Editable?) { privacyBar.clear() }
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+        })
         val fp=field("Other phone’s 64-character fingerprint")
         msg=field("Test text • up to 4096 bytes")
         role.setOnCheckedChangeListener { _,_-> reset(); credential.text.clear(); fp.text.clear(); msg.text.clear() }
@@ -257,18 +280,26 @@ class TextLab : Activity() {
                     val f=fp.text.toString().trim()
                     val text=msg.text.toString()
                     val rr=readReceipts.isChecked
+                    val privacyScope=privacyBar.scope()
                     status.text="Working via ${ticket.mode}…"
                     worker.execute {
-                        val store=PairStore(applicationContext,who,token,rr)
+                        val store=PairStore(privacyScope,applicationContext,who,token,rr)
                         val result=runCatching { store.run(op,f,text,ticket,wire) }
                         runOnUiThread {
                             busy=false
                             if(v==generation && !isDestroyed) {
                                 status.text=result.getOrElse { "Could not confirm. Check role, token, fingerprint and network. Show test identity before retrying. No automatic route change." }
+                                delivery.text=deliveryStatusText(store.lastStatuses)
                                 // Queued on the single worker, so it finishes before any later tap runs.
                                 // If it fails, the message is shown again rather than lost.
                                 if(result.isSuccess && store.presented.isNotEmpty())
-                                    worker.execute { runCatching { store.markPresentedRead() } }
+                                    worker.execute {
+                                        runCatching { store.markPresentedRead() }
+                                        runOnUiThread {
+                                            if(v==generation && !isDestroyed)
+                                                delivery.text=deliveryStatusText(store.lastStatuses)
+                                        }
+                                    }
                                 if(result.isSuccess && op in listOf("Queue text","Send text") && msg.text.toString()==text) msg.text.clear()
                             }
                         }
@@ -276,5 +307,25 @@ class TextLab : Activity() {
                 }
             }
         }
+    }
+
+    private fun deliveryStatusText(statuses: List<MlsDevMessageStatus>): String {
+        if (statuses.isEmpty())
+            return "No message records for this session yet. Delivery status is separate from the transport indicator above."
+        fun tag(state: MlsDevDeliveryState) = when (state) {
+            MlsDevDeliveryState.QUEUED -> "○ queued"
+            MlsDevDeliveryState.RELAY_ACCEPTED -> "◐ relay accepted"
+            MlsDevDeliveryState.DELIVERED -> "● delivered"
+            MlsDevDeliveryState.READ -> "✓ read"
+        }
+        val counts = MlsDevDeliveryState.values().joinToString("  ·  ") {
+            "${tag(it)} ${statuses.count { row -> row.state == it }}"
+        }
+        val rows = statuses.mapIndexed { index, row ->
+            val direction = if (row.direction == MlsDevMessageDirection.OUTBOUND) "sent" else "received"
+            val number = (index + 1).toString().padStart(2, '0')
+            "$number  $direction via ${row.route}  —  ${tag(row.state)}"
+        }.joinToString("\n")
+        return "Summary: $counts\n$rows"
     }
 }

@@ -1,0 +1,213 @@
+{
+  "check": "android-torlab-m7e2-privacy-indicator",
+  "date": "2026-12-23",
+  "branch": "experiment/7e2-privacy-indicator",
+  "based_on_commit": "765963c",
+  "baseline_branch": "development/0.3.0-torlab",
+  "baseline_commit": "93de6db",
+  "scope": "Milestone 7E.2 lab-only privacy indicator plus full ACK lifecycle MLS re-validation; physical-device gates remain pending",
+  "source_package": {
+    "filename": "Secret-Squirrel-Privacy-7E2.zip",
+    "sha256": "bea33a2281bb66dbc823718cca9f34637a17cf2502abb3cd150a2a098ac7310a",
+    "archived_path": "local development archive outside repository",
+    "kit_files_sha256": {
+      "src/PrivacyState.java": "4ddd86add41fb4edc10c6d6d88110832cb4ab88fd946b8385fbf5ad18289c090",
+      "src/PrivacyIndicator.kt": "09e1f4048973859bf1dfd9c2c75f0f7f94145045fd74cd283e620dceb5343f58",
+      "PrivacyTest.java": "ee6403e0111d3e1a7e1d0dd46fe6e01621bed838e831ca54b192e1cf8dff9a50",
+      "install.py": "cdb256a0c897cd4dc138a4cb27d5574050b646239a5bfd21672ed98e3c61db86",
+      "Privacy-Preview.html": "5820b76353ec0fea448236d7d5bd2c585f620a2bf7d5a9c31c43664599b39c3b"
+    },
+    "adaptation": "Applied to current TextLab.kt at 765963c; refined labels distinguish transport verification from message delivery; Preserved sanitised typed TLS/connect failures through PersistentWire; added message-delivery indicators section."
+  },
+  "indicator_states": [
+    {
+      "state": "TOR",
+      "colour": "#74E5A6",
+      "label": "Tor verified",
+      "meaning": "Recent successful Tor request"
+    },
+    {
+      "state": "DIRECT",
+      "colour": "#FFD082",
+      "label": "Direct",
+      "meaning": "Relay can see your IP"
+    },
+    {
+      "state": "SECURITY",
+      "colour": "#FF9A94",
+      "label": "Security verification failed",
+      "meaning": "Certificate or peer verification rejected"
+    },
+    {
+      "state": "CHECKING",
+      "colour": "#8ED6FF",
+      "label": "Connecting",
+      "meaning": "Establishing a verified connection"
+    },
+    {
+      "state": "OFFLINE",
+      "colour": "#DEE7EA",
+      "label": "Offline",
+      "meaning": "Waiting for connectivity"
+    },
+    {
+      "state": "UNCONFIRMED",
+      "colour": "#DEE7EA",
+      "label": "Unconfirmed",
+      "meaning": "Previous verification has expired"
+    }
+  ],
+  "delivery_states": [
+    "QUEUED",
+    "RELAY_ACCEPTED",
+    "DELIVERED",
+    "READ"
+  ],
+  "implementation": {
+    "files": [
+      "app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/PrivacyState.java",
+      "app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/PrivacyIndicator.kt",
+      "app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/TextLab.kt",
+      "app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/PersistentWire.kt"
+    ],
+    "verification_expiry_ms": 15000,
+    "stale_response_protection": "Scope generation captured on main thread; PrivacyState.request id and generation reject stale replies",
+    "session_credential_changes": "reset clears on route/role/background, onPause clears, credential TextWatcher clears, PrivacyIndicator.Scope ignores stale scopes",
+    "typed_failures": "PersistentWire preserves sanitised SSLPeerUnverifiedException/CertificateException and ConnectException/NoRouteToHostException/SocketTimeoutException causes; PrivacyState maps typed TLS failures to SECURITY and availability failures to OFFLINE",
+    "extra_network_requests": 0,
+    "telemetry": false,
+    "logs_added": false,
+    "wire_call_coverage": "Single existing wire.call helper wrapped by Scope.observe; covers health, publish, take, send, inbox, ack and receipt traffic",
+    "production_source_references": 0,
+    "cloud_storage_ledger": "unchanged lab-only"
+  },
+  "verification": {
+    "host_java_state_tests": "PASS (tools/torlab/test/PrivacyStateTest.java compiled and run via test_ci_tools.py; 11/11 host tests PASS)",
+    "android_build_lint": "PASS (lab assembleDebug, assembleDebugAndroidTest, lintDebug)",
+    "android_instrumentation": "PASS (PrivacyIndicatorInstrumentedTest: pinned header above ScrollView, initial Offline label, #DEE7EA text on Color.rgb(9,48,48), focusable and content description)",
+    "manual_ui_verification": [
+      "Initial launch: header pinned at [0,63][1080,195], text Offline \u00b7 waiting for connectivity, details dialog opens with transport-vs-delivery wording",
+      "Credential edit clears indicator to Offline",
+      "Role toggle clears indicator to Offline",
+      "Local Queue text without network: header stays Offline while Message delivery shows queued 1 and delivered 1 with individual per-message rows",
+      "Check route through real Tor: Connecting then Tor verified after authenticated reply",
+      "Automatic 15 s expiry: Tor verified becomes Unconfirmed \u00b7 previous verification expired; contentDescription updates",
+      "HOME during in-flight Check route: late response ignored; reopened header Offline",
+      "Orbot stopped Check route: Offline with No automatic route change status; Orbot restart Check route returns Tor verified",
+      "Wrong-pin lab APK: Security verification failed (red) live, proving typed failure preservation; good-pin APK recovery to Tor verified",
+      "Temporary direct-WSS harness: Direct \u00b7 relay can see your IP (amber) after authenticated reply; harness removed",
+      "Header bounds unchanged [0,63][1080,195] before/after scrolling conversation",
+      "Font scale 1.3: header remains fully visible with height [0,63][1080,210]",
+      "FLAG_SECURE retained, so emulator screenshots are intentionally black; layout/text/accessibility verified via uiautomator hierarchy and instrumentation view assertions"
+    ],
+    "ack_lifecycle_mls": {
+      "test_class": "au.com.whiterabbit.secretsquirrels.mlsdev.MlsBidirectional100InstrumentedTest",
+      "events": [
+        {
+          "event": "group_established",
+          "groupIdMatches": true
+        },
+        {
+          "event": "phase1_complete",
+          "messages": 100,
+          "receipts": 100,
+          "ms": 278650.791
+        },
+        {
+          "event": "phase2_complete",
+          "messages": 100,
+          "receipts": 100,
+          "ms": 344076.165
+        },
+        {
+          "event": "phase3_complete",
+          "alreadyDelivered": 0,
+          "receipts": 100,
+          "ms": 87920.052
+        },
+        {
+          "event": "summary",
+          "countPerDirection": 100,
+          "totalMessages": 200,
+          "receiptsPerDirection": 100,
+          "totalReceipts": 200,
+          "allDelivered": true,
+          "rejectedTotal": 0,
+          "transportRetries": 0,
+          "ackedEnvelopes": 401,
+          "unackedBulkEnvelopes": 0,
+          "finalInboxesEmpty": true,
+          "totalMs": 728941.201
+        }
+      ],
+      "summary": {
+        "event": "summary",
+        "countPerDirection": 100,
+        "totalMessages": 200,
+        "receiptsPerDirection": 100,
+        "totalReceipts": 200,
+        "allDelivered": true,
+        "rejectedTotal": 0,
+        "transportRetries": 0,
+        "ackedEnvelopes": 401,
+        "unackedBulkEnvelopes": 0,
+        "finalInboxesEmpty": true,
+        "totalMs": 728941.201
+      },
+      "latency_stages": {
+        "gateway_processing": {
+          "count": 810,
+          "min_ms": 0.287,
+          "mean_ms": 8.557,
+          "p50_ms": 4.099,
+          "p95_ms": 8.358,
+          "max_ms": 1086.863
+        },
+        "gateway_roundtrip": {
+          "count": 810,
+          "min_ms": 727.979,
+          "mean_ms": 792.098,
+          "p50_ms": 749.407,
+          "p95_ms": 1073.643,
+          "max_ms": 1926.383
+        },
+        "wire_total": {
+          "count": 810,
+          "min_ms": 728.625,
+          "mean_ms": 818.131,
+          "p50_ms": 750.282,
+          "p95_ms": 1077.612,
+          "max_ms": 5205.396
+        },
+        "ws_open_total": {
+          "count": 6,
+          "min_ms": 3233.28,
+          "mean_ms": 3368.36,
+          "p50_ms": 3259.985,
+          "p95_ms": 3748.274,
+          "max_ms": 3748.274
+        },
+        "tor_connect": {
+          "count": 6,
+          "min_ms": 771.458,
+          "mean_ms": 861.001,
+          "p50_ms": 790.019,
+          "p95_ms": 1236.451,
+          "max_ms": 1236.451
+        }
+      },
+      "wire_requests": 810,
+      "notes": [
+        "Complete ACK lifecycle: every accepted envelope ACKed after durable drainInbox commit",
+        "All envelopes removed from both mailboxes; final inboxes empty asserted",
+        "Lab mailboxes rotated after run"
+      ]
+    },
+    "pending": [
+      "Physical S24 performance and battery measurements",
+      "Physical Wi-Fi/mobile handover during active conversation",
+      "Full TalkBack traversal and physical-device inset/landscape checks",
+      "Independent review before merge"
+    ]
+  }
+}

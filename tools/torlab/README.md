@@ -177,8 +177,53 @@ connected Orbot and token files in the app's private `files/` directory):
 - `MlsBidirectional100InstrumentedTest` (`SS_MLS100`): uses `persist-token-a` and
   `persist-token-b`; `count` defaults to 100. Runs two independent MLS identities in one
   app process through the real Tor gateway, exchanges `count` messages each way with
-  automatic encrypted delivery receipts and verifies all delivery states. Bulk envelopes
-  are deliberately not ACKed to bound the 400-request run; rotate lab mailboxes afterwards.
+  automatic encrypted delivery receipts, ACKs every accepted envelope after the durable
+  `drainInbox` commit, verifies all delivery states and asserts both mailboxes are empty.
+  Rotate lab mailboxes afterwards.
+
+## Privacy indicator (Milestone 7E.2)
+
+The lab UI has a permanently visible privacy header above the conversation, backed by
+`PrivacyState` (pure Java state machine) and `PrivacyIndicator` (lab-only Android view).
+It explains **how the last relay request travelled**, separately from the **message
+delivery** section below it, which shows local per-message states (`○ queued`,
+`◐ relay accepted`, `● delivered`, `✓ read`) from the encrypted ledger.
+
+Indicator states (colours are set in `PrivacyIndicator`):
+
+| State | Meaning |
+|---|---|
+| `● Tor verified` (green) | Recent authenticated Tor request; earned only after a successful verified reply |
+| `▲ Direct · relay can see your IP` (amber) | Recent authenticated direct-WSS request |
+| `! Security verification failed` (red) | Typed certificate/peer verification failure in the cause chain; sticky until success or reset |
+| `… Connecting` (blue) | A request is establishing/awaiting verification; selecting a route alone never turns green |
+| `○ Offline · waiting for connectivity` (grey) | Initial/no connectivity or connection/timeout failure |
+| `? Unconfirmed · previous verification expired` (grey) | Greened/amber verification expired after 15 s (or an unknown/unconfirmed result) |
+
+Protection rules:
+
+- **15 s expiry:** verified Tor/Direct turns into Unconfirmed automatically; the header
+  polls only local state every 500 ms and adds no network requests or telemetry.
+- **Stale responses:** `PrivacyIndicator.Scope` captured on the main thread before worker
+  dispatch; `PrivacyState.reset()` advances generation and request ids, so results after
+  HOME, role/credential changes or route resets are ignored.
+- **Session/credential changes:** `TextLab.reset()` clears on route/role/background;
+  `privacyBar.pause()` clears on pause; a `TextWatcher` clears on token edits.
+- **Typed failures only:** red requires a typed `SSLPeerUnverifiedException` or
+  `CertificateException` in the cause chain (`PersistentWire` preserves sanitised typed
+  failures with fixed messages; no error text or credentials are displayed). Timeouts and
+  connect/no-route failures map to Offline; other failures to Unconfirmed.
+- **No extra traffic:** only existing `wire.call` requests are wrapped by `Scope.observe`;
+  the header itself never calls the network or writes telemetry/logs.
+- Tap the header for an accessible details dialog (content description and focusable
+  header); the lab activity keeps `FLAG_SECURE`, so device screenshots are intentionally
+  black and layout verification uses UI hierarchy + instrumentation view assertions.
+
+Host regression: `tools/torlab/test/PrivacyStateTest.java` is compiled and run by
+`test_ci_tools.py` (expiry, stale scopes/replies, overlapping requests, failure
+classification, sticky security state). `PrivacyIndicatorInstrumentedTest` verifies the
+pinned header structure, initial Offline text/colour, background colour and accessibility
+in the lab emulator suite.
 
 ## Crash recovery, journal resilience and delivery states
 
