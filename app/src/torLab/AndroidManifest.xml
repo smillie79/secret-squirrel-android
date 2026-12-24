@@ -21,5 +21,8 @@
     <activity android:name="au.com.whiterabbit.secretsquirrels.mlsdev.assist.AssistLabActivity"
               android:exported="false"
               android:theme="@android:style/Theme.Material.NoActionBar"/>
+    <activity android:name="au.com.whiterabbit.secretsquirrels.mlsdev.transparency.TransparencyActivity"
+              android:exported="false"
+              android:theme="@android:style/Theme.Material.NoActionBar"/>
   </application>
 </manifest>

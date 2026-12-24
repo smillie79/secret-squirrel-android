@@ -7,6 +7,7 @@ LAB_PACKAGE = "au.com.whiterabbit.secretsquirrels.mlsdev.torlab"
 MAIN_ACTIVITY = "au.com.whiterabbit.secretsquirrels.MainActivity"
 LAB_ACTIVITY = "au.com.whiterabbit.secretsquirrels.mlsdev.TextLab"
 ASSIST_ACTIVITY = "au.com.whiterabbit.secretsquirrels.mlsdev.assist.AssistLabActivity"
+TRANSPARENCY_ACTIVITY = "au.com.whiterabbit.secretsquirrels.mlsdev.transparency.TransparencyActivity"
 MLSDEV_DEX_MARKER = b"Lau/com/whiterabbit/secretsquirrels/mlsdev/"
 OFFLINE_DEX_MARKER = b"Lau/com/whiterabbit/secretsquirrels/mlsdev/offline/"
 COMPACT_TRIAL_DEX_MARKER = b"Lau/com/whiterabbit/secretsquirrels/mlsdev/offline/CompactTrial;"
@@ -102,6 +103,9 @@ def inspect(apk):
         has_wearable_dex = any(WEARABLE_DEX_MARKER in data for data in dex_data)
         has_alone_dex = any(ALONE_DEX_MARKER in data for data in dex_data)
         has_intl_dex = any(INTL_DEX_MARKER in data for data in dex_data)
+        has_transparency_dex = any(
+            b"Lau/com/whiterabbit/secretsquirrels/mlsdev/transparency/Transparency;"
+                in data for data in dex_data)
     return {
         "package": pkg,
         "version_name": version,
@@ -109,6 +113,7 @@ def inspect(apk):
         "permissions": permissions,
         "native_dev_libs": native,
         "manifest_has_assist_activity": manifest_contains(apk, ASSIST_ACTIVITY),
+        "manifest_has_transparency_activity": manifest_contains(apk, TRANSPARENCY_ACTIVITY),
         "has_mlsdev_dex": has_mlsdev_dex,
         "has_offline_dex": has_offline_dex,
         "has_compact_trial_dex": has_compact_trial_dex,
@@ -117,6 +122,7 @@ def inspect(apk):
         "has_wearable_dex": has_wearable_dex,
         "has_alone_dex": has_alone_dex,
         "has_intl_dex": has_intl_dex,
+        "has_transparency_dex": has_transparency_dex,
     }
 
 
@@ -144,8 +150,12 @@ def check_default(info):
         failures.append("default APK contains 7E.8 working-alone lab classes")
     if info.get("has_intl_dex"):
         failures.append("default APK contains 7E.9 international emergency lab classes")
+    if info.get("has_transparency_dex"):
+        failures.append("default APK contains 7E.10 transparency lab classes")
     if info.get("manifest_has_assist_activity"):
         failures.append("default manifest contains AssistLabActivity component")
+    if info.get("manifest_has_transparency_activity"):
+        failures.append("default manifest contains TransparencyActivity component")
     for permission in ASSIST_LOCATION_PERMISSIONS:
         if permission in info.get("permissions", []):
             failures.append("default APK added assistance permission: " + permission)
@@ -180,8 +190,12 @@ def check_lab(apk, info, zipalign=True):
         failures.append("lab APK is missing 7E.8 working-alone lab classes")
     if not info.get("has_intl_dex"):
         failures.append("lab APK is missing 7E.9 international emergency lab classes")
+    if not info.get("has_transparency_dex"):
+        failures.append("lab APK is missing 7E.10 transparency lab classes")
     if not info.get("manifest_has_assist_activity"):
         failures.append("lab manifest is missing export-false AssistLabActivity component")
+    if not info.get("manifest_has_transparency_activity"):
+        failures.append("lab manifest is missing export-false TransparencyActivity component")
     for permission in ASSIST_LOCATION_PERMISSIONS:
         if permission not in info.get("permissions", []):
             failures.append("lab APK is missing assistance location permission: " + permission)
@@ -217,6 +231,7 @@ def main():
         "permissions": info["permissions"],
         "native_dev_libs": info["native_dev_libs"],
         "manifest_has_assist_activity": info.get("manifest_has_assist_activity", False),
+        "manifest_has_transparency_activity": info.get("manifest_has_transparency_activity", False),
         "has_mlsdev_dex": info["has_mlsdev_dex"],
         "has_offline_dex": info["has_offline_dex"],
         "has_compact_trial_dex": info.get("has_compact_trial_dex", False),
@@ -225,6 +240,7 @@ def main():
         "has_wearable_dex": info.get("has_wearable_dex", False),
         "has_alone_dex": info.get("has_alone_dex", False),
         "has_intl_dex": info.get("has_intl_dex", False),
+        "has_transparency_dex": info.get("has_transparency_dex", False),
         "failures": failures,
     }
     if args.json_out:
