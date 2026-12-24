@@ -1,4 +1,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Assistance Lab (7E.6): synthetic, foreground-only, export-false lab screen. -->
+  <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+  <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+  <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+  <uses-feature android:name="android.hardware.microphone" android:required="false"/>
+  <uses-feature android:name="android.hardware.location.gps" android:required="false"/>
+  <queries>
+    <intent><action android:name="android.speech.RecognitionService"/></intent>
+    <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
+  </queries>
   <application>
     <activity android:name="au.com.whiterabbit.secretsquirrels.mlsdev.TextLab"
               android:label="Squirrel Text Lab" android:exported="true"
@@ -8,5 +18,8 @@
         <category android:name="android.intent.category.LAUNCHER"/>
       </intent-filter>
     </activity>
+    <activity android:name="au.com.whiterabbit.secretsquirrels.mlsdev.assist.AssistLabActivity"
+              android:exported="false"
+              android:theme="@android:style/Theme.Material.NoActionBar"/>
   </application>
 </manifest>

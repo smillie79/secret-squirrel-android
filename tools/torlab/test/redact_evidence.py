@@ -9,6 +9,7 @@ ALLOWED_EXTRA_KEYS = {
     "check", "result", "file", "sha256", "package", "version_name",
     "launchable_activities", "native_dev_libs", "has_mlsdev_dex", "has_offline_dex",
     "has_compact_trial_dex", "has_readiness_dex", "failures",
+    "permissions", "manifest_has_assist_activity", "has_assist_dex",
     "notes", "scenario", "cycles",
 }
 

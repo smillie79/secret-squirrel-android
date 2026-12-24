@@ -1,0 +1,5 @@
+Parsed Java files 6 (syntax only)
+Synthetic contacts {Dad=WAIT_ROUTE, Mum=DELIVERED, Alex=RESPONDING}
+Test medical alert with location 42 ASCII bytes excluding framing
+PASS 241 Java checks
+PASS 41 Java/Python encodings, 17 pickup paths and public preview
