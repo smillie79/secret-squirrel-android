@@ -402,11 +402,11 @@ class MainActivity : AppCompatActivity() {
             (current as? Dest.ChatScreen)?.let { syncOnChatOpen(it.chatId) }
             if (SecureTextBridge.available) {
                 scheduleSecureSync()
-                updateSecureSyncService()
+                updateSecureSync()
                 requestSecureNotificationPermissionIfNeeded()
             }
         } else if (cleanupBlocked != null || (sessionUnlocked && !hasIdentity)) {
-            stopSecureSyncService(clearConfig = true)
+            stopSecureSync(clearConfig = true)
         }
     }
 
@@ -786,7 +786,7 @@ class MainActivity : AppCompatActivity() {
         pinError = ""
         backStack.clear()
         current = Dest.Welcome
-        stopSecureSyncService(clearConfig = true)
+        stopSecureSync(clearConfig = true)
         updateNearbyDiscovery()
         if (!isFinishing && !isDestroyed) render()
     }

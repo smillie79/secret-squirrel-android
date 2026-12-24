@@ -356,7 +356,7 @@ internal fun MainActivity.renderLocalOnlyNotice(): LinearLayout {
                 syncDirectoryProfile()
                 if (SecureTextBridge.available) {
                     scheduleSecureSync()
-                    updateSecureSyncService()
+                    updateSecureSync()
                     requestSecureNotificationPermissionIfNeeded()
                 }
                 consumePendingInviteOrChats()
@@ -455,7 +455,7 @@ internal fun MainActivity.renderUnlock(): LinearLayout {
                                 syncDirectoryProfile()
                                 if (SecureTextBridge.available) {
                                     scheduleSecureSync()
-                                    updateSecureSyncService()
+                                    updateSecureSync()
                                     requestSecureNotificationPermissionIfNeeded()
                                 }
                             }

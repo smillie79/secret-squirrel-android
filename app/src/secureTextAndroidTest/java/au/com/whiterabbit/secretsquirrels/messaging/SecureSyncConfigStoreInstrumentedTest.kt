@@ -54,11 +54,16 @@ class SecureSyncConfigStoreInstrumentedTest {
         assertFalse("config leaked peer", raw.contains("#configpeer"))
         assertEquals(config, SecureSyncConfigStore.load(context))
 
+        val notified = "e".repeat(64)
+        SecureSyncConfigStore.markNotified(context, listOf(notified))
+        assertEquals(setOf(notified), SecureSyncConfigStore.notifiedIds(context))
+
         File(file.path + ".bak").writeText("stale")
         assertTrue(SecureSyncConfigStore.deleteAll(context))
         assertFalse(file.exists())
         assertFalse(File(file.path + ".bak").exists())
         assertFalse(File(file.path + ".new").exists())
         assertNull(SecureSyncConfigStore.load(context))
+        assertTrue(SecureSyncConfigStore.notifiedIds(context).isEmpty())
     }
 }

@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
+import androidx.core.content.edit
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -14,7 +15,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Minimal state needed by the background sync service (no message content). */
+/** Minimal state needed by the periodic background sync job (no message content). */
 data class SecureSyncConfig(
     val handle: String,
     val readReceipts: Boolean,
@@ -22,17 +23,30 @@ data class SecureSyncConfig(
 )
 
 /**
- * Sealed configuration for the background sync service. It contains only the
- * local public handle, public contact handles/Mls fingerprints and the read
- * receipt preference; message content never enters this file. The file and its
- * Android Keystore key are removed and verified during identity wipe.
+ * Sealed configuration for the periodic background sync job. It contains only
+ * the local public handle, public contact handles/Mls fingerprints and the read
+ * receipt preference; message content never enters this file. The file, its
+ * Android Keystore key and notification de-duplication state are removed and
+ * verified during identity wipe.
  */
 object SecureSyncConfigStore {
     const val FILE_NAME = "ss_sync_config.bin"
     const val KEY_ALIAS = "ss_sync_config_key_v1"
+    const val PREFS_NAME = "ss_sync_state"
+    const val PREF_NOTIFIED = "notified_envelope_ids"
     private const val SCHEMA = 1
     private val AAD = "ss-sync-config-v1".toByteArray(Charsets.UTF_8)
     private val SIDECARS = listOf("", ".bak", ".new")
+
+    fun notifiedIds(context: Context): Set<String> =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getStringSet(PREF_NOTIFIED, emptySet())?.toSet() ?: emptySet()
+
+    fun markNotified(context: Context, ids: Collection<String>) {
+        val merged = (notifiedIds(context) + ids).toList().takeLast(200).toSet()
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit(commit = true) { putStringSet(PREF_NOTIFIED, merged) }
+    }
 
     private fun keyStore(): KeyStore =
         KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -155,6 +169,11 @@ object SecureSyncConfigStore {
         } catch (_: Exception) {
             false
         }
-        return filesGone && keysGone
+        val prefsCleared = runCatching {
+            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit(commit = true) { clear() }
+            true
+        }.getOrDefault(false) && notifiedIds(appContext).isEmpty()
+        return filesGone && keysGone && prefsCleared
     }
 }
