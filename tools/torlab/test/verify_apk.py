@@ -27,6 +27,7 @@ ASSIST_LOCATION_PERMISSIONS = (
     "android.permission.ACCESS_COARSE_LOCATION",
     "android.permission.ACCESS_FINE_LOCATION",
 )
+WEARABLE_DEX_MARKER = b"Lau/com/whiterabbit/secretsquirrels/mlsdev/wearable/Wearable;"
 
 
 def find_build_tool(name):
@@ -96,6 +97,7 @@ def inspect(apk):
         has_assist_dex = all(
             any(marker in data for data in dex_data) for marker in ASSIST_DEX_MARKERS
         )
+        has_wearable_dex = any(WEARABLE_DEX_MARKER in data for data in dex_data)
     return {
         "package": pkg,
         "version_name": version,
@@ -108,6 +110,7 @@ def inspect(apk):
         "has_compact_trial_dex": has_compact_trial_dex,
         "has_readiness_dex": has_readiness_dex,
         "has_assist_dex": has_assist_dex,
+        "has_wearable_dex": has_wearable_dex,
     }
 
 
@@ -129,6 +132,8 @@ def check_default(info):
         failures.append("default APK contains 7E.5 constrained transport classes")
     if info.get("has_assist_dex"):
         failures.append("default APK contains 7E.6 assistance lab classes")
+    if info.get("has_wearable_dex"):
+        failures.append("default APK contains 7E.7 wearable lab classes")
     if info.get("manifest_has_assist_activity"):
         failures.append("default manifest contains AssistLabActivity component")
     for permission in ASSIST_LOCATION_PERMISSIONS:
@@ -159,6 +164,8 @@ def check_lab(apk, info, zipalign=True):
         failures.append("lab APK is missing 7E.5 constrained transport classes")
     if not info.get("has_assist_dex"):
         failures.append("lab APK is missing 7E.6 assistance lab classes")
+    if not info.get("has_wearable_dex"):
+        failures.append("lab APK is missing 7E.7 wearable lab classes")
     if not info.get("manifest_has_assist_activity"):
         failures.append("lab manifest is missing export-false AssistLabActivity component")
     for permission in ASSIST_LOCATION_PERMISSIONS:
@@ -201,6 +208,7 @@ def main():
         "has_compact_trial_dex": info.get("has_compact_trial_dex", False),
         "has_readiness_dex": info.get("has_readiness_dex", False),
         "has_assist_dex": info.get("has_assist_dex", False),
+        "has_wearable_dex": info.get("has_wearable_dex", False),
         "failures": failures,
     }
     if args.json_out:

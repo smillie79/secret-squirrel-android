@@ -4,5 +4,6 @@ assist_private_payload,24,190,21,211,17,228,false,false,false,true,true,true
 assist_private_payload,30,190,21,211,17,228,false,false,false,true,true,true
 assist_private_payload,38,190,21,211,17,228,false,false,false,true,true,true
 full_id_receipt,34,190,21,211,17,228,false,false,false,true,true,true
+wearable_complete_profile,45,190,21,211,17,228,false,false,false,true,true,true
 padding_64_boundary,45,190,21,211,17,228,false,false,false,true,true,true
 padding_64_boundary_overflow,46,254,21,275,17,292,false,false,false,false,false,true

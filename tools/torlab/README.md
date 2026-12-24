@@ -371,14 +371,28 @@ manifest and permissions remain unchanged. Host verification: supplied
 `tools/torlab/assist/run.sh` passes **249 Java checks**, **41 Java/Python encodings**,
 **17 pickup paths** and the **42-byte** public medical+location preview; new
 `AssistSizingTest` passes **27 assertions**; `review_test.py` passes **59 Python
-checks**; `test_ci_tools.py` runs **25 host tests**. Actual OpenMLS serialisation
-(`ss_mls_assist_matrix`) measures 16/24/30/38-byte private payloads and the 34-byte
-full-256-bit-ID receipt at 190 base / 211 AAD / **228 complete** (fits 230/233 only;
-45 -> 228, 46 -> 292).
+checks**; `test_ci_tools.py` runs **26 host tests**. Actual OpenMLS serialisation
+(`ss_mls_assist_matrix`) measures 16/24/30/38-byte private payloads, the 34-byte
+full-256-bit-ID receipt and the **45-byte complete wearable profile** at 190 base /
+211 AAD / **228 complete** (fits 230/233 only; 46 -> 292).
+
+**Wearable integration (Milestone 7E.7 hardware-independent core, ADR-0005):**
+`app/src/torLab/java/.../mlsdev/wearable/Wearable.java` provides normalised wearable
+observations, strict retention policy (`Wearable.retention`; no routine GPS, no raw
+accelerometer retention, heart-rate/wearable movement volatile memory only, no
+historical health database, no centralised health storage, emergency observations only
+on authorised activation), stateless accelerometer sample processing, phone/wrist
+corroboration that never suppresses distress, and the corrected 45-byte maximum packet
+profile (application type `0x57` + existing 38-byte Assist payload + HR + SpO2 +
+availability + movement/impact + 2-byte reading age; battery field dropped). Capture
+requires authorised activation, PICKUP alerts are rejected, and decoding validates
+length/application type/fields/payload. `tools/torlab/wearable/run.sh` passes **103
+assertions**. No Health Connect, BLE, Connect IQ, Garmin or live sensor code is included.
 
 ```sh
 sh tools/torlab/assist/run.sh
 python3 -B tools/torlab/assist/review_test.py
+sh tools/torlab/wearable/run.sh
 cargo run --locked --manifest-path spike/openmls/rust/Cargo.toml \
   --bin ss_mls_assist_matrix -- tools/torlab/assist/openmls-assist-matrix.csv
 ```
@@ -391,13 +405,13 @@ java -cp "$classes" au.com.whiterabbit.secretsquirrels.mlsdev.assist.AssistSizin
 ```
 
 `verify_apk.py` additionally requires `has_assist_dex`, manifest
-`AssistLabActivity` and the two location permissions in the lab APK, and rejects them
-(plus any assistance dex/component) in default APKs. Emulator API 34
-`AssistLabInstrumentedTest` covers encrypted profile round-trip/clear, dry-run launch,
-public preview, approximate-location-only permission and the TextLab launch action.
-Review discrepancies, corrected 45-byte allocation and the 7E.7 wearable design (Health
-Connect, BLE heart rate, Connect IQ watch prompt, Pulse/Gadgetbridge AGPL gate) are in
-ADR-0005.
+`AssistLabActivity` and the two location permissions in the lab APK, requires
+`has_wearable_dex` for the 7E.7 wearable core, and rejects all of them in default APKs.
+Emulator API 34 `AssistLabInstrumentedTest` covers encrypted profile round-trip/clear,
+dry-run launch, public preview, approximate-location-only permission and the TextLab
+launch action. Review discrepancies, corrected 45-byte allocation and the 7E.7 wearable
+design (Health Connect, BLE heart rate, Connect IQ watch prompt, Pulse/Gadgetbridge
+AGPL gate) are in ADR-0005.
 
 ## Crash recovery, journal resilience and delivery states
 
