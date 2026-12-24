@@ -17,11 +17,13 @@ data class LocalWipeResult(
     val identityKeyAbsent: Boolean,
     val vaultKeyAbsent: Boolean,
     val pendingMarkerCleared: Boolean,
+    val secureTextRemoved: Boolean = true,
 ) {
     val success: Boolean
         get() = vaultFilesRemoved && mediaRemoved && unreadableVaultRemoved &&
             unreadableMediaRemoved && pinAttemptsRemoved && lockPrefsRemoved &&
-            tempRemoved && identityKeyAbsent && vaultKeyAbsent && pendingMarkerCleared
+            tempRemoved && identityKeyAbsent && vaultKeyAbsent && secureTextRemoved &&
+            pendingMarkerCleared
 
     /** Human-readable names of operations whose verification failed. */
     val failedItems: List<String>
@@ -35,6 +37,7 @@ data class LocalWipeResult(
             if (!tempRemoved) add("temporary captures")
             if (!identityKeyAbsent) add("identity Keystore key")
             if (!vaultKeyAbsent) add("vault Keystore key")
+            if (!secureTextRemoved) add("secure text data")
             if (!pendingMarkerCleared) add("cleanup marker")
         }
 }
@@ -81,7 +84,7 @@ object LocalDeletionMessages {
     fun complete(outcome: LocalDeletionOutcome): String {
         val directory = IdentityDeletion.directoryMessage(outcome.directoryStatus)
         if (outcome.wipe.success) {
-            return "Local identity deleted and verified: vault, media files, temporary captures and Android Keystore keys are absent. $directory"
+            return "Local identity deleted and verified: vault, media files, secure text data, temporary captures and Android Keystore keys are absent. $directory"
         }
         val remaining = outcome.wipe.failedItems.joinToString(", ")
         val retry = if (outcome.cleanupPendingSaved) {

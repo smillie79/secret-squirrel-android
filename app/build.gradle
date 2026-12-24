@@ -162,3 +162,9 @@ dependencies {
         implementation 'net.java.dev.jna:jna:5.19.1@aar'
     }
 }
+
+// Minimal 0.3.0 Tor secure-text production candidate. Off by default while the
+// branch is under validation so existing default builds/CI stay unchanged.
+if (project.findProperty("ssTorCandidate")?.toString() == "true") {
+    apply from: rootProject.file("tools/torrelay/torcandidate.gradle")
+}

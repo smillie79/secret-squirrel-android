@@ -34,5 +34,6 @@ spike/openmls/rust/target/
 spike/openmls/interop/mls-rs/target/
 spike/openmls/jniLibs/
 spike/openmls/bindings/
+.torcandidate-local/
 __pycache__/
 *.pyc
