@@ -184,6 +184,12 @@ jobs:
           sh tools/torlab/alone/run.sh | tee build/evidence/working-alone-host.txt
           printf '{"check":"working_alone_host","result":"PASS"}\n' > build/evidence/working-alone-host.json
 
+      - name: International emergency host tests
+        run: |
+          mkdir -p build/evidence
+          sh tools/torlab/intl/run.sh | tee build/evidence/international-emergency-host.txt
+          printf '{"check":"international_emergency_host","result":"PASS"}\n' > build/evidence/international-emergency-host.json
+
       - name: Install Rust Android targets and cargo-ndk
         run: |
           if ! command -v rustup >/dev/null 2>&1; then

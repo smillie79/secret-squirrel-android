@@ -29,6 +29,7 @@ ASSIST_LOCATION_PERMISSIONS = (
 )
 WEARABLE_DEX_MARKER = b"Lau/com/whiterabbit/secretsquirrels/mlsdev/wearable/Wearable;"
 ALONE_DEX_MARKER = b"Lau/com/whiterabbit/secretsquirrels/mlsdev/alone/WorkingAlone;"
+INTL_DEX_MARKER = b"Lau/com/whiterabbit/secretsquirrels/mlsdev/intl/InternationalEmergency;"
 
 
 def find_build_tool(name):
@@ -100,6 +101,7 @@ def inspect(apk):
         )
         has_wearable_dex = any(WEARABLE_DEX_MARKER in data for data in dex_data)
         has_alone_dex = any(ALONE_DEX_MARKER in data for data in dex_data)
+        has_intl_dex = any(INTL_DEX_MARKER in data for data in dex_data)
     return {
         "package": pkg,
         "version_name": version,
@@ -114,6 +116,7 @@ def inspect(apk):
         "has_assist_dex": has_assist_dex,
         "has_wearable_dex": has_wearable_dex,
         "has_alone_dex": has_alone_dex,
+        "has_intl_dex": has_intl_dex,
     }
 
 
@@ -139,6 +142,8 @@ def check_default(info):
         failures.append("default APK contains 7E.7 wearable lab classes")
     if info.get("has_alone_dex"):
         failures.append("default APK contains 7E.8 working-alone lab classes")
+    if info.get("has_intl_dex"):
+        failures.append("default APK contains 7E.9 international emergency lab classes")
     if info.get("manifest_has_assist_activity"):
         failures.append("default manifest contains AssistLabActivity component")
     for permission in ASSIST_LOCATION_PERMISSIONS:
@@ -173,6 +178,8 @@ def check_lab(apk, info, zipalign=True):
         failures.append("lab APK is missing 7E.7 wearable lab classes")
     if not info.get("has_alone_dex"):
         failures.append("lab APK is missing 7E.8 working-alone lab classes")
+    if not info.get("has_intl_dex"):
+        failures.append("lab APK is missing 7E.9 international emergency lab classes")
     if not info.get("manifest_has_assist_activity"):
         failures.append("lab manifest is missing export-false AssistLabActivity component")
     for permission in ASSIST_LOCATION_PERMISSIONS:
@@ -217,6 +224,7 @@ def main():
         "has_assist_dex": info.get("has_assist_dex", False),
         "has_wearable_dex": info.get("has_wearable_dex", False),
         "has_alone_dex": info.get("has_alone_dex", False),
+        "has_intl_dex": info.get("has_intl_dex", False),
         "failures": failures,
     }
     if args.json_out:

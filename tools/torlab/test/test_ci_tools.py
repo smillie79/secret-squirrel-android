@@ -104,6 +104,7 @@ class ApkPolicyTests(unittest.TestCase):
             "has_assist_dex": False,
             "has_wearable_dex": False,
             "has_alone_dex": False,
+            "has_intl_dex": False,
         }
 
     def lab_info(self):
@@ -129,6 +130,7 @@ class ApkPolicyTests(unittest.TestCase):
             "has_assist_dex": True,
             "has_wearable_dex": True,
             "has_alone_dex": True,
+            "has_intl_dex": True,
         }
 
     def test_default_clean_passes_and_leak_fails(self):
@@ -173,6 +175,10 @@ class ApkPolicyTests(unittest.TestCase):
         alone["has_alone_dex"] = True
         failures = verify_apk.check_default(alone)
         self.assertTrue(any("7E.8" in f for f in failures))
+        intl = self.default_info()
+        intl["has_intl_dex"] = True
+        failures = verify_apk.check_default(intl)
+        self.assertTrue(any("7E.9" in f for f in failures))
 
     def test_lab_isolation_policy(self):
         self.assertEqual(verify_apk.check_lab(Path("unused.apk"), self.lab_info(), zipalign=False), [])
@@ -219,6 +225,12 @@ class ApkPolicyTests(unittest.TestCase):
             Path("unused.apk"), missing_alone, zipalign=False
         )
         self.assertTrue(any("7E.8" in f for f in failures))
+        missing_intl = self.lab_info()
+        missing_intl["has_intl_dex"] = False
+        failures = verify_apk.check_lab(
+            Path("unused.apk"), missing_intl, zipalign=False
+        )
+        self.assertTrue(any("7E.9" in f for f in failures))
 
 
 class LedgerBenchmarkReportTests(unittest.TestCase):
@@ -883,6 +895,21 @@ class AssistHostTests(unittest.TestCase):
         ).read_text()
         self.assertIn("Assistance lab (test only)", textlab)
         self.assertIn("AssistLabActivity::class.java", textlab)
+
+
+class InternationalEmergencyHostTests(unittest.TestCase):
+    def test_international_emergency_core_and_112_satellite_correction(self):
+        if shutil.which("java") is None or shutil.which("javac") is None:
+            self.skipTest("JDK not available")
+        repo = HERE.parents[2]
+        result = subprocess.run(
+            ["sh", str(repo / "tools/torlab/intl/run.sh")],
+            capture_output=True, text=True, cwd=str(repo),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("PASS international emergency core: 86 assertions", result.stdout)
+        self.assertIn("signed updates", result.stdout)
+        self.assertIn("112/satellite correction", result.stdout)
 
 
 class WorkingAloneHostTests(unittest.TestCase):

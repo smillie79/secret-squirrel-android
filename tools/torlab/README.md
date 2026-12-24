@@ -371,7 +371,7 @@ manifest and permissions remain unchanged. Host verification: supplied
 `tools/torlab/assist/run.sh` passes **249 Java checks**, **41 Java/Python encodings**,
 **17 pickup paths** and the **42-byte** public medical+location preview; new
 `AssistSizingTest` passes **27 assertions**; `review_test.py` passes **59 Python
-checks**; `test_ci_tools.py` runs **27 host tests**. Actual OpenMLS serialisation
+checks**; `test_ci_tools.py` runs **28 host tests**. Actual OpenMLS serialisation
 (`ss_mls_assist_matrix`) measures 16/24/30/38-byte private payloads, the 34-byte
 full-256-bit-ID receipt and the **45-byte complete wearable profile** at 190 base /
 211 AAD / **228 complete** (fits 230/233 only; 46 -> 292).
@@ -401,11 +401,25 @@ location tracking, no network calls and no continuous-connectivity dependency.
 `tools/torlab/alone/run.sh` passes **83 assertions**. No UI, live MLS transport or
 Android TTS/recogniser wiring is included yet.
 
+**International Emergency Support (Milestone 7E.9 core, ADR-0007):**
+`app/src/torLab/java/.../mlsdev/intl/InternationalEmergency.java` resolves local
+emergency numbers from Android emergency database inputs, serving/SIM country,
+activated GPS + offline country boundaries, bundled directory and explicit manual country
+selection; border/roaming/conflicting-source cases stay ambiguous for manual resolution.
+It rejects unsigned/rollback/tampered directory updates using a host-pinned ECDSA
+verifier, presents all nine connectivity options immediately (local call first, native
+satellite SOS separate from terrestrial 112, contacts/relay/LoRa/satellite accessory/
+offline request/coordinates/overdue welfare), never waits for GPS or own delivery before
+showing calling, and provides bilingual preferred/local-language phrases with
+downloaded-pack override. No location database, live telephony/SMS/satellite integration
+or network calls are included. `tools/torlab/intl/run.sh` passes **86 assertions**.
+
 ```sh
 sh tools/torlab/assist/run.sh
 python3 -B tools/torlab/assist/review_test.py
 sh tools/torlab/wearable/run.sh
 sh tools/torlab/alone/run.sh
+sh tools/torlab/intl/run.sh
 cargo run --locked --manifest-path spike/openmls/rust/Cargo.toml \
   --bin ss_mls_assist_matrix -- tools/torlab/assist/openmls-assist-matrix.csv
 ```
@@ -419,8 +433,9 @@ java -cp "$classes" au.com.whiterabbit.secretsquirrels.mlsdev.assist.AssistSizin
 
 `verify_apk.py` additionally requires `has_assist_dex`, manifest
 `AssistLabActivity` and the two location permissions in the lab APK, requires
-`has_wearable_dex` for the 7E.7 wearable core and `has_alone_dex` for the 7E.8 Working
-Alone core, and rejects all of them in default APKs.
+`has_wearable_dex` for the 7E.7 wearable core, `has_alone_dex` for the 7E.8 Working
+Alone core and `has_intl_dex` for the 7E.9 international emergency core, and rejects all
+of them in default APKs.
 Emulator API 34 `AssistLabInstrumentedTest` covers encrypted profile round-trip/clear,
 dry-run launch, public preview, approximate-location-only permission and the TextLab
 launch action. Review discrepancies, corrected 45-byte allocation and the 7E.7 wearable
