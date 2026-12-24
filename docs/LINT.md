@@ -3,8 +3,8 @@
 Command: `./gradlew --console=plain lintDebug`  
 Result at review time: **0 errors, 40 warnings** (down from 52 warnings at the start of
 the 0.2.8 review round; updated after the 0.3.0 internet candidate used `ss_sent` for
-the secure-text delivery indicator and `ss_notification` for the foreground sync
-service notification).
+the secure-text delivery indicator and `ss_notification` for the message
+notification).
 
 This file records the review of every lint warning and the disposition of each
 outstanding exception. Re-run lint before release; new warnings should be fixed or
@@ -25,7 +25,7 @@ without changing app runtime dependencies.
 
 The default local-only build and the internet secure-messaging candidate now report
 **0 errors, 40 warnings**: `ss_sent` is used by the delivery indicator and
-`ss_notification` by the content-free foreground sync notification, clearing two
+`ss_notification` by the content-free message notification, clearing two
 `UnusedResources` warnings, while the six reviewed issue ids below remain unchanged.
 The unused `ObsoleteSdkInt` checks in the new sync service were removed and the
 implicit-SAM warning was fixed. Candidate-only dependencies and source sets live in

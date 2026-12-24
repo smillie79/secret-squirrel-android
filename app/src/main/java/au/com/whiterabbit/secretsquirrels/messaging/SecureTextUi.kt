@@ -139,7 +139,7 @@ internal fun MainActivity.handleSecureSend(chatId: String, contactId: String, te
             save()
             val dest = current as? Dest.ChatScreen
             if (dest?.chatId == chatId) render()
-            updateSecureSyncService()
+            updateSecureSync()
             scheduleSecureSync()
         }
     }
@@ -202,7 +202,7 @@ private fun MainActivity.applySecureSyncResult(result: SecureTextSyncResult, sho
         val canRender = current is Dest.Chats || current is Dest.Verify ||
             (current is Dest.ChatScreen && (!userIsTyping() || result.inbound.isNotEmpty()))
         if (canRender) render()
-        updateSecureSyncService()
+        updateSecureSync()
     }
     if (showMessage && result.message.isNotBlank()) Ui.toast(this, result.message)
 }

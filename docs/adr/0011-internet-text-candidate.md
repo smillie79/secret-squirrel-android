@@ -25,9 +25,11 @@ tighten and promote to production.
 4. Keep the relay opaque: store only handles, MLS fingerprints, key packages and
    application/welcome ciphertext with TTL/rate/size limits; never store or log
    plaintext.
-5. Add a content-free foreground sync service (20 s poll) and sealed config so
-   messages arrive while the app is backgrounded; include message/connection
-   notifications without content.
+5. Add a content-free periodic background sync job via JobScheduler
+   (~15-minute minimum) and sealed config so messages can be fetched while the
+   app is backgrounded; include content-free message notifications. JobScheduler
+   is used for the internal-testing build because Play requires a Console
+   foreground-service declaration before any release containing FGS permissions.
 6. Keep the candidate behind `-PssTorCandidate=true` (property retained for
    build/CI compatibility) with production package/version only for Play
    internal builds (`-PssTorPlayInternal=true`), versionCode 12.
