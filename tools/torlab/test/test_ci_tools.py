@@ -103,6 +103,7 @@ class ApkPolicyTests(unittest.TestCase):
             "has_readiness_dex": False,
             "has_assist_dex": False,
             "has_wearable_dex": False,
+            "has_alone_dex": False,
         }
 
     def lab_info(self):
@@ -127,6 +128,7 @@ class ApkPolicyTests(unittest.TestCase):
             "has_readiness_dex": True,
             "has_assist_dex": True,
             "has_wearable_dex": True,
+            "has_alone_dex": True,
         }
 
     def test_default_clean_passes_and_leak_fails(self):
@@ -167,6 +169,10 @@ class ApkPolicyTests(unittest.TestCase):
         wearable["has_wearable_dex"] = True
         failures = verify_apk.check_default(wearable)
         self.assertTrue(any("7E.7" in f for f in failures))
+        alone = self.default_info()
+        alone["has_alone_dex"] = True
+        failures = verify_apk.check_default(alone)
+        self.assertTrue(any("7E.8" in f for f in failures))
 
     def test_lab_isolation_policy(self):
         self.assertEqual(verify_apk.check_lab(Path("unused.apk"), self.lab_info(), zipalign=False), [])
@@ -207,6 +213,12 @@ class ApkPolicyTests(unittest.TestCase):
             Path("unused.apk"), missing_wearable, zipalign=False
         )
         self.assertTrue(any("7E.7" in f for f in failures))
+        missing_alone = self.lab_info()
+        missing_alone["has_alone_dex"] = False
+        failures = verify_apk.check_lab(
+            Path("unused.apk"), missing_alone, zipalign=False
+        )
+        self.assertTrue(any("7E.8" in f for f in failures))
 
 
 class LedgerBenchmarkReportTests(unittest.TestCase):
@@ -871,6 +883,21 @@ class AssistHostTests(unittest.TestCase):
         ).read_text()
         self.assertIn("Assistance lab (test only)", textlab)
         self.assertIn("AssistLabActivity::class.java", textlab)
+
+
+class WorkingAloneHostTests(unittest.TestCase):
+    def test_working_alone_registration_timers_welfare_and_no_location(self):
+        if shutil.which("java") is None or shutil.which("javac") is None:
+            self.skipTest("JDK not available")
+        repo = HERE.parents[2]
+        result = subprocess.run(
+            ["sh", str(repo / "tools/torlab/alone/run.sh")],
+            capture_output=True, text=True, cwd=str(repo),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("PASS working-alone core: 83 assertions", result.stdout)
+        self.assertIn("independent recipient timers", result.stdout)
+        self.assertIn("no location/continuous connectivity", result.stdout)
 
 
 class WearableHostTests(unittest.TestCase):

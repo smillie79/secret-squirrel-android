@@ -10,7 +10,7 @@ ALLOWED_EXTRA_KEYS = {
     "launchable_activities", "native_dev_libs", "has_mlsdev_dex", "has_offline_dex",
     "has_compact_trial_dex", "has_readiness_dex", "failures",
     "permissions", "manifest_has_assist_activity", "has_assist_dex",
-    "has_wearable_dex",
+    "has_wearable_dex", "has_alone_dex",
     "notes", "scenario", "cycles",
 }
 
