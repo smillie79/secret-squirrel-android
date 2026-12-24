@@ -371,7 +371,7 @@ manifest and permissions remain unchanged. Host verification: supplied
 `tools/torlab/assist/run.sh` passes **249 Java checks**, **41 Java/Python encodings**,
 **17 pickup paths** and the **42-byte** public medical+location preview; new
 `AssistSizingTest` passes **27 assertions**; `review_test.py` passes **59 Python
-checks**; `test_ci_tools.py` runs **26 host tests**. Actual OpenMLS serialisation
+checks**; `test_ci_tools.py` runs **27 host tests**. Actual OpenMLS serialisation
 (`ss_mls_assist_matrix`) measures 16/24/30/38-byte private payloads, the 34-byte
 full-256-bit-ID receipt and the **45-byte complete wearable profile** at 190 base /
 211 AAD / **228 complete** (fits 230/233 only; 46 -> 292).
@@ -389,10 +389,23 @@ requires authorised activation, PICKUP alerts are rejected, and decoding validat
 length/application type/fields/payload. `tools/torlab/wearable/run.sh` passes **103
 assertions**. No Health Connect, BLE, Connect IQ, Garmin or live sensor code is included.
 
+**Working Alone (Milestone 7E.8 core, ADR-0006):**
+`app/src/torLab/java/.../mlsdev/alone/WorkingAlone.java` implements pre-departure
+registration (expected return + configurable grace 60–86400 s, up to 8 distinct
+contacts), per-recipient copies with no other-contact list, independent recipient
+acknowledgement/decline and recipient-side overdue timers evaluated locally without the
+owner device or connectivity, authenticated owner cancellation, multi-recipient
+coordination, and a local voice/touch welfare-check state machine (safe / needs help /
+no response after 60 s / immediate help). There are no location fields, no routine
+location tracking, no network calls and no continuous-connectivity dependency.
+`tools/torlab/alone/run.sh` passes **83 assertions**. No UI, live MLS transport or
+Android TTS/recogniser wiring is included yet.
+
 ```sh
 sh tools/torlab/assist/run.sh
 python3 -B tools/torlab/assist/review_test.py
 sh tools/torlab/wearable/run.sh
+sh tools/torlab/alone/run.sh
 cargo run --locked --manifest-path spike/openmls/rust/Cargo.toml \
   --bin ss_mls_assist_matrix -- tools/torlab/assist/openmls-assist-matrix.csv
 ```
@@ -406,7 +419,8 @@ java -cp "$classes" au.com.whiterabbit.secretsquirrels.mlsdev.assist.AssistSizin
 
 `verify_apk.py` additionally requires `has_assist_dex`, manifest
 `AssistLabActivity` and the two location permissions in the lab APK, requires
-`has_wearable_dex` for the 7E.7 wearable core, and rejects all of them in default APKs.
+`has_wearable_dex` for the 7E.7 wearable core and `has_alone_dex` for the 7E.8 Working
+Alone core, and rejects all of them in default APKs.
 Emulator API 34 `AssistLabInstrumentedTest` covers encrypted profile round-trip/clear,
 dry-run launch, public preview, approximate-location-only permission and the TextLab
 launch action. Review discrepancies, corrected 45-byte allocation and the 7E.7 wearable
