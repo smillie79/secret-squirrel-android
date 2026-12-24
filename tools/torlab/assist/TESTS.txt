@@ -1,5 +1,14 @@
+Supplied 7E.6 package results (original):
 Parsed Java files 6 (syntax only)
 Synthetic contacts {Dad=WAIT_ROUTE, Mum=DELIVERED, Alex=RESPONDING}
 Test medical alert with location 42 ASCII bytes excluding framing
 PASS 241 Java checks
 PASS 41 Java/Python encodings, 17 pickup paths and public preview
+
+7E.6 review corrections (current):
+Synthetic contacts {Dad=WAIT_ROUTE, Mum=DELIVERED, Alex=RESPONDING}
+Test medical alert with location 42 ASCII bytes excluding framing
+PASS 249 Java checks (independent delivery/auth states, post-delivery revocation, late receipt)
+PASS 41 Java/Python encodings, 17 pickup paths and public preview
+PASS 59 Python review checks (escalation parity, immediate help, pickup emergency)
+PASS 27 Java sizing contract assertions (16/24/30/38 -> 228 complete, full-ID receipt, immediate help)

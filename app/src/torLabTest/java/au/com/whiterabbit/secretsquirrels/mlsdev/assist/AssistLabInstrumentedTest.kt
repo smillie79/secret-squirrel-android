@@ -1,23 +1,32 @@
 package au.com.whiterabbit.secretsquirrels.mlsdev.assist
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.rule.GrantPermissionRule
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class AssistLabInstrumentedTest {
+    @get:Rule
+    val coarseLocationOnly: GrantPermissionRule =
+        GrantPermissionRule.grant(Manifest.permission.ACCESS_COARSE_LOCATION)
+
     private fun allTexts(root: View): List<String> {
         val result = ArrayList<String>()
         fun walk(view: View) {
@@ -35,6 +44,17 @@ class AssistLabInstrumentedTest {
         if (root is ViewGroup) {
             for (i in 0 until root.childCount) {
                 val found = findButton(root.getChildAt(i), label)
+                if (found != null) return found
+            }
+        }
+        return null
+    }
+
+    private fun findCheckBox(root: View, label: String): CheckBox? {
+        if (root is CheckBox && root.text.toString() == label) return root
+        if (root is ViewGroup) {
+            for (i in 0 until root.childCount) {
+                val found = findCheckBox(root.getChildAt(i), label)
                 if (found != null) return found
             }
         }
@@ -130,6 +150,55 @@ class AssistLabInstrumentedTest {
                         it.startsWith("TEST ONLY · SOS MED") &&
                             it.endsWith("ASCII bytes before link framing")
                     }
+                )
+            }
+        } finally {
+            scenario.close()
+        }
+    }
+
+    @Test
+    fun approximateLocationOnlyIsSafeAndDoesNotClaimPreciseFix() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        assertEquals(
+            "coarse permission granted by rule",
+            PackageManager.PERMISSION_GRANTED,
+            context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
+        )
+        assertEquals(
+            "fine permission remains denied",
+            PackageManager.PERMISSION_DENIED,
+            context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
+        )
+        val scenario = ActivityScenario.launch(AssistLabActivity::class.java)
+        try {
+            scenario.onActivity { activity ->
+                val root = activity.findViewById<ViewGroup>(android.R.id.content)
+                val publicPage = findButton(root, "Public SOS · preview only")
+                assertTrue("public preview entry present", publicPage != null)
+                publicPage!!.performClick()
+                val share = findCheckBox(
+                    activity.findViewById(android.R.id.content),
+                    "Include current coordinates in this preview"
+                )
+                assertTrue("location checkbox present", share != null)
+                share!!.isChecked = true
+                val preview = findButton(
+                    activity.findViewById(android.R.id.content), "Preview MEDICAL"
+                )
+                assertTrue("preview action present", preview != null)
+                preview!!.performClick()
+                val denied = allTexts(activity.findViewById(android.R.id.content))
+                assertTrue(
+                    "coarse-only grant must not claim a precise GPS fix",
+                    denied.any { it.contains("No fresh GPS") }
+                )
+                share.isChecked = false
+                preview.performClick()
+                val withoutLocation = allTexts(activity.findViewById(android.R.id.content))
+                assertTrue(
+                    "preview still works without location",
+                    withoutLocation.any { it.startsWith("TEST ONLY · SOS MED") }
                 )
             }
         } finally {
