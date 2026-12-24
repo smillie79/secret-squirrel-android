@@ -100,7 +100,6 @@ class MainActivity : AppCompatActivity() {
         data class Report(val contactId: String) : Dest()
         data class CallScreen(val contactId: String, val video: Boolean) : Dest()
         data class VoiceRecorder(val chatId: String) : Dest()
-        data class SecureSetup(val contactId: String) : Dest()
     }
 
     internal lateinit var store: VaultStore
@@ -123,12 +122,11 @@ class MainActivity : AppCompatActivity() {
     internal var identityDeletionInProgress = false
     /** Non-null while failed/interrupted deletion blocks all onboarding until retried. */
     internal var cleanupBlocked: CleanupBlockState? = null
-    internal var secureTextSetupMessage = ""
-    internal var secureTextTokenReplace = false
     @Volatile
     internal var secureSyncInFlight = false
     @Volatile
     internal var secureSyncQueued = false
+    internal var notificationPermissionRequested = false
     @Volatile
     internal var nearbyRevealInFlight = false
     internal var nearbyFlowGeneration = 0
@@ -400,9 +398,15 @@ class MainActivity : AppCompatActivity() {
         if (cleanupBlocked == null && data.settings.onboardingDone && hasIdentity && sessionUnlocked && data.settings.directorySyncPending) {
             syncDirectoryProfile()
         }
-        if (cleanupBlocked == null && hasIdentity && sessionUnlocked) {
+        if (cleanupBlocked == null && hasIdentity && sessionUnlocked && data.settings.onboardingDone) {
             (current as? Dest.ChatScreen)?.let { syncOnChatOpen(it.chatId) }
-            if (current is Dest.SecureSetup) scheduleSecureSync()
+            if (SecureTextBridge.available) {
+                scheduleSecureSync()
+                updateSecureSyncService()
+                requestSecureNotificationPermissionIfNeeded()
+            }
+        } else if (cleanupBlocked != null || (sessionUnlocked && !hasIdentity)) {
+            stopSecureSyncService(clearConfig = true)
         }
     }
 
@@ -484,7 +488,6 @@ class MainActivity : AppCompatActivity() {
             is Dest.Report -> renderReport(dest.contactId)
             is Dest.CallScreen -> renderCallScreen(dest.contactId, dest.video)
             is Dest.VoiceRecorder -> renderVoiceRecorder(dest.chatId)
-            is Dest.SecureSetup -> renderSecureSetup(dest.contactId)
         }
         root.addView(view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT))
         setContentView(root)
@@ -783,6 +786,7 @@ class MainActivity : AppCompatActivity() {
         pinError = ""
         backStack.clear()
         current = Dest.Welcome
+        stopSecureSyncService(clearConfig = true)
         updateNearbyDiscovery()
         if (!isFinishing && !isDestroyed) render()
     }

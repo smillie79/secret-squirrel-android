@@ -529,7 +529,7 @@ internal fun MainActivity.renderVerify(contactId: String): LinearLayout {
                     card.addView(Ui.muted(this, ComsendDisclosure.WITHHELD, 13f))
                 } else {
                     card.addView(Ui.heading(this, "No safety number yet", 17f))
-                    card.addView(Ui.body(this, if (SecureTextBridge.available) "Set up Tor secure text for this contact, then compare the 60-digit safety number here before sharing anything private." else "Key exchange is not connected in this local build, so there is no fingerprint to compare. Verify the safety number once the relay is connected.", 14f))
+                    card.addView(Ui.body(this, if (SecureTextBridge.available) "Open Secret Squirrel with internet and send a message or sync to establish encrypted messaging, then compare the 60-digit safety number here before sharing anything private." else "Key exchange is not connected in this local build, so there is no fingerprint to compare. Verify the safety number once the relay is connected.", 14f))
                 }
                 col.addView(card)
             } else {
@@ -537,7 +537,7 @@ internal fun MainActivity.renderVerify(contactId: String): LinearLayout {
                 card.addView(Ui.sectionLabel(this, "Safety number"))
                 card.addView(Ui.text(this, SafetyNumbers.grouped(safety), 19f, Ui.color(this, R.color.ss_text), bold = true))
                 if (contact.secureTextPaired) {
-                    card.addView(Ui.muted(this, "Tor secure text · OpenMLS safety number", 12f).apply {
+                    card.addView(Ui.muted(this, "Encrypted messaging · OpenMLS safety number", 12f).apply {
                         setPadding(0, dp(4), 0, 0)
                     })
                 }

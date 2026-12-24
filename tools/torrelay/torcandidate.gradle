@@ -1,19 +1,19 @@
-// Applied by app/build.gradle only when -PssTorCandidate=true.
-// Kept in a separate script so default builds and Lint's dependency detector
-// continue to analyse the unchanged production dependency block.
+// Applied by app/build.gradle only when -PssTorCandidate=true (property name kept
+// for CI/build compatibility). Kept in a separate script so default builds and
+// Lint's dependency detector continue to analyse the unchanged production
+// dependency block.
+//
+// This candidate is internet-only encrypted text over comsend.com.au. It no
+// longer needs the Tor-locally generated configuration directory.
 if (project.findProperty("ssMlsSpike")?.toString() == "true") {
     throw new GradleException("Use either -PssTorCandidate=true or -PssMlsSpike=true, not both")
-}
-def cfg = rootProject.file(".torcandidate-local")
-if (!new File(cfg, "TorRelayConfig.kt").isFile()) {
-    throw new GradleException("Run tools/torrelay/configure.py first")
 }
 // -PssTorPlayInternal=true builds the same candidate under the production
 // application id and a normal 0.3.0 version for Play internal testing. Keep
 // the default candidate build in the separate .candidate package for
 // side-by-side local testing.
 def playInternal = project.findProperty("ssTorPlayInternal")?.toString() == "true"
-android.defaultConfig.versionCode = 11
+android.defaultConfig.versionCode = 12
 android.defaultConfig.versionName = "0.3.0"
 if (!playInternal) {
     android.defaultConfig.applicationIdSuffix = ".candidate"
@@ -22,12 +22,10 @@ if (!playInternal) {
 android.defaultConfig.ndk.abiFilters "arm64-v8a", "x86_64"
 android.sourceSets.main.java.srcDirs += [
     "${rootDir}/spike/openmls/bindings/kotlin",
-    "src/torCandidate/java",
-    cfg
+    "src/secureText/java"
 ]
 android.sourceSets.main.jniLibs.srcDirs += ["${rootDir}/spike/openmls/jniLibs"]
-android.sourceSets.androidTest.java.srcDir("src/torCandidateAndroidTest/java")
+android.sourceSets.androidTest.java.srcDir("src/secureTextAndroidTest/java")
 dependencies {
     implementation 'net.java.dev.jna:jna:5.19.1@aar'
-    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
 }

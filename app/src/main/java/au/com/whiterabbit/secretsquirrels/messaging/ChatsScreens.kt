@@ -108,7 +108,7 @@ internal fun MainActivity.renderChats(): LinearLayout {
                 setPadding(dp(16), dp(8), dp(16), dp(20))
             }
             val modeText = if (SecureTextBridge.available) {
-                "Tor secure text is available in paired chats while Secret Squirrel is open. Chats stay encrypted on this phone."
+                "Encrypted messaging works over the internet. Background sync keeps checking for messages while this phone is online."
             } else {
                 "Local mode — the relay is not connected yet. Chats stay encrypted on this phone."
             }
@@ -442,8 +442,7 @@ internal fun MainActivity.renderChat(chatId: String): LinearLayout {
         } else {
             info.addView(Ui.text(this, contactTrustLabel(contact), 11f, contactTrustColor(contact), bold = contact.verified || contact.keyChanged))
             val subtitle = when {
-                SecureTextBridge.available && contact.secureTextPaired -> "Tor secure text"
-                SecureTextBridge.available -> "Secure text not set up"
+                SecureTextBridge.available && !contact.isComsend() && contact.handle.isNotBlank() -> "Encrypted messaging"
                 else -> "Local preview · relay not connected"
             }
             info.addView(Ui.muted(this, subtitle, 11f))
@@ -463,14 +462,17 @@ internal fun MainActivity.renderChat(chatId: String): LinearLayout {
         val mode = Ui.card(this, 8).apply {
             setPadding(dp(16), dp(6), dp(16), dp(6))
         }
-        if (SecureTextBridge.available) {
+        if (SecureTextBridge.available && !contact.isComsend() && contact.handle.isNotBlank()) {
+            mode.addView(Ui.muted(this, "End-to-end encrypted · sends over the internet · background sync on", 11f))
             if (contact.secureTextPaired) {
-                mode.addView(Ui.muted(this, "Tor secure text · delivers while Secret Squirrel is open · no direct fallback", 11f))
-            } else {
-                mode.addView(Ui.muted(this, "Messages stay on this phone until secure text is set up.", 11f))
-                mode.addView(Ui.compactButton(this, "Set up secure text") {
-                    navigate(Dest.SecureSetup(contact.id))
-                }.apply { layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) } })
+                mode.addView(Ui.compactButton(this, "Verify safety number") {
+                    navigate(Dest.Verify(contact.id))
+                }.apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(4) }
+                })
             }
         } else {
             mode.addView(Ui.muted(this, "Local mode — relay not connected. Messages are saved encrypted on this phone only.", 11f))
@@ -536,16 +538,17 @@ internal fun MainActivity.renderChat(chatId: String): LinearLayout {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(6), dp(4), dp(6), dp(8))
             }
+            val internetSecureChat = SecureTextBridge.available && !contact.isComsend() && contact.handle.isNotBlank()
             composer.addView(Ui.iconButton(this, R.drawable.ss_attach, "Attach") {
-                if (SecureTextBridge.available && contact.secureTextPaired) {
-                    Ui.toast(this, "Attachments are not sent over secure text yet.")
+                if (internetSecureChat) {
+                    Ui.toast(this, "Attachments are not sent over encrypted messaging yet.")
                 } else {
                     showAttachMenu(chat.id)
                 }
             })
             composer.addView(Ui.iconButton(this, R.drawable.ss_mic, "Record voice note") {
-                if (SecureTextBridge.available && contact.secureTextPaired) {
-                    Ui.toast(this, "Voice notes are not sent over secure text yet.")
+                if (internetSecureChat) {
+                    Ui.toast(this, "Voice notes are not sent over encrypted messaging yet.")
                 } else {
                     startVoiceFlow(chat.id)
                 }
@@ -566,7 +569,7 @@ internal fun MainActivity.renderChat(chatId: String): LinearLayout {
                     Ui.toast(this, "Friends only is on. Add this person as a friend first.")
                     return@iconButton
                 }
-                if (SecureTextBridge.available) {
+                if (SecureTextBridge.available && !contact.isComsend() && contact.handle.isNotBlank()) {
                     handleSecureSend(chat.id, contact.id, text)
                     return@iconButton
                 }

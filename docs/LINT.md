@@ -1,9 +1,10 @@
 # Android lint review — 0.2.8
 
 Command: `./gradlew --console=plain lintDebug`  
-Result at review time: **0 errors, 41 warnings** (down from 52 warnings at the start of
-the 0.2.8 review round; updated after the 0.3.0 candidate used `ss_sent` for the
-secure-text relay-accepted indicator).
+Result at review time: **0 errors, 40 warnings** (down from 52 warnings at the start of
+the 0.2.8 review round; updated after the 0.3.0 internet candidate used `ss_sent` for
+the secure-text delivery indicator and `ss_notification` for the foreground sync
+service notification).
 
 This file records the review of every lint warning and the disposition of each
 outstanding exception. Re-run lint before release; new warnings should be fixed or
@@ -20,15 +21,18 @@ upgrades remain a separate reviewed PR (Dependabot + OSV check now configured); 
 test-only `org.json:json` dependency was updated to `20261213` to clear the OSV advisory
 without changing app runtime dependencies.
 
-### 0.3.0 Tor-candidate update (2026-12-24)
+### 0.3.0 internet-candidate update (2026-12-24)
 
-The default local-only build now reports **0 errors, 41 warnings**: `ss_sent` is used by
-the secure-text delivery indicator, clearing one `UnusedResources` warning, while the
-six reviewed issue ids below remain unchanged. Candidate-only dependencies and source
-sets live in `tools/torrelay/torcandidate.gradle`, applied only with
-`-PssTorCandidate=true`, so the default dependency block and Lint's dependency detector
-are unchanged. The candidate build has its own extra `GradleDependency` check on the
-candidate-only OkHttp/JNA dependencies; review that before any production promotion.
+The default local-only build and the internet secure-messaging candidate now report
+**0 errors, 40 warnings**: `ss_sent` is used by the delivery indicator and
+`ss_notification` by the content-free foreground sync notification, clearing two
+`UnusedResources` warnings, while the six reviewed issue ids below remain unchanged.
+The unused `ObsoleteSdkInt` checks in the new sync service were removed and the
+implicit-SAM warning was fixed. Candidate-only dependencies and source sets live in
+`tools/torrelay/torcandidate.gradle`, applied only with `-PssTorCandidate=true`, so the
+default dependency block and Lint's dependency detector are unchanged. The candidate
+adds only JNA for the OpenMLS Android binding; review its dependency warning before
+production promotion.
 
 ## Fixed during this review (10 warnings removed)
 
@@ -39,16 +43,16 @@ candidate-only OkHttp/JNA dependencies; review that before any production promot
 | `UseKtx` (2) | `MainActivity.kt` | Replaced `Uri.parse(url)` with `url.toUri()` and `Bitmap.createScaledBitmap(...)` with `cropped.scale(...)`. |
 | `SetTextI18n` (6) | `res/values/strings.xml`, `MainActivity.kt` | Moved the six literal `setText` strings into string resources (`pin_enter_six`, `pin_checking`, `call_relay_not_configured`, `report_ack`, `delete_ack`, `delete_identity_button`). |
 
-## Outstanding exceptions (41 warnings)
+## Outstanding exceptions (40 warnings)
 
-### UnusedResources — 24 warnings
+### UnusedResources — 23 warnings
 
 **Decision: accepted for 0.2.8; remove or use in the 0.3.0 UI build.**
 
 Resources flagged:
 
 - `values/ss.xml`: `ss_honey` colour, `ss_message` and `ss_time` dimens;
-- `drawable/`: `ss_camera`, `ss_incoming`, `ss_mono`, `ss_moon`, `ss_notification`,
+- `drawable/`: `ss_camera`, `ss_incoming`, `ss_mono`, `ss_moon`,
   `ss_outgoing`, `ss_people`, `ss_plus`, `ss_smile`, `ss_type`;
 - `mipmap-hdpi/`: `ss_chatter`, `ss_chatter_fg`, `ss_dash`, `ss_dash_fg`, `ss_pip`,
   `ss_pip_fg`, `ss_professor`, `ss_professor_fg`, `ss_vix`, `ss_vix_fg`;
