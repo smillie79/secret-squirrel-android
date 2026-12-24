@@ -1,0 +1,228 @@
+package au.com.whiterabbit.secretsquirrels.transport.secure
+
+import au.com.whiterabbit.secretsquirrels.identity.IdentityKeyStore
+import au.com.whiterabbit.secretsquirrels.security.CertificatePinner
+import org.json.JSONObject
+import java.io.IOException
+import java.net.URL
+import java.security.SecureRandom
+import javax.net.ssl.HttpsURLConnection
+
+internal data class RelayKeyPackage(
+    val handle: String,
+    val fingerprint: String,
+    val keyPackageB64: String
+)
+
+internal data class RelayEnvelopeRow(
+    val id: String,
+    val sender: String,
+    val kind: String,
+    val ciphertextB64: String,
+    val senderFingerprint: String = ""
+)
+
+/** Narrow relay API so transport logic can be exercised with a local fake in tests. */
+internal interface RelayApi {
+    fun health(handle: String)
+    fun publish(handle: String, fingerprint: String, keyPackageB64: String)
+    fun take(handle: String, peerHandle: String): RelayKeyPackage
+    fun send(handle: String, toHandle: String, kind: String, ciphertextB64: String): String
+    fun inbox(handle: String): List<RelayEnvelopeRow>
+    fun ack(handle: String, id: String)
+    fun cancel()
+}
+
+class RelayHttpException(val status: Int, val error: String) : IOException(error)
+
+/**
+ * HTTPS client for the opaque secure-text relay on comsend.com.au.
+ *
+ * Authentication uses the existing Android Keystore identity key: every request
+ * carries a short-lived timestamp, a random nonce and an ECDSA SHA-256 signature
+ * over the exact op, handle, timestamp, nonce and JSON body. The relay validates
+ * that signature against the public profile stored in the directory database.
+ *
+ * TLS uses the same fail-closed certificate pin set as the directory client
+ * (root pins plus expiry; no cleartext or unpinned fallback).
+ */
+internal class InternetRelayClient(
+    private val baseUrl: String = DEFAULT_BASE_URL,
+    private val connectTimeoutMs: Int = 8000,
+    private val readTimeoutMs: Int = 12000,
+) : RelayApi {
+    companion object {
+        const val DEFAULT_BASE_URL = "https://comsend.com.au/secret-squirrel/api/v1"
+        private val RELAY_ID = Regex("[0-9a-f]{32}")
+        private val FINGERPRINT = Regex("[0-9a-f]{64}")
+        private val HANDLE = Regex("^#[a-z0-9]{4,32}$")
+        private const val USER_AGENT = "SecretSquirrel/0.3.0 (Android)"
+    }
+
+    private val random = SecureRandom()
+
+    override fun health(handle: String) {
+        val url = URL("$baseUrl/relay/health")
+        val conn = (url.openConnection() as HttpsURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = connectTimeoutMs
+            readTimeout = readTimeoutMs
+            instanceFollowRedirects = false
+            useCaches = false
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("User-Agent", USER_AGENT)
+            sslSocketFactory = CertificatePinner.pinnedSocketFactory(url.host)
+        }
+        try {
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+            if (code !in 200..299) throw RelayHttpException(code, parseError(text))
+        } catch (error: RelayHttpException) {
+            throw error
+        } catch (_: Exception) {
+            throw IOException("Could not reach the secure-text relay")
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    override fun publish(handle: String, fingerprint: String, keyPackageB64: String) {
+        require(FINGERPRINT.matches(fingerprint)) { "Invalid identity fingerprint" }
+        require(keyPackageB64.isNotBlank()) { "Missing key package" }
+        call(
+            handle,
+            "keypackage_put",
+            JSONObject()
+                .put("mls_fingerprint", fingerprint)
+                .put("key_package_b64", keyPackageB64)
+        )
+    }
+
+    override fun take(handle: String, peerHandle: String): RelayKeyPackage {
+        require(peerHandle.isNotBlank()) { "Missing peer handle" }
+        val response = call(
+            handle,
+            "keypackage_get",
+            JSONObject().put("handle", peerHandle.trim().lowercase())
+        )
+        val returnedHandle = response.optString("handle", "")
+        val fingerprint = response.optString("mls_fingerprint", "")
+        val keyPackage = response.optString("key_package_b64", "")
+        if (!HANDLE.matches(returnedHandle) || !FINGERPRINT.matches(fingerprint) || keyPackage.isBlank()) {
+            throw IOException("Relay returned an invalid key package")
+        }
+        return RelayKeyPackage(returnedHandle, fingerprint, keyPackage)
+    }
+
+    override fun send(
+        handle: String,
+        toHandle: String,
+        kind: String,
+        ciphertextB64: String,
+    ): String {
+        require(kind == "welcome" || kind == "application") { "Invalid envelope kind" }
+        require(ciphertextB64.isNotBlank()) { "Missing ciphertext" }
+        val response = call(
+            handle,
+            "send",
+            JSONObject()
+                .put("to", toHandle.trim().lowercase())
+                .put("kind", kind)
+                .put("ciphertext_b64", ciphertextB64)
+        )
+        val id = response.optString("id", "")
+        if (!RELAY_ID.matches(id)) throw IOException("Relay returned an invalid envelope id")
+        return id
+    }
+
+    override fun inbox(handle: String): List<RelayEnvelopeRow> {
+        val response = call(handle, "inbox", JSONObject())
+        val rows = response.optJSONArray("envelopes") ?: return emptyList()
+        val result = ArrayList<RelayEnvelopeRow>(rows.length())
+        for (index in 0 until rows.length()) {
+            val row = rows.optJSONObject(index) ?: continue
+            val id = row.optString("id", "")
+            val sender = row.optString("sender", "").trim().lowercase()
+            val senderFingerprint = row.optString("sender_mls_fingerprint", "").trim().lowercase()
+            val kind = row.optString("kind", "")
+            val ciphertext = row.optString("ciphertext_b64", "")
+            if (!RELAY_ID.matches(id) || !HANDLE.matches(sender) ||
+                !FINGERPRINT.matches(senderFingerprint) ||
+                (kind != "welcome" && kind != "application") || ciphertext.isBlank()
+            ) {
+                throw IOException("Relay returned an invalid inbox row")
+            }
+            result.add(RelayEnvelopeRow(id, sender, kind, ciphertext, senderFingerprint))
+        }
+        return result
+    }
+
+    override fun ack(handle: String, id: String) {
+        require(RELAY_ID.matches(id)) { "Invalid envelope id" }
+        call(handle, "ack", JSONObject().put("id", id))
+    }
+
+    override fun cancel() {
+        // Each request is bounded and closes its own connection; nothing persists.
+    }
+
+    private fun call(handle: String, op: String, payload: JSONObject): JSONObject {
+        val normalized = handle.trim().lowercase()
+        if (!HANDLE.matches(normalized)) throw IOException("Invalid Secret Squirrel handle")
+        val rawBody = payload.toString()
+        val timestamp = (System.currentTimeMillis() / 1000L).toString()
+        val nonceBytes = ByteArray(16).also { random.nextBytes(it) }
+        val nonce = nonceBytes.joinToString("") { "%02x".format(it) }
+        val canonical = "ss-relay-v1\n$op\n$normalized\n$timestamp\n$nonce\n$rawBody"
+        val signature = IdentityKeyStore.signSha256(canonical.toByteArray(Charsets.UTF_8))
+            ?: throw IOException("Identity key is unavailable")
+        val url = URL("$baseUrl/relay/$op")
+        val body = rawBody.toByteArray(Charsets.UTF_8)
+        val conn = (url.openConnection() as HttpsURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = connectTimeoutMs
+            readTimeout = readTimeoutMs
+            instanceFollowRedirects = false
+            useCaches = false
+            doOutput = true
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            setRequestProperty("User-Agent", USER_AGENT)
+            setRequestProperty("X-SS-Handle", normalized)
+            setRequestProperty("X-SS-Timestamp", timestamp)
+            setRequestProperty("X-SS-Nonce", nonce)
+            setRequestProperty("X-SS-Signature", signature)
+            setFixedLengthStreamingMode(body.size)
+            sslSocketFactory = CertificatePinner.pinnedSocketFactory(url.host)
+        }
+        return try {
+            conn.outputStream.use { it.write(body) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+            if (code !in 200..299) throw RelayHttpException(code, parseError(text))
+            try {
+                JSONObject(text)
+            } catch (_: Exception) {
+                throw IOException("Relay returned invalid JSON")
+            }
+        } catch (error: RelayHttpException) {
+            throw error
+        } catch (error: IOException) {
+            throw error
+        } catch (_: Exception) {
+            throw IOException("Could not reach the secure-text relay")
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun parseError(body: String): String {
+        return try {
+            JSONObject(body).optString("error", "relay_error").take(64)
+        } catch (_: Exception) {
+            "relay_error"
+        }
+    }
+}

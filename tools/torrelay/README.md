@@ -1,87 +1,59 @@
-# Tor secure-text candidate relay
+# Secure-text candidate build tools
 
-This directory holds the candidate-only relay, build configuration generator,
-APK verifier and tests for the minimal 0.3.0 Tor text path. It is **test/candidate
-infrastructure**, not a production deployment.
+The 0.3.0 production candidate now uses **internet-only encrypted messaging**
+through the Secret Squirrel directory/relay service at
+`https://comsend.com.au/secret-squirrel/api/v1/relay/`. No Tor, Orbot, onion,
+manual relay token or manual fingerprint entry is required.
 
-## Pieces
+The Tor WebSocket gateway/configurator in this directory is retained only as
+historical test harness and is not used by the 0.3.0 internet candidate.
 
-| File | Purpose |
+## Build and verify
+
+```bash
+# Candidate debug build (separate .candidate package, version 0.3.0-candidate, code 12)
+./gradlew -PssTorCandidate=true :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+
+# Play internal-testing build under the production application id (0.3.0, code 12)
+SS_KEYSTORE=/root/wr-upload.jks \
+SS_KS_ALIAS=key0 \
+SS_KS_PASS="$(cat /root/.wr-upload-keystore-pass)" \
+./gradlew -PssTorCandidate=true -PssTorPlayInternal=true :app:bundleRelease :app:assembleRelease
+
+python3 tools/torrelay/verify_apk.py --mode play-internal \
+  --apk app/build/outputs/apk/release/app-release.apk
+```
+
+The candidate adds OpenMLS bindings/JNA and source sets from
+`app/src/secureText/java`; default builds stay local-only and exclude
+`libss_mls.so`. No `.torcandidate-local` configuration directory is needed.
+
+## Relay service
+
+The relay endpoints are implemented in `secret-squirrel-server/server.py` and
+served by the existing CT106 `ss-directory` service through the existing
+privacy-guarded `/secret-squirrel/api/` nginx/HAProxy path:
+
+| Endpoint | Purpose |
 |---|---|
-| `gateway.py` | Tor-only WebSocket relay (`/secure-text/v1`): per-handle bearer tokens stored as SHA-256 hashes, OpenMLS KeyPackage/envelope queues with TTL, persistent connections, no request/body/handle logging. |
-| `configure.py` | Generates `.torcandidate-local/TorRelayConfig.kt` from a public TLS hostname, v3 onion address and two certificate pins. Refuses to overwrite; never stores relay tokens. |
-| `torcandidate.gradle` | Applied by `app/build.gradle` only with `-PssTorCandidate=true`; adds candidate source set, OpenMLS bindings/native libs, JNA/OkHttp and candidate package/version. |
-| `verify_apk.py` | Verifies the candidate APK package/version/native libs and that the default APK excludes `libss_mls.so`. |
-| `test_gateway.py` | Host tests for authentication, epoch/shape enforcement, key-package/envelope/ack flow, validation and no raw tokens in config. |
-| `requirements.txt` | `websockets==16.0` for serving the relay. |
+| `POST /v1/relay/keypackage_put` | Publish an opaque OpenMLS key package and MLS fingerprint (signed request). |
+| `POST /v1/relay/keypackage_get` | Fetch and consume one peer key package (signed request). |
+| `POST /v1/relay/send` | Queue an opaque `welcome` or `application` envelope (signed request). |
+| `POST /v1/relay/inbox` | List pending envelopes for the authenticated handle (signed request). |
+| `POST /v1/relay/ack` | Delete an envelope after durable client persistence/decrypt (signed request). |
+| `GET /v1/relay/health` | Public service health/TTL metadata. |
 
-## Test relay setup (candidate only)
+Authentication uses the production identity key from the directory profile:
+each request carries `X-SS-Handle`, `X-SS-Timestamp`, `X-SS-Nonce` and an ECDSA
+SHA-256 signature over `ss-relay-v1\n<op>\n<handle>\n<timestamp>\n<nonce>\n<raw
+body>`; replay nonces are rejected in memory. Stored data is limited to relay
+identities (handle + MLS fingerprint), key packages (max 5 per handle) and
+opaque envelopes (max 200 pending, max 12 KiB ciphertext each, 7-day TTL).
+Unregistering a profile removes its relay identity, packages and envelopes.
 
-1. Issue each test phone a 64-hex relay token and its own Secret Squirrel
-   `#handle` (for example `#alphaotter`). Create a root-only config containing
-   **SHA-256 hashes**, never raw tokens:
+## Legacy Tor test harness (not used by 0.3.0 internet candidate)
 
-   ```json
-   {
-     "#alphaotter": "<sha256 hex of alpha's raw token>",
-     "#betaotter": "<sha256 hex of beta's raw token>"
-   }
-   ```
-
-   For an internal-testing round before tester handles are known, the gateway
-   also accepts an explicit test-only wildcard entry `"*": "<sha256>"` that
-   authenticates any valid handle with one shared test token. Never use the
-   wildcard in a production deployment.
-
-2. Generate a publicly trusted TLS certificate for the relay hostname and a
-   second certificate with a different backup key (the client pins both SPKI
-   hashes). Point a v3 onion service to `127.0.0.1:9443`.
-3. Start the relay on loopback behind Tor:
-
-   ```bash
-   python3 tools/torrelay/gateway.py \
-     --cert /etc/ss-torrelay/fullchain.pem \
-     --key /etc/ss-torrelay/key.pem \
-     --db /var/lib/ss-torrelay/relay.db \
-     --config /etc/ss-torrelay/tokens.json \
-     --tor-epoch 303 --ttl 604800 --port 9443
-   ```
-
-4. On the build machine, generate the APK config from the onion file and the
-   primary/backup public certificates:
-
-   ```bash
-   tools/torrelay/configure.py --host relay.example \
-     --onion-file /etc/ss-torrelay/hostname \
-     --cert /etc/ss-torrelay/fullchain.pem \
-     --backup-cert /etc/ss-torrelay/backup.pem \
-     --socks 9050 --epoch 303
-   ```
-
-5. Build the candidate APK (`-PssTorCandidate=true`), install Orbot on both
-   test phones with loopback SOCKS 9050 and connect. Enter each phone's own
-   token once in the **Secure text** setup screen (stored encrypted).
-   For a Play internal-testing build under the production application id and
-   version `0.3.0` (11), add `-PssTorPlayInternal=true` with release signing
-   environment set and verify with
-   `tools/torrelay/verify_apk.py --mode play-internal`.
-
-## Relay limits and security notes
-
-- **Tor-only:** the relay accepts only `X-Relay-Route: TOR`; there is no direct
-  WSS route or fallback.
-- **No plaintext:** only opaque KeyPackages/envelopes are stored; message
-  plaintext and MLS keys never leave the phones.
-- **Metadata:** the relay sees handles, bearer tokens (on authenticated TLS
-  connections), timing, envelope sizes/counts and Tor hidden-service traffic; it
-  does not see client IP addresses directly. Tokens are stored only as SHA-256
-  hashes in config, but are presented as bearer tokens over each connection.
-- **TTL:** default candidate TTL is 7 days (604800 s); adjust per test round and
-  document.
-- **Not production hardened yet:** no rate limits, abuse-report handling,
-  server-enforced Friends-only consent/revocation, monitoring, key rotation or
-  production backup/restore process. Do not expose publicly or reuse production
-  secrets/domains. For production promotion, deploy a dedicated hardened relay
-  with its own domain/onion/certificate plan and re-review the threat model.
-- **Teardown:** stop the service, delete `/var/lib/ss-torrelay` and tokens/config,
-  retire the onion/certs, clear test app storage and revoke test tokens/epochs.
+`gateway.py`, `configure.py`, `test_gateway.py` and `requirements.txt` are the
+previous candidate-only Tor relay experiments. `gateway.py` uses per-handle
+SHA-256 hashed bearer tokens, an explicit test-only wildcard token option and
+`/secure-text/v1` WebSocket envelopes. They remain for host-test reference only.

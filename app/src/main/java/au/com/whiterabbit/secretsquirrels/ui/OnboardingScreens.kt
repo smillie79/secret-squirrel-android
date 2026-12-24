@@ -354,6 +354,11 @@ internal fun MainActivity.renderLocalOnlyNotice(): LinearLayout {
                 data.settings.onboardingDone = true
                 save()
                 syncDirectoryProfile()
+                if (SecureTextBridge.available) {
+                    scheduleSecureSync()
+                    updateSecureSyncService()
+                    requestSecureNotificationPermissionIfNeeded()
+                }
                 consumePendingInviteOrChats()
             })
             col.addView(Ui.textButton(this, "How saving a copy works") {
@@ -446,7 +451,14 @@ internal fun MainActivity.renderUnlock(): LinearLayout {
                                 else -> Dest.Chats
                             }
                             render()
-                            if (data.settings.onboardingDone && hasIdentity) syncDirectoryProfile()
+                            if (data.settings.onboardingDone && hasIdentity) {
+                                syncDirectoryProfile()
+                                if (SecureTextBridge.available) {
+                                    scheduleSecureSync()
+                                    updateSecureSyncService()
+                                    requestSecureNotificationPermissionIfNeeded()
+                                }
+                            }
                         } else {
                             val failedAt = System.currentTimeMillis()
                             val state = store.recordPinFailure(failedAt)

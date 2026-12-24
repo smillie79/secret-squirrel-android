@@ -5,6 +5,7 @@ import au.com.whiterabbit.secretsquirrels.*
 import au.com.whiterabbit.secretsquirrels.deletion.CleanupPendingRecord
 import au.com.whiterabbit.secretsquirrels.deletion.LocalWipeResult
 import au.com.whiterabbit.secretsquirrels.identity.IdentityKeyStore
+import au.com.whiterabbit.secretsquirrels.messaging.SecureSyncConfigStore
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextBridge
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
@@ -510,7 +511,8 @@ class VaultStore(context: Context) {
         val tempRemoved = cleanupTempVerified()
         val identityKeyAbsent = IdentityKeyStore.deleteKey()
         val vaultKeyAbsent = deleteVaultKey()
-        val secureTextRemoved = SecureTextBridge.wipeAll(appContext)
+        val syncConfigRemoved = SecureSyncConfigStore.deleteAll(appContext)
+        val secureTextRemoved = SecureTextBridge.wipeAll(appContext) && syncConfigRemoved
         dataKey?.fill(0)
         dataKey = null
         clearPin()

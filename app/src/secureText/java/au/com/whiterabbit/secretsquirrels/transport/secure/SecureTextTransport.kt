@@ -1,0 +1,62 @@
+package au.com.whiterabbit.secretsquirrels.transport.secure
+
+import android.content.Context
+import au.com.whiterabbit.secretsquirrels.transport.SecureTextPairResult
+import au.com.whiterabbit.secretsquirrels.transport.SecureTextPeer
+import au.com.whiterabbit.secretsquirrels.transport.SecureTextQueueResult
+import au.com.whiterabbit.secretsquirrels.transport.SecureTextStatus
+import au.com.whiterabbit.secretsquirrels.transport.SecureTextSyncResult
+import au.com.whiterabbit.secretsquirrels.transport.SecureTextTransport as SecureTextTransportContract
+
+/** Reflective bridge entry point compiled only into the secure-text candidate build. */
+object SecureTextTransport : SecureTextTransportContract {
+    private val implementation = SecureTextTransportImpl(InternetRelayClient())
+
+    override fun localFingerprint(context: Context, handle: String): String? =
+        implementation.localFingerprint(context, handle)
+
+    override fun saveToken(context: Context, handle: String, token: String): Boolean =
+        implementation.saveToken(context, handle, token)
+
+    override fun hasToken(context: Context, handle: String): Boolean =
+        implementation.hasToken(context, handle)
+
+    override fun publishPairing(context: Context, handle: String): SecureTextPairResult =
+        implementation.publishPairing(context, handle)
+
+    override fun pairWith(
+        context: Context,
+        handle: String,
+        peerHandle: String,
+        peerFingerprint: String
+    ): SecureTextPairResult = implementation.pairWith(context, handle, peerHandle, peerFingerprint)
+
+    override fun queueText(
+        context: Context,
+        handle: String,
+        peerHandle: String,
+        peerFingerprint: String,
+        text: String
+    ): SecureTextQueueResult = implementation.queueText(
+        context, handle, peerHandle, peerFingerprint, text
+    )
+
+    override fun sync(
+        context: Context,
+        handle: String,
+        readReceiptsEnabled: Boolean,
+        peers: List<SecureTextPeer>
+    ): SecureTextSyncResult = implementation.sync(context, handle, readReceiptsEnabled, peers)
+
+    override fun markRead(
+        context: Context,
+        handle: String,
+        envelopeIds: List<String>,
+        readReceiptsEnabled: Boolean
+    ): SecureTextSyncResult = implementation.markRead(context, handle, envelopeIds, readReceiptsEnabled)
+
+    override fun statuses(context: Context, handle: String): List<SecureTextStatus> =
+        implementation.statuses(context, handle)
+
+    override fun wipeAll(context: Context): Boolean = implementation.wipeAll(context)
+}

@@ -22,7 +22,9 @@ data class SecureTextQueueResult(
     val ok: Boolean,
     val envelopeId: String = "",
     val state: String = "",
-    val message: String = ""
+    val message: String = "",
+    val paired: Boolean = false,
+    val peerFingerprint: String = ""
 )
 
 data class SecureTextPairResult(
@@ -44,13 +46,14 @@ data class SecureTextSyncResult(
 )
 
 /**
- * Production seam for the minimal 0.3.0 Tor secure-text transport.
+ * Production seam for the minimal 0.3.0 encrypted internet messaging transport.
  *
- * Default builds compile only the no-op bridge and do not contain OpenMLS,
- * Tor transport code or lab configuration. The candidate build (`-PssTorCandidate=true`)
- * adds the implementation in `au.com.whiterabbit.secretsquirrels.transport.tor`
- * and it is loaded once via reflection. If the class is absent, the app keeps
- * its local-only preview behaviour and never advertises message delivery.
+ * Default builds compile only the no-op bridge and do not contain OpenMLS or
+ * relay transport code. The candidate build (`-PssTorCandidate=true`, kept for
+ * build-script compatibility) adds the implementation in
+ * `au.com.whiterabbit.secretsquirrels.transport.secure`, loaded once via
+ * reflection. If the class is absent, the app keeps its local-only preview
+ * behaviour and never advertises message delivery.
  */
 interface SecureTextTransport {
     fun localFingerprint(context: Context, handle: String): String?
@@ -88,7 +91,7 @@ interface SecureTextTransport {
 
 object SecureTextBridge {
     private const val IMPLEMENTATION =
-        "au.com.whiterabbit.secretsquirrels.transport.tor.TorSecureTextTransport"
+        "au.com.whiterabbit.secretsquirrels.transport.secure.SecureTextTransport"
     private const val UNAVAILABLE = "Secure text is not available in this build."
 
     private val implementation: SecureTextTransport? = try {
