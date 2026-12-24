@@ -124,6 +124,26 @@ class GatewayTests(unittest.TestCase):
         self.assertNotIn(self.token_a, config_text)
         self.assertNotIn(self.token_b, config_text)
 
+    def test_wildcard_token_is_explicit_test_only_fallback(self):
+        wildcard = Path(self.tmp.name) / "wildcard.json"
+        wildcard.write_text(
+            json.dumps({"*": token_hash(self.token_a)}), encoding="utf-8"
+        )
+        gateway = Gateway(
+            str(Path(self.tmp.name) / "wildcard.db"),
+            3600,
+            load_config(str(wildcard)),
+            303,
+        )
+        self.addCleanup(gateway.close)
+        self.assertEqual(
+            "#anyhandle",
+            gateway.authorize("TOR", "#anyhandle", "Bearer " + self.token_a),
+        )
+        self.assertIsNone(gateway.authorize("TOR", "bad handle", "Bearer " + self.token_a))
+        self.assertIsNone(gateway.authorize("TOR", "#anyhandle", "Bearer " + self.token_b))
+        self.assertEqual({}, gateway.execute("#anyhandle", self.request("health")))
+
     def test_config_validation(self):
         bad = Path(self.tmp.name) / "bad.json"
         bad.write_text(json.dumps({"#alpha": "not-a-hash"}), encoding="utf-8")
