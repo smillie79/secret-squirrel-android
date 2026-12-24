@@ -163,7 +163,11 @@ data class Contact(
     /** Explicit friend. Existing contacts default to true so upgrades stay connected. */
     var isFriend: Boolean = true,
     /** True when this contact was admitted through an invite link. */
-    var invited: Boolean = false
+    var invited: Boolean = false,
+    /** True after a Tor secure-text MLS group is established with this contact. */
+    var secureTextPaired: Boolean = false,
+    /** The contact's MLS identity fingerprint for the secure-text group (64 hex). */
+    var secureTextFingerprint: String = ""
 ) {
     fun label(): String = displayName.ifBlank { handle.ifBlank { "Secret Squirrel" } }
 
@@ -189,6 +193,8 @@ data class Contact(
         .put("comsendWarningAcknowledged", comsendWarningAcknowledged)
         .put("isFriend", isFriend)
         .put("invited", invited)
+        .put("secureTextPaired", secureTextPaired)
+        .put("secureTextFingerprint", secureTextFingerprint)
 
     companion object {
         fun fromJson(o: JSONObject): Contact = Contact(
@@ -210,7 +216,9 @@ data class Contact(
             platform = o.optString("platform", "ss").ifBlank { "ss" },
             comsendWarningAcknowledged = o.optBoolean("comsendWarningAcknowledged"),
             isFriend = o.optBoolean("isFriend", true),
-            invited = o.optBoolean("invited")
+            invited = o.optBoolean("invited"),
+            secureTextPaired = o.optBoolean("secureTextPaired"),
+            secureTextFingerprint = o.optString("secureTextFingerprint")
         )
     }
 }
@@ -225,7 +233,9 @@ data class Message(
     var durationSeconds: Int = 0,
     var outgoing: Boolean = true,
     var timestamp: Long = System.currentTimeMillis(),
-    var state: String = "local"
+    var state: String = "local",
+    /** MLS envelope id for a Tor secure-text message; blank for local-only messages. */
+    var secureRef: String = ""
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("id", id)
@@ -238,6 +248,7 @@ data class Message(
         .put("outgoing", outgoing)
         .put("timestamp", timestamp)
         .put("state", state)
+        .put("secureRef", secureRef)
 
     companion object {
         fun fromJson(o: JSONObject): Message = Message(
@@ -250,7 +261,8 @@ data class Message(
             durationSeconds = o.optInt("durationSeconds"),
             outgoing = o.optBoolean("outgoing", true),
             timestamp = o.optLong("timestamp", System.currentTimeMillis()),
-            state = o.optString("state", "local")
+            state = o.optString("state", "local"),
+            secureRef = o.optString("secureRef")
         )
     }
 }

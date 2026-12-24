@@ -1,0 +1,173 @@
+package au.com.whiterabbit.secretsquirrels.transport
+
+import android.content.Context
+
+data class SecureTextPeer(
+    val handle: String,
+    val fingerprint: String = ""
+)
+
+data class SecureTextInbound(
+    val envelopeId: String,
+    val fromHandle: String,
+    val text: String
+)
+
+data class SecureTextStatus(
+    val envelopeId: String,
+    val state: String
+)
+
+data class SecureTextQueueResult(
+    val ok: Boolean,
+    val envelopeId: String = "",
+    val state: String = "",
+    val message: String = ""
+)
+
+data class SecureTextPairResult(
+    val ok: Boolean,
+    val localFingerprint: String = "",
+    val peerFingerprint: String = "",
+    val message: String = "",
+    val published: Boolean = false
+)
+
+data class SecureTextSyncResult(
+    val ok: Boolean,
+    val inbound: List<SecureTextInbound> = emptyList(),
+    val statuses: List<SecureTextStatus> = emptyList(),
+    val pairedPeers: List<SecureTextPeer> = emptyList(),
+    val rejectedCount: Int = 0,
+    val outboundSent: Int = 0,
+    val message: String = ""
+)
+
+/**
+ * Production seam for the minimal 0.3.0 Tor secure-text transport.
+ *
+ * Default builds compile only the no-op bridge and do not contain OpenMLS,
+ * Tor transport code or lab configuration. The candidate build (`-PssTorCandidate=true`)
+ * adds the implementation in `au.com.whiterabbit.secretsquirrels.transport.tor`
+ * and it is loaded once via reflection. If the class is absent, the app keeps
+ * its local-only preview behaviour and never advertises message delivery.
+ */
+interface SecureTextTransport {
+    fun localFingerprint(context: Context, handle: String): String?
+    fun saveToken(context: Context, handle: String, token: String): Boolean
+    fun hasToken(context: Context, handle: String): Boolean
+    fun publishPairing(context: Context, handle: String): SecureTextPairResult
+    fun pairWith(
+        context: Context,
+        handle: String,
+        peerHandle: String,
+        peerFingerprint: String
+    ): SecureTextPairResult
+    fun queueText(
+        context: Context,
+        handle: String,
+        peerHandle: String,
+        peerFingerprint: String,
+        text: String
+    ): SecureTextQueueResult
+    fun sync(
+        context: Context,
+        handle: String,
+        readReceiptsEnabled: Boolean,
+        peers: List<SecureTextPeer>
+    ): SecureTextSyncResult
+    fun markRead(
+        context: Context,
+        handle: String,
+        envelopeIds: List<String>,
+        readReceiptsEnabled: Boolean
+    ): SecureTextSyncResult
+    fun statuses(context: Context, handle: String): List<SecureTextStatus>
+    fun wipeAll(context: Context): Boolean
+}
+
+object SecureTextBridge {
+    private const val IMPLEMENTATION =
+        "au.com.whiterabbit.secretsquirrels.transport.tor.TorSecureTextTransport"
+    private const val UNAVAILABLE = "Secure text is not available in this build."
+
+    private val implementation: SecureTextTransport? = try {
+        val type = Class.forName(IMPLEMENTATION)
+        val field = type.getDeclaredField("INSTANCE").apply { isAccessible = true }
+        field.get(null) as? SecureTextTransport
+    } catch (_: Throwable) {
+        null
+    }
+
+    val available: Boolean
+        get() = implementation != null
+
+    fun localFingerprint(context: Context, handle: String): String? =
+        runCatching { implementation?.localFingerprint(context, handle) }.getOrNull()
+
+    fun saveToken(context: Context, handle: String, token: String): Boolean =
+        runCatching { implementation?.saveToken(context, handle, token) == true }.getOrDefault(false)
+
+    fun hasToken(context: Context, handle: String): Boolean =
+        runCatching { implementation?.hasToken(context, handle) == true }.getOrDefault(false)
+
+    fun publishPairing(context: Context, handle: String): SecureTextPairResult =
+        runCatching {
+            implementation?.publishPairing(context, handle)
+                ?: SecureTextPairResult(false, message = UNAVAILABLE)
+        }.getOrElse { SecureTextPairResult(false, message = "Could not publish pairing code.") }
+
+    fun pairWith(
+        context: Context,
+        handle: String,
+        peerHandle: String,
+        peerFingerprint: String
+    ): SecureTextPairResult =
+        runCatching {
+            implementation?.pairWith(context, handle, peerHandle, peerFingerprint)
+                ?: SecureTextPairResult(false, message = UNAVAILABLE)
+        }.getOrElse { SecureTextPairResult(false, message = "Could not pair secure text.") }
+
+    fun queueText(
+        context: Context,
+        handle: String,
+        peerHandle: String,
+        peerFingerprint: String,
+        text: String
+    ): SecureTextQueueResult =
+        runCatching {
+            implementation?.queueText(context, handle, peerHandle, peerFingerprint, text)
+                ?: SecureTextQueueResult(false, message = UNAVAILABLE)
+        }.getOrElse { SecureTextQueueResult(false, message = "Could not queue secure text.") }
+
+    fun sync(
+        context: Context,
+        handle: String,
+        readReceiptsEnabled: Boolean,
+        peers: List<SecureTextPeer>
+    ): SecureTextSyncResult =
+        runCatching {
+            implementation?.sync(context, handle, readReceiptsEnabled, peers)
+                ?: SecureTextSyncResult(false, message = UNAVAILABLE)
+        }.getOrElse { SecureTextSyncResult(false, message = "Could not sync secure text.") }
+
+    fun markRead(
+        context: Context,
+        handle: String,
+        envelopeIds: List<String>,
+        readReceiptsEnabled: Boolean
+    ): SecureTextSyncResult =
+        runCatching {
+            implementation?.markRead(context, handle, envelopeIds, readReceiptsEnabled)
+                ?: SecureTextSyncResult(false, message = UNAVAILABLE)
+        }.getOrElse { SecureTextSyncResult(false, message = "Could not mark secure text read.") }
+
+    fun statuses(context: Context, handle: String): List<SecureTextStatus> =
+        runCatching { implementation?.statuses(context, handle).orEmpty() }.getOrDefault(emptyList())
+
+    fun wipeAll(context: Context): Boolean =
+        runCatching {
+            val impl = implementation ?: return@runCatching true
+            impl.wipeAll(context)
+        }.getOrDefault(false)
+}

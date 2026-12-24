@@ -100,6 +100,7 @@ class MainActivity : AppCompatActivity() {
         data class Report(val contactId: String) : Dest()
         data class CallScreen(val contactId: String, val video: Boolean) : Dest()
         data class VoiceRecorder(val chatId: String) : Dest()
+        data class SecureSetup(val contactId: String) : Dest()
     }
 
     internal lateinit var store: VaultStore
@@ -122,6 +123,12 @@ class MainActivity : AppCompatActivity() {
     internal var identityDeletionInProgress = false
     /** Non-null while failed/interrupted deletion blocks all onboarding until retried. */
     internal var cleanupBlocked: CleanupBlockState? = null
+    internal var secureTextSetupMessage = ""
+    internal var secureTextTokenReplace = false
+    @Volatile
+    internal var secureSyncInFlight = false
+    @Volatile
+    internal var secureSyncQueued = false
     @Volatile
     internal var nearbyRevealInFlight = false
     internal var nearbyFlowGeneration = 0
@@ -393,6 +400,10 @@ class MainActivity : AppCompatActivity() {
         if (cleanupBlocked == null && data.settings.onboardingDone && hasIdentity && sessionUnlocked && data.settings.directorySyncPending) {
             syncDirectoryProfile()
         }
+        if (cleanupBlocked == null && hasIdentity && sessionUnlocked) {
+            (current as? Dest.ChatScreen)?.let { syncOnChatOpen(it.chatId) }
+            if (current is Dest.SecureSetup) scheduleSecureSync()
+        }
     }
 
     override fun onStop() {
@@ -473,6 +484,7 @@ class MainActivity : AppCompatActivity() {
             is Dest.Report -> renderReport(dest.contactId)
             is Dest.CallScreen -> renderCallScreen(dest.contactId, dest.video)
             is Dest.VoiceRecorder -> renderVoiceRecorder(dest.chatId)
+            is Dest.SecureSetup -> renderSecureSetup(dest.contactId)
         }
         root.addView(view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT))
         setContentView(root)
@@ -813,8 +825,25 @@ class MainActivity : AppCompatActivity() {
     internal fun userIsTyping(): Boolean = (currentFocus as? EditText)?.text?.isNotEmpty() == true
 
     /** Both people's fingerprints combined; null until both full fingerprints are known. */
-    internal fun safetyNumberFor(contact: Contact): String? =
-        SafetyNumbers.digits(data.identity.fingerprint, data.identity.handle, contact.fingerprint, contact.handle)
+    internal fun safetyNumberFor(contact: Contact): String? {
+        if (contact.secureTextPaired) {
+            val localMls = SecureTextBridge.localFingerprint(this, data.identity.handle)
+            if (localMls != null && SafetyNumbers.isFullFingerprint(contact.secureTextFingerprint)) {
+                return SafetyNumbers.digits(
+                    localMls,
+                    data.identity.handle,
+                    contact.secureTextFingerprint,
+                    contact.handle
+                )
+            }
+        }
+        return SafetyNumbers.digits(
+            data.identity.fingerprint,
+            data.identity.handle,
+            contact.fingerprint,
+            contact.handle
+        )
+    }
 
     // -------------------------------------------------------------- avatars
 

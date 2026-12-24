@@ -5,6 +5,7 @@ import au.com.whiterabbit.secretsquirrels.*
 import au.com.whiterabbit.secretsquirrels.deletion.CleanupPendingRecord
 import au.com.whiterabbit.secretsquirrels.deletion.LocalWipeResult
 import au.com.whiterabbit.secretsquirrels.identity.IdentityKeyStore
+import au.com.whiterabbit.secretsquirrels.transport.SecureTextBridge
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -491,6 +492,7 @@ class VaultStore(context: Context) {
                 identityKeyAbsent = false,
                 vaultKeyAbsent = false,
                 pendingMarkerCleared = false,
+                secureTextRemoved = false,
             )
         }
         runCatching { atomicVault.delete() }
@@ -508,13 +510,14 @@ class VaultStore(context: Context) {
         val tempRemoved = cleanupTempVerified()
         val identityKeyAbsent = IdentityKeyStore.deleteKey()
         val vaultKeyAbsent = deleteVaultKey()
+        val secureTextRemoved = SecureTextBridge.wipeAll(appContext)
         dataKey?.fill(0)
         dataKey = null
         clearPin()
         locked = null
         val coreSuccess = vaultFilesRemoved && mediaRemoved && unreadableVaultRemoved &&
             unreadableMediaRemoved && pinAttemptsRemoved && lockPrefsRemoved && tempRemoved &&
-            identityKeyAbsent && vaultKeyAbsent
+            identityKeyAbsent && vaultKeyAbsent && secureTextRemoved
         // Keep the retry marker on failure; clear and verify it only after a clean wipe.
         val markerCleared = if (coreSuccess) clearPendingCleanup() else true
         return LocalWipeResult(
@@ -528,6 +531,7 @@ class VaultStore(context: Context) {
             identityKeyAbsent = identityKeyAbsent,
             vaultKeyAbsent = vaultKeyAbsent,
             pendingMarkerCleared = markerCleared,
+            secureTextRemoved = secureTextRemoved,
         )
     }
 

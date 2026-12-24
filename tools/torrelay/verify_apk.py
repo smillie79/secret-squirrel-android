@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Verify the built 0.3.0 Tor-candidate APK identity and included native libraries."""
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import subprocess
+import sys
+import zipfile
+from pathlib import Path
+
+
+def find_aapt2() -> str:
+    home = Path(os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or "")
+    versions = sorted((home / "build-tools").glob("*"))
+    for version in reversed(versions):
+        candidate = version / "aapt2"
+        if candidate.is_file():
+            return str(candidate)
+    found = subprocess.run(["which", "aapt2"], text=True, capture_output=True)
+    if found.returncode == 0 and found.stdout.strip():
+        return found.stdout.strip()
+    raise SystemExit("aapt2 not found")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--apk", required=True)
+    parser.add_argument("--mode", choices=["candidate", "default"], required=True)
+    args = parser.parse_args()
+    apk = Path(args.apk)
+    if not apk.is_file():
+        print(f"APK not found: {apk}", file=sys.stderr)
+        return 2
+    badging = subprocess.check_output(
+        [find_aapt2(), "dump", "badging", str(apk)], text=True
+    )
+    package_match = re.search(
+        r"package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'", badging
+    )
+    if not package_match:
+        print("Could not parse APK package metadata", file=sys.stderr)
+        return 2
+    package, version_code_text, version_name = package_match.groups()
+    version_code = int(version_code_text)
+    with zipfile.ZipFile(apk) as archive:
+        names = set(archive.namelist())
+    native = sorted(name for name in names if name.startswith("lib/") and name.endswith(".so"))
+    result = {
+        "apk": str(apk),
+        "package": package,
+        "version_code": version_code,
+        "version_name": version_name,
+        "native_libs": native,
+    }
+    failures = []
+    if args.mode == "candidate":
+        if package != "au.com.whiterabbit.secretsquirrels.candidate":
+            failures.append("unexpected candidate package id")
+        if version_code != 11 or version_name != "0.3.0-candidate":
+            failures.append("unexpected candidate version identity")
+        for required in (
+            "lib/arm64-v8a/libss_mls.so",
+            "lib/x86_64/libss_mls.so",
+            "lib/arm64-v8a/libjnidispatch.so",
+            "lib/x86_64/libjnidispatch.so",
+        ):
+            if required not in names:
+                failures.append(f"missing native library {required}")
+    else:
+        if package != "au.com.whiterabbit.secretsquirrels":
+            failures.append("unexpected default package id")
+        if any("libss_mls.so" in name for name in native):
+            failures.append("default build must not include the OpenMLS native library")
+    result["failures"] = failures
+    result["status"] = "PASS" if not failures else "FAIL"
+    import json
+    print(json.dumps(result, indent=2))
+    return 0 if not failures else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

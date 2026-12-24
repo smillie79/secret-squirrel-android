@@ -9,6 +9,7 @@ Private messaging, calls, photos and attachments for Android. Production 0.2.8 i
 | **Production** | `main`, `release/0.2.8`, tag `v0.2.8` (`6bef9a4`) | 0.2.8 (10) on Play production and internal testing | Local-first preview: encrypted on-device vault, local chats, directory search and Nearby discovery. No message relay and no operational E2EE transport. |
 | **Release candidate / next** | `development/0.3.0` | 0.2.9 foundation (not uploaded to Play) | Maintainability foundation: component split, CI, engineering gates and review fixes. Same product boundary as 0.2.8; no Play release. |
 | **Active development** | `development/0.3.0` | 0.3.0 encrypted messaging (not released) | OpenMLS (RFC 9420) integration spike, temporary relay, two-device delivery and offline-recovery evaluation. Not operational E2EE until every gate passes. |
+| **Production candidate (Tor text only)** | `production-candidate/0.3.0-tor-text` | 0.3.0-candidate (11), separate `.candidate` package; not released or uploaded | Minimal one-to-one Tor text path wired into the production chat UI and vault, with OpenMLS, per-row encrypted SQLite ledger and a Tor-only relay client/gateway. Candidate-only build flag `-PssTorCandidate=true`; no background push, attachments, calls or 7E extras. Requires physical validation, relay deployment, independent review and Play declarations before promotion. |
 
 - **App name:** Secret Squirrel
 - **Package:** `au.com.whiterabbit.secretsquirrels`
@@ -80,8 +81,9 @@ It has its own identity, keys, contact list and local vault, separate from Comse
 
 See [docs/SPEC.md](docs/SPEC.md) and [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
 
-- Complete the OpenMLS (RFC 9420) 0.3.0 integration spike: licensing review, Android arm64-v8a/x86_64 build, RFC 9420 vectors, two-device encrypted exchange, temporary relay, offline recovery and production verification. Library selection is recorded in ADR-0001; no library dependency is committed to the app yet.
-- The production 0.2.8 release stays frozen at `6bef9a4` on `main` and `release/0.2.8`; `development/0.3.0` is the active development line for the 0.2.9 foundation and 0.3.0 encrypted messaging work.
+- Complete the OpenMLS (RFC 9420) 0.3.0 integration spike: licensing review, Android arm64-v8a/x86_64 build, RFC 9420 vectors, two-device encrypted exchange, temporary relay, offline recovery and production verification. Library selection is recorded in ADR-0001; no library dependency is committed to the default app yet (candidate builds opt in through `tools/torrelay/torcandidate.gradle`).
+- The production candidate branch `production-candidate/0.3.0-tor-text` adds the minimal Tor-text production path (chat UI/vault integration, OpenMLS, encrypted SQLite ledger, candidate relay). It is not released and does not change the 0.2.8 claim; see `docs/0.3.0-TOR-TEXT-CANDIDATE.md` for its scope and remaining gates.
+- The production 0.2.8 release stays frozen at `6bef9a4` on `main` and `release/0.2.8`; `development/0.3.0` remains the active development line.
 - Message relay for encrypted envelope delivery, abuse-report transmission, IP recording/restriction and server-enforced blocks (the directory is connected for people search only; relay-side Friends-only enforcement is not built yet).
 - Comsend bridge and Comsend-side opt-in discovery, with enforced Comsend-side recording of mixed chats and only the documented data withheld.
 - Peer-to-peer WebRTC voice/video calls with authenticated signalling; no recording anywhere.

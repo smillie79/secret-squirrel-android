@@ -1,0 +1,26 @@
+// Applied by app/build.gradle only when -PssTorCandidate=true.
+// Kept in a separate script so default builds and Lint's dependency detector
+// continue to analyse the unchanged production dependency block.
+if (project.findProperty("ssMlsSpike")?.toString() == "true") {
+    throw new GradleException("Use either -PssTorCandidate=true or -PssMlsSpike=true, not both")
+}
+def cfg = rootProject.file(".torcandidate-local")
+if (!new File(cfg, "TorRelayConfig.kt").isFile()) {
+    throw new GradleException("Run tools/torrelay/configure.py first")
+}
+android.defaultConfig.applicationIdSuffix = ".candidate"
+android.defaultConfig.versionCode = 11
+android.defaultConfig.versionName = "0.3.0"
+android.defaultConfig.versionNameSuffix = "-candidate"
+android.defaultConfig.ndk.abiFilters "arm64-v8a", "x86_64"
+android.sourceSets.main.java.srcDirs += [
+    "${rootDir}/spike/openmls/bindings/kotlin",
+    "src/torCandidate/java",
+    cfg
+]
+android.sourceSets.main.jniLibs.srcDirs += ["${rootDir}/spike/openmls/jniLibs"]
+android.sourceSets.androidTest.java.srcDir("src/torCandidateAndroidTest/java")
+dependencies {
+    implementation 'net.java.dev.jna:jna:5.19.1@aar'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+}
