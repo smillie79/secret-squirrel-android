@@ -13,6 +13,7 @@ import android.speech.*;
 import android.speech.tts.*;
 import android.view.*;
 import android.widget.*;
+import au.com.whiterabbit.secretsquirrels.mlsdev.transparency.Transparency;
 import java.util.*;
 import org.json.JSONObject;
 
@@ -100,12 +101,16 @@ public final class AssistLabActivity extends Activity implements SensorEventList
         if(!contacts.isEmpty()){
             text("Emergency test group · "+String.join(", ",contacts));
             button("Start emergency check",()->new AlertDialog.Builder(this).setMessage(
-                "Start a simulated check for all listed contacts? "+(flag("manual")?"No recognised answer within 60 seconds creates an unconfirmed local test.":"No automatic escalation."))
+                "Start a simulated check for all listed contacts? "+(flag("manual")?"No recognised answer within 60 seconds creates an unconfirmed local test.":"No automatic escalation.")
+                +"\n\n"+Transparency.info(Transparency.Feature.EMERGENCY_ASSISTANCE,
+                    Transparency.InstalledBuild.TOR_LAB).text)
                 .setPositiveButton("Start test",(d,i)->start(false)).setNegativeButton("Cancel",null).show());
             button("Need a lift",()->{pickup=new Pickup(contacts);pickupEnd=mono()+120000;ask();});
             button("Simulate possible fall",()->{if(flag("fall")) start(true);else note("Fall checks are off");});
         }else text("Add trusted test contacts first. Use aliases and synthetic data.");
         button("Public SOS · preview only",this::publicPage);
+        button("Safety & privacy information",()->startActivity(new android.content.Intent(this,
+            au.com.whiterabbit.secretsquirrels.mlsdev.transparency.TransparencyActivity.class)));
         button("Permissions for optional voice and GPS",()->requestPermissions(new String[]{
             Manifest.permission.RECORD_AUDIO,Manifest.permission.ACCESS_COARSE_LOCATION,Manifest.permission.ACCESS_FINE_LOCATION},4));
         hint=text("");monitor();
@@ -146,15 +151,45 @@ public final class AssistLabActivity extends Activity implements SensorEventList
                 for(int i=0;i<ids.length;i++)p.put(ids[i],opts[i].isChecked());
                 Assist.require(!opts[8].isChecked() || opts[6].isChecked());
                 Assist.require(!used.isEmpty()||!(opts[6].isChecked()||opts[7].isChecked()||opts[8].isChecked()));
-                store.save(p);load();menu();
+                for(Transparency.Feature feature:Transparency.Feature.values())
+                    if(prefs.optBoolean("ack_"+feature.name(),false))p.put("ack_"+feature.name(),true);
+                List<Transparency.Feature> needs=new ArrayList<>();
+                boolean oldGps=flag("gps"),oldFall=flag("fall")||flag("autoFall");
+                boolean oldEscalation=flag("manual")||flag("autoFall");
+                if(opts[0].isChecked()&&!oldGps&&!prefs.optBoolean("ack_LOCATION",false))
+                    needs.add(Transparency.Feature.LOCATION);
+                if((opts[6].isChecked()||opts[8].isChecked())&&!oldFall
+                    &&!prefs.optBoolean("ack_FALL_DETECTION",false))
+                    needs.add(Transparency.Feature.FALL_DETECTION);
+                if((opts[7].isChecked()||opts[8].isChecked())&&!oldEscalation
+                    &&!prefs.optBoolean("ack_EMERGENCY_ASSISTANCE",false))
+                    needs.add(Transparency.Feature.EMERGENCY_ASSISTANCE);
+                if(needs.isEmpty())saveChoices(p);else confirmChoices(p,needs,0);
             }catch(Exception e){note("Check distinct aliases, callback and fall options. Settings could not be saved.");}
         });
         button("Discard",this::menu);reset();
+    }
+    private void saveChoices(JSONObject p){
+        try{store.save(p);load();menu();}
+        catch(Exception e){note("Check distinct aliases, callback and fall options. Settings could not be saved.");}
+    }
+    private void confirmChoices(JSONObject p,List<Transparency.Feature> needs,int index){
+        if(index>=needs.size()){saveChoices(p);return;}
+        Transparency.Feature feature=needs.get(index);
+        Transparency.Disclosure disclosure=Transparency.info(feature,Transparency.InstalledBuild.TOR_LAB);
+        new AlertDialog.Builder(this).setTitle(disclosure.label).setMessage(disclosure.dialogText())
+            .setNegativeButton("Cancel",null)
+            .setPositiveButton("I understand - enable",(d,w)->{
+                try{p.put("ack_"+feature.name(),true);}catch(Exception ignored){}
+                confirmChoices(p,needs,index+1);
+            }).show();
     }
     private void note(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
     private void publicPage(){
         pauseMotion();page("Public alert simulator");
         text("Unencrypted and unverified. Anyone nearby could read it. No contacts, callback or medical profile included.");
+        text(Transparency.info(Transparency.Feature.PUBLIC_EMERGENCY,
+            Transparency.InstalledBuild.TOR_LAB).text);
         EditText cap=field("Usable text bytes after link overhead","45");
         cap.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         CheckBox share=check("Include current coordinates in this preview",false);

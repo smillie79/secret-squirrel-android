@@ -1,0 +1,127 @@
+{
+  "schema": "secret-squirrel-safety-claims-v1",
+  "engineering_requirement": "Every user-visible safety or privacy claim must correspond to an implemented behaviour and a verifiable test.",
+  "max_disclosure_chars": 200,
+  "max_disclosure_sentences": 2,
+  "features": [
+    {
+      "id": "EMERGENCY_ASSISTANCE",
+      "label": "Emergency assistance",
+      "disclosure": "We will try to reach your nominated contacts. Assistance cannot be guaranteed.",
+      "lab_capability": "LAB_DRY_RUN",
+      "production_capability": "NOT_INCLUDED",
+      "behaviour_files": [
+        "app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/assist/AssistLabActivity.java",
+        "app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/assist/Fanout.java"
+      ],
+      "test_files": [
+        "tools/torlab/assist/Lab.java",
+        "tools/torlab/assist/AssistSizingTest.java",
+        "tools/torlab/assist/review_test.py"
+      ],
+      "test_marker": "Synthetic contacts"
+    },
+    {
+      "id": "FALL_DETECTION",
+      "label": "Fall detection",
+      "disclosure": "Your phone may mistake a dropped device for a fall or miss a genuine fall.",
+      "lab_capability": "LAB_DRY_RUN",
+      "production_capability": "NOT_INCLUDED",
+      "behaviour_files": [
+        "app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/assist/Assist.java",
+        "app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/assist/AssistLabActivity.java"
+      ],
+      "test_files": [
+        "tools/torlab/assist/Lab.java",
+        "tools/torlab/assist/AssistSizingTest.java"
+      ],
+      "test_marker": "motion(m,true,true)"
+    },
+    {
+      "id": "WEARABLES",
+      "label": "Wearables",
+      "disclosure": "Selected readings can provide additional information during an emergency. Readings may be inaccurate.",
+      "lab_capability": "CORE_ONLY",
+      "production_capability": "NOT_INCLUDED",
+      "behaviour_files": [
+        "app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/wearable/Wearable.java"
+      ],
+      "test_files": [
+        "tools/torlab/wearable/WearableTest.java"
+      ],
+      "test_marker": "PASS wearable core:"
+    },
+    {
+      "id": "WORKING_ALONE",
+      "label": "Working Alone",
+      "disclosure": "Your nominated contacts can receive an overdue reminder even when your phone loses coverage, once registration is confirmed.",
+      "lab_capability": "CORE_ONLY",
+      "production_capability": "NOT_INCLUDED",
+      "behaviour_files": [
+        "app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/alone/WorkingAlone.java"
+      ],
+      "test_files": [
+        "tools/torlab/alone/WorkingAloneTest.java"
+      ],
+      "test_marker": "independent recipient timers"
+    },
+    {
+      "id": "OFFLINE_CONNECTIVITY",
+      "label": "Offline connectivity",
+      "disclosure": "Messages may travel through participating devices. Delivery may be delayed or unsuccessful.",
+      "lab_capability": "CORE_ONLY",
+      "production_capability": "NOT_INCLUDED",
+      "behaviour_files": [
+        "app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/offline/OfflineConnectivity.java"
+      ],
+      "test_files": [
+        "tools/torlab/offline/Lab.java",
+        "tools/torlab/offline/verify.py"
+      ],
+      "test_marker": "9000 delivery and receipt outcomes"
+    },
+    {
+      "id": "LOCATION",
+      "label": "Location",
+      "disclosure": "Your location is used for the selected purpose. You control when it is shared.",
+      "lab_capability": "LAB_DRY_RUN",
+      "production_capability": "NOT_INCLUDED",
+      "behaviour_files": [
+        "app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/assist/AssistLabActivity.java"
+      ],
+      "test_files": [
+        "app/src/torLabTest/java/au/com/whiterabbit/secretsquirrels/mlsdev/assist/AssistLabInstrumentedTest.kt"
+      ],
+      "test_marker": "approximateLocationOnlyIsSafeAndDoesNotClaimPreciseFix"
+    },
+    {
+      "id": "PUBLIC_EMERGENCY",
+      "label": "Public emergency",
+      "disclosure": "Anyone receiving this transmission may read, copy or imitate it.",
+      "lab_capability": "LAB_DRY_RUN",
+      "production_capability": "NOT_INCLUDED",
+      "behaviour_files": [
+        "app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/assist/PublicTest.java"
+      ],
+      "test_files": [
+        "tools/torlab/assist/Lab.java",
+        "tools/torlab/assist/AssistSizingTest.java"
+      ],
+      "test_marker": "ASCII bytes excluding framing"
+    },
+    {
+      "id": "SATELLITE_AND_LORA",
+      "label": "Satellite and LoRa",
+      "disclosure": "Compatible equipment and available services are required. Additional charges may apply.",
+      "lab_capability": "NOT_INCLUDED",
+      "production_capability": "NOT_INCLUDED",
+      "behaviour_files": [
+        "app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/intl/InternationalEmergency.java"
+      ],
+      "test_files": [
+        "tools/torlab/intl/IntlEmergencyTest.java"
+      ],
+      "test_marker": "112 is terrestrial, not satellite"
+    }
+  ]
+}

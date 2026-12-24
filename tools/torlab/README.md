@@ -371,7 +371,7 @@ manifest and permissions remain unchanged. Host verification: supplied
 `tools/torlab/assist/run.sh` passes **249 Java checks**, **41 Java/Python encodings**,
 **17 pickup paths** and the **42-byte** public medical+location preview; new
 `AssistSizingTest` passes **27 assertions**; `review_test.py` passes **59 Python
-checks**; `test_ci_tools.py` runs **28 host tests**. Actual OpenMLS serialisation
+checks**; `test_ci_tools.py` runs **29 host tests**. Actual OpenMLS serialisation
 (`ss_mls_assist_matrix`) measures 16/24/30/38-byte private payloads, the 34-byte
 full-256-bit-ID receipt and the **45-byte complete wearable profile** at 190 base /
 211 AAD / **228 complete** (fits 230/233 only; 46 -> 292).
@@ -414,12 +414,31 @@ showing calling, and provides bilingual preferred/local-language phrases with
 downloaded-pack override. No location database, live telephony/SMS/satellite integration
 or network calls are included. `tools/torlab/intl/run.sh` passes **86 assertions**.
 
+**Transparency (Milestone 7E.10, ADR-0008 / ADR-0009):** short plain-English
+disclosures for Emergency assistance, Fall detection, Wearables, Working Alone, Offline
+connectivity, Location, Public emergency and Satellite and LoRa live in
+`mlsdev/transparency/Transparency.java` with accurate installed-build capability notes
+(`LAB_DRY_RUN`, `CORE_ONLY`, `NOT_INCLUDED`). `TransparencyActivity` is an unexported
+lab screen with per-feature Info and Enable controls: Info always shows the exact short
+disclosure plus capability note; Enable requires the disclosure dialog and explicit
+confirmation, persists only after confirmation, and not-included features stay disabled.
+Assistance Lab shows disclosures when newly enabling location/fall/emergency assistance
+and on emergency/public preview screens; TextLab and Assistance Lab expose
+**Safety & privacy information** buttons. The project-wide rule
+`Every user-visible safety or privacy claim must correspond to an implemented behaviour
+and a verifiable test` is enforced by `scripts/check_safety_claims.py` against
+`tools/torlab/transparency/claims.json` (behaviour files, test files and markers).
+`tools/torlab/transparency/run.sh` passes **135 assertions**. ADR-0009 records the
+simple-interface target and feature freeze for physical validation.
+
 ```sh
 sh tools/torlab/assist/run.sh
 python3 -B tools/torlab/assist/review_test.py
 sh tools/torlab/wearable/run.sh
 sh tools/torlab/alone/run.sh
 sh tools/torlab/intl/run.sh
+sh tools/torlab/transparency/run.sh
+python3 -B scripts/check_safety_claims.py
 cargo run --locked --manifest-path spike/openmls/rust/Cargo.toml \
   --bin ss_mls_assist_matrix -- tools/torlab/assist/openmls-assist-matrix.csv
 ```
@@ -434,7 +453,8 @@ java -cp "$classes" au.com.whiterabbit.secretsquirrels.mlsdev.assist.AssistSizin
 `verify_apk.py` additionally requires `has_assist_dex`, manifest
 `AssistLabActivity` and the two location permissions in the lab APK, requires
 `has_wearable_dex` for the 7E.7 wearable core, `has_alone_dex` for the 7E.8 Working
-Alone core and `has_intl_dex` for the 7E.9 international emergency core, and rejects all
+Alone core, `has_intl_dex` for the 7E.9 international emergency core and
+`has_transparency_dex` plus unexported `TransparencyActivity` for 7E.10, and rejects all
 of them in default APKs.
 Emulator API 34 `AssistLabInstrumentedTest` covers encrypted profile round-trip/clear,
 dry-run launch, public preview, approximate-location-only permission and the TextLab
