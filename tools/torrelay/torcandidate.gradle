@@ -8,10 +8,17 @@ def cfg = rootProject.file(".torcandidate-local")
 if (!new File(cfg, "TorRelayConfig.kt").isFile()) {
     throw new GradleException("Run tools/torrelay/configure.py first")
 }
-android.defaultConfig.applicationIdSuffix = ".candidate"
+// -PssTorPlayInternal=true builds the same candidate under the production
+// application id and a normal 0.3.0 version for Play internal testing. Keep
+// the default candidate build in the separate .candidate package for
+// side-by-side local testing.
+def playInternal = project.findProperty("ssTorPlayInternal")?.toString() == "true"
 android.defaultConfig.versionCode = 11
 android.defaultConfig.versionName = "0.3.0"
-android.defaultConfig.versionNameSuffix = "-candidate"
+if (!playInternal) {
+    android.defaultConfig.applicationIdSuffix = ".candidate"
+    android.defaultConfig.versionNameSuffix = "-candidate"
+}
 android.defaultConfig.ndk.abiFilters "arm64-v8a", "x86_64"
 android.sourceSets.main.java.srcDirs += [
     "${rootDir}/spike/openmls/bindings/kotlin",

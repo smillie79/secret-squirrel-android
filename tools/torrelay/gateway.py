@@ -59,7 +59,9 @@ def load_config(path: str) -> dict[str, str]:
     require(isinstance(raw, dict) and raw)
     tokens: dict[str, str] = {}
     for handle, token_hash in raw.items():
-        normalized = valid_handle(handle)
+        # "*" is an explicit test-only shared token accepted for any valid
+        # handle. Production deployments must use per-handle entries only.
+        normalized = "*" if handle == "*" else valid_handle(handle)
         require(isinstance(token_hash, str) and bool(HASH_RE.fullmatch(token_hash.lower())))
         require(normalized not in tokens)
         tokens[normalized] = token_hash.lower()
@@ -68,7 +70,7 @@ def load_config(path: str) -> dict[str, str]:
 
 class Gateway:
     def __init__(self, db_path: str, ttl_s: int, tokens: dict[str, str], tor_epoch: int):
-        require(isinstance(ttl_s, int) and 1 <= ttl_s <= 86400)
+        require(isinstance(ttl_s, int) and 1 <= ttl_s <= 604800)
         require(type(tor_epoch) is int and 0 < tor_epoch <= 2**53)
         require(isinstance(tokens, dict) and len(tokens) > 0)
         self.tokens = dict(tokens)
@@ -84,7 +86,9 @@ class Gateway:
         if route_header != ROUTE or not handle_header or not auth_header:
             return None
         handle = handle_header.strip().lower()
-        expected = self.tokens.get(handle)
+        if not HANDLE_RE.fullmatch(handle):
+            return None
+        expected = self.tokens.get(handle) or self.tokens.get("*")
         if expected is None or not auth_header.startswith("Bearer "):
             return None
         token = auth_header[7:]
@@ -109,7 +113,7 @@ class Gateway:
 
     def execute(self, handle: str, request: object) -> dict:
         handle = valid_handle(handle)
-        require(handle in self.tokens)
+        require(handle in self.tokens or "*" in self.tokens)
         require(isinstance(request, dict) and set(request) == {"op", "body", "epoch"})
         require(type(request["epoch"]) is int and request["epoch"] == self.epoch)
         op, body = request["op"], request["body"]

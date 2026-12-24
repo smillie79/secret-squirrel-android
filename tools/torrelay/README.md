@@ -28,6 +28,11 @@ infrastructure**, not a production deployment.
    }
    ```
 
+   For an internal-testing round before tester handles are known, the gateway
+   also accepts an explicit test-only wildcard entry `"*": "<sha256>"` that
+   authenticates any valid handle with one shared test token. Never use the
+   wildcard in a production deployment.
+
 2. Generate a publicly trusted TLS certificate for the relay hostname and a
    second certificate with a different backup key (the client pins both SPKI
    hashes). Point a v3 onion service to `127.0.0.1:9443`.
@@ -56,6 +61,10 @@ infrastructure**, not a production deployment.
 5. Build the candidate APK (`-PssTorCandidate=true`), install Orbot on both
    test phones with loopback SOCKS 9050 and connect. Enter each phone's own
    token once in the **Secure text** setup screen (stored encrypted).
+   For a Play internal-testing build under the production application id and
+   version `0.3.0` (11), add `-PssTorPlayInternal=true` with release signing
+   environment set and verify with
+   `tools/torrelay/verify_apk.py --mode play-internal`.
 
 ## Relay limits and security notes
 
