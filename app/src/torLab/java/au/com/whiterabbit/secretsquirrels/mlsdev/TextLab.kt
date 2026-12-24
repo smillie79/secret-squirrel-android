@@ -252,6 +252,9 @@ class TextLab : Activity() {
                     mode.text="Direct WSS • relay can see IP • enter direct token"
                 }.show()
         }
+        button("Assistance lab (test only)…") {
+            startActivity(android.content.Intent(this, au.com.whiterabbit.secretsquirrels.mlsdev.assist.AssistLabActivity::class.java))
+        }
         val role=CheckBox(this).apply { text="This phone is B (unchecked = A)"; col.addView(this) }
         val readReceipts=CheckBox(this).apply {
             text="Optional encrypted read receipts (off by default; sent on next Receive/Retry)"

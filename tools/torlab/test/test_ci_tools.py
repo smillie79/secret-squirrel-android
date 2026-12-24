@@ -89,11 +89,19 @@ class ApkPolicyTests(unittest.TestCase):
             "package": verify_apk.DEFAULT_PACKAGE,
             "version_name": "0.2.8",
             "launchable_activities": [verify_apk.MAIN_ACTIVITY],
+            "permissions": [
+                "android.permission.RECORD_AUDIO",
+                "android.permission.INTERNET",
+                "android.permission.ACCESS_WIFI_STATE",
+                "android.permission.CHANGE_WIFI_MULTICAST_STATE",
+            ],
             "native_dev_libs": [],
+            "manifest_has_assist_activity": False,
             "has_mlsdev_dex": False,
             "has_offline_dex": False,
             "has_compact_trial_dex": False,
             "has_readiness_dex": False,
+            "has_assist_dex": False,
         }
 
     def lab_info(self):
@@ -101,14 +109,22 @@ class ApkPolicyTests(unittest.TestCase):
             "package": verify_apk.LAB_PACKAGE,
             "version_name": "0.2.8-mlsdev",
             "launchable_activities": [verify_apk.MAIN_ACTIVITY, verify_apk.LAB_ACTIVITY],
+            "permissions": [
+                "android.permission.RECORD_AUDIO",
+                "android.permission.ACCESS_COARSE_LOCATION",
+                "android.permission.ACCESS_FINE_LOCATION",
+                "android.permission.INTERNET",
+            ],
             "native_dev_libs": [
                 "lib/arm64-v8a/libss_mls.so", "lib/arm64-v8a/libjnidispatch.so",
                 "lib/x86_64/libss_mls.so", "lib/x86_64/libjnidispatch.so",
             ],
+            "manifest_has_assist_activity": True,
             "has_mlsdev_dex": True,
             "has_offline_dex": True,
             "has_compact_trial_dex": True,
             "has_readiness_dex": True,
+            "has_assist_dex": True,
         }
 
     def test_default_clean_passes_and_leak_fails(self):
@@ -131,6 +147,20 @@ class ApkPolicyTests(unittest.TestCase):
         readiness["has_readiness_dex"] = True
         failures = verify_apk.check_default(readiness)
         self.assertTrue(any("7E.5" in f for f in failures))
+        assist = self.default_info()
+        assist["has_assist_dex"] = True
+        failures = verify_apk.check_default(assist)
+        self.assertTrue(any("7E.6" in f for f in failures))
+        assist_activity = self.default_info()
+        assist_activity["manifest_has_assist_activity"] = True
+        failures = verify_apk.check_default(assist_activity)
+        self.assertTrue(any("AssistLabActivity" in f for f in failures))
+        assist_permission = self.default_info()
+        assist_permission["permissions"].append(
+            "android.permission.ACCESS_FINE_LOCATION"
+        )
+        failures = verify_apk.check_default(assist_permission)
+        self.assertTrue(any("assistance permission" in f for f in failures))
 
     def test_lab_isolation_policy(self):
         self.assertEqual(verify_apk.check_lab(Path("unused.apk"), self.lab_info(), zipalign=False), [])
@@ -149,6 +179,22 @@ class ApkPolicyTests(unittest.TestCase):
         missing_readiness["has_readiness_dex"] = False
         failures = verify_apk.check_lab(Path("unused.apk"), missing_readiness, zipalign=False)
         self.assertTrue(any("7E.5" in f for f in failures))
+        missing_assist = self.lab_info()
+        missing_assist["has_assist_dex"] = False
+        failures = verify_apk.check_lab(Path("unused.apk"), missing_assist, zipalign=False)
+        self.assertTrue(any("7E.6" in f for f in failures))
+        missing_assist_activity = self.lab_info()
+        missing_assist_activity["manifest_has_assist_activity"] = False
+        failures = verify_apk.check_lab(
+            Path("unused.apk"), missing_assist_activity, zipalign=False
+        )
+        self.assertTrue(any("AssistLabActivity" in f for f in failures))
+        missing_location = self.lab_info()
+        missing_location["permissions"] = ["android.permission.RECORD_AUDIO"]
+        failures = verify_apk.check_lab(
+            Path("unused.apk"), missing_location, zipalign=False
+        )
+        self.assertTrue(any("location permission" in f for f in failures))
 
 
 class LedgerBenchmarkReportTests(unittest.TestCase):
@@ -713,6 +759,150 @@ class BenchmarkReportTests(unittest.TestCase):
         self.assertEqual(report["configs"]["fresh"]["message"]["failures"], 1)
         self.assertIn("message", report["comparison"])
         self.assertNotIn("SECRET_TOKEN_CANARY", json.dumps(report))
+
+
+class AssistHostTests(unittest.TestCase):
+    REPO = HERE.parents[2]
+
+    def test_supplied_assistance_host_suite(self):
+        if shutil.which("java") is None or shutil.which("javac") is None:
+            self.skipTest("JDK not available")
+        result = subprocess.run(
+            ["sh", str(self.REPO / "tools/torlab/assist/run.sh")],
+            capture_output=True, text=True, cwd=str(self.REPO),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for expected in (
+            "Synthetic contacts {Dad=WAIT_ROUTE, Mum=DELIVERED, Alex=RESPONDING}",
+            "Test medical alert with location 42 ASCII bytes excluding framing",
+            "PASS 241 Java checks",
+            "PASS 41 Java/Python encodings, 17 pickup paths and public preview",
+        ):
+            self.assertIn(expected, result.stdout)
+
+    def test_assist_sizing_contract(self):
+        if shutil.which("java") is None or shutil.which("javac") is None:
+            self.skipTest("JDK not available")
+        repo = self.REPO
+        sources = [
+            repo / "app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/assist/Assist.java",
+            repo / "app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/assist/Pickup.java",
+            repo / "app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/assist/PublicTest.java",
+            repo / "tools/torlab/assist/AssistSizingTest.java",
+        ]
+        with tempfile.TemporaryDirectory() as out:
+            compiled = subprocess.run(
+                ["javac", "-d", out] + [str(p) for p in sources],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(compiled.returncode, 0, compiled.stderr)
+            run = subprocess.run(
+                ["java", "-cp", out,
+                 "au.com.whiterabbit.secretsquirrels.mlsdev.assist.AssistSizingTest"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertIn("PASS assist sizing contract: 23 assertions", run.stdout)
+            self.assertIn("16/24/30/38 -> 228 complete", run.stdout)
+
+    def test_python_assist_sizes_and_pickup_map_url(self):
+        code = (
+            "import sys; "
+            f"sys.path.insert(0, {str(self.REPO / 'tools/torlab/assist')!r}); "
+            "import assistant; "
+            "p=assistant.Point(-27.4698,153.0251,12,1799999980); "
+            "print(p.map_url()); "
+            "print(len(assistant.private_test('SOS',True,2,3,42,1800000000,None,''))); "
+            "print(len(assistant.private_test('SOS',True,2,3,42,1800000000,None,'+61400000000'))); "
+            "print(len(assistant.private_test('SOS',True,2,3,42,1800000000,p,''))); "
+            "print(len(assistant.private_test('SOS',True,2,3,42,1800000000,p,'+61400000000')))"
+        )
+        result = subprocess.run(
+            [sys.executable, "-B", "-c", code], capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            result.stdout.strip().splitlines(),
+            [
+                "https://www.google.com/maps/search/?api=1&query=-27.4698000%2C153.0251000",
+                "16", "24", "30", "38",
+            ],
+        )
+
+    def test_assistance_manifest_is_lab_only_and_activity_unexported(self):
+        lab = (self.REPO / "app/src/torLab/AndroidManifest.xml").read_text()
+        main = (self.REPO / "app/src/main/AndroidManifest.xml").read_text()
+        self.assertIn("au.com.whiterabbit.secretsquirrels.mlsdev.assist.AssistLabActivity", lab)
+        self.assertRegex(
+            lab,
+            r'AssistLabActivity"\s+android:exported="false"',
+        )
+        self.assertIn("android.permission.ACCESS_FINE_LOCATION", lab)
+        self.assertIn("android.permission.ACCESS_COARSE_LOCATION", lab)
+        self.assertNotIn("AssistLabActivity", main)
+        self.assertNotIn("ACCESS_FINE_LOCATION", main)
+        self.assertNotIn("ACCESS_COARSE_LOCATION", main)
+        textlab = (
+            self.REPO / "app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/TextLab.kt"
+        ).read_text()
+        self.assertIn("Assistance lab (test only)", textlab)
+        self.assertIn("AssistLabActivity::class.java", textlab)
+
+
+class OpenMlsAssistMatrixTests(unittest.TestCase):
+    def test_assist_payload_sizes_and_full_receipt_serialisation(self):
+        path = HERE.parents[2] / "tools/torlab/assist/openmls-assist-matrix.csv"
+        with path.open(newline="") as handle:
+            rows = list(csv.DictReader(handle))
+        self.assertTrue(rows)
+        self.assertEqual(
+            list(rows[0].keys()),
+            [
+                "kind", "plaintext_bytes", "base_envelope_bytes", "aad_bytes",
+                "aad_envelope_bytes", "outer_hint_bytes", "complete_framed_bytes",
+                "fits_180", "fits_200", "fits_220", "fits_230", "fits_233",
+                "sealed_cap_4096_fits",
+            ],
+        )
+        payloads = [r for r in rows if r["kind"] == "assist_private_payload"]
+        self.assertEqual(
+            [int(r["plaintext_bytes"]) for r in payloads], [16, 24, 30, 38]
+        )
+        for r in payloads:
+            self.assertEqual(
+                (
+                    int(r["base_envelope_bytes"]), int(r["aad_bytes"]),
+                    int(r["aad_envelope_bytes"]), int(r["outer_hint_bytes"]),
+                    int(r["complete_framed_bytes"]),
+                ),
+                (190, 21, 211, 17, 228),
+            )
+            self.assertEqual(
+                [r[f"fits_{b}"] for b in (180, 200, 220, 230, 233)],
+                ["false", "false", "false", "true", "true"],
+            )
+            self.assertEqual(r["sealed_cap_4096_fits"], "true")
+        full = [r for r in rows if r["kind"] == "full_id_receipt"]
+        self.assertEqual(len(full), 1)
+        self.assertEqual(int(full[0]["plaintext_bytes"]), 34)
+        self.assertEqual(int(full[0]["complete_framed_bytes"]), 228)
+        self.assertEqual(
+            int(full[0]["complete_framed_bytes"]),
+            int(payloads[-1]["complete_framed_bytes"]),
+        )
+        boundary = next(r for r in rows if r["kind"] == "padding_64_boundary")
+        self.assertEqual(int(boundary["plaintext_bytes"]), 45)
+        self.assertEqual(int(boundary["complete_framed_bytes"]), 228)
+        overflow = next(
+            r for r in rows if r["kind"] == "padding_64_boundary_overflow"
+        )
+        self.assertEqual(int(overflow["plaintext_bytes"]), 46)
+        self.assertEqual(int(overflow["base_envelope_bytes"]), 254)
+        self.assertEqual(int(overflow["complete_framed_bytes"]), 292)
+        self.assertEqual(
+            [overflow[f"fits_{b}"] for b in (180, 200, 220, 230, 233)],
+            ["false"] * 5,
+        )
 
 
 if __name__ == "__main__":

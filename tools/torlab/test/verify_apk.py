@@ -6,6 +6,7 @@ DEFAULT_PACKAGE = "au.com.whiterabbit.secretsquirrels"
 LAB_PACKAGE = "au.com.whiterabbit.secretsquirrels.mlsdev.torlab"
 MAIN_ACTIVITY = "au.com.whiterabbit.secretsquirrels.MainActivity"
 LAB_ACTIVITY = "au.com.whiterabbit.secretsquirrels.mlsdev.TextLab"
+ASSIST_ACTIVITY = "au.com.whiterabbit.secretsquirrels.mlsdev.assist.AssistLabActivity"
 MLSDEV_DEX_MARKER = b"Lau/com/whiterabbit/secretsquirrels/mlsdev/"
 OFFLINE_DEX_MARKER = b"Lau/com/whiterabbit/secretsquirrels/mlsdev/offline/"
 COMPACT_TRIAL_DEX_MARKER = b"Lau/com/whiterabbit/secretsquirrels/mlsdev/offline/CompactTrial;"
@@ -13,6 +14,18 @@ READINESS_DEX_MARKERS = (
     b"Lau/com/whiterabbit/secretsquirrels/mlsdev/offline/CompactReceipt;",
     b"Lau/com/whiterabbit/secretsquirrels/mlsdev/offline/ConstrainedTransport;",
     b"Lau/com/whiterabbit/secretsquirrels/mlsdev/offline/EmergencyComms;",
+)
+ASSIST_DEX_MARKERS = (
+    b"Lau/com/whiterabbit/secretsquirrels/mlsdev/assist/Assist;",
+    b"Lau/com/whiterabbit/secretsquirrels/mlsdev/assist/AssistLabActivity;",
+    b"Lau/com/whiterabbit/secretsquirrels/mlsdev/assist/Fanout;",
+    b"Lau/com/whiterabbit/secretsquirrels/mlsdev/assist/Pickup;",
+    b"Lau/com/whiterabbit/secretsquirrels/mlsdev/assist/ProfileStore;",
+    b"Lau/com/whiterabbit/secretsquirrels/mlsdev/assist/PublicTest;",
+)
+ASSIST_LOCATION_PERMISSIONS = (
+    "android.permission.ACCESS_COARSE_LOCATION",
+    "android.permission.ACCESS_FINE_LOCATION",
 )
 
 
@@ -42,11 +55,23 @@ def parse_badging(apk):
     if not name or not version:
         raise RuntimeError("could not parse APK package/version")
     activities = re.findall(r"^launchable-activity: name='([^']+)'", text, re.M)
-    return name.group(1), version.group(1), activities
+    permissions = sorted(set(re.findall(
+        r"^uses-permission(?:-sdk-\d+)?: name='([^']+)'", text, re.M
+    )))
+    return name.group(1), version.group(1), activities, permissions
+
+
+def manifest_contains(apk, needle):
+    aapt2 = find_build_tool("aapt2")
+    text = subprocess.check_output(
+        [aapt2, "dump", "xmltree", str(apk), "--file", "AndroidManifest.xml"],
+        text=True,
+    )
+    return needle in text
 
 
 def inspect(apk):
-    pkg, version, activities = parse_badging(apk)
+    pkg, version, activities, permissions = parse_badging(apk)
     with zipfile.ZipFile(apk) as z:
         names = z.namelist()
         native = sorted(n for n in names if re.match(r"^lib/[^/]+/lib(ss_mls|jnidispatch)\.so$", n))
@@ -68,15 +93,21 @@ def inspect(apk):
         has_readiness_dex = all(
             any(marker in data for data in dex_data) for marker in READINESS_DEX_MARKERS
         )
+        has_assist_dex = all(
+            any(marker in data for data in dex_data) for marker in ASSIST_DEX_MARKERS
+        )
     return {
         "package": pkg,
         "version_name": version,
         "launchable_activities": sorted(activities),
+        "permissions": permissions,
         "native_dev_libs": native,
+        "manifest_has_assist_activity": manifest_contains(apk, ASSIST_ACTIVITY),
         "has_mlsdev_dex": has_mlsdev_dex,
         "has_offline_dex": has_offline_dex,
         "has_compact_trial_dex": has_compact_trial_dex,
         "has_readiness_dex": has_readiness_dex,
+        "has_assist_dex": has_assist_dex,
     }
 
 
@@ -96,6 +127,13 @@ def check_default(info):
         failures.append("default APK contains CompactTrial classes")
     if info.get("has_readiness_dex"):
         failures.append("default APK contains 7E.5 constrained transport classes")
+    if info.get("has_assist_dex"):
+        failures.append("default APK contains 7E.6 assistance lab classes")
+    if info.get("manifest_has_assist_activity"):
+        failures.append("default manifest contains AssistLabActivity component")
+    for permission in ASSIST_LOCATION_PERMISSIONS:
+        if permission in info.get("permissions", []):
+            failures.append("default APK added assistance permission: " + permission)
     return failures
 
 
@@ -119,6 +157,13 @@ def check_lab(apk, info, zipalign=True):
         failures.append("lab APK is missing CompactTrial class")
     if not info.get("has_readiness_dex"):
         failures.append("lab APK is missing 7E.5 constrained transport classes")
+    if not info.get("has_assist_dex"):
+        failures.append("lab APK is missing 7E.6 assistance lab classes")
+    if not info.get("manifest_has_assist_activity"):
+        failures.append("lab manifest is missing export-false AssistLabActivity component")
+    for permission in ASSIST_LOCATION_PERMISSIONS:
+        if permission not in info.get("permissions", []):
+            failures.append("lab APK is missing assistance location permission: " + permission)
     if zipalign:
         tool = find_build_tool("zipalign")
         result = subprocess.run([tool, "-c", "-P", "16", "-v", "4", str(apk)],
@@ -148,11 +193,14 @@ def main():
         "package": info["package"],
         "version_name": info["version_name"],
         "launchable_activities": info["launchable_activities"],
+        "permissions": info["permissions"],
         "native_dev_libs": info["native_dev_libs"],
+        "manifest_has_assist_activity": info.get("manifest_has_assist_activity", False),
         "has_mlsdev_dex": info["has_mlsdev_dex"],
         "has_offline_dex": info["has_offline_dex"],
         "has_compact_trial_dex": info.get("has_compact_trial_dex", False),
         "has_readiness_dex": info.get("has_readiness_dex", False),
+        "has_assist_dex": info.get("has_assist_dex", False),
         "failures": failures,
     }
     if args.json_out:

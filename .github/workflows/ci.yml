@@ -157,6 +157,20 @@ jobs:
           cat build/evidence/offline-snapshot-consent-regression.txt
           printf '{"check":"offline_snapshot_consent_regression","result":"PASS"}\n' > build/evidence/offline-snapshot-consent-regression.json
 
+      - name: Assistance lab host tests and sizing contract
+        run: |
+          mkdir -p build/evidence
+          sh tools/torlab/assist/run.sh | tee build/evidence/assistance-host.txt
+          classes=$(mktemp -d)
+          javac -d "$classes" \
+            app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/assist/Assist.java \
+            app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/assist/Pickup.java \
+            app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/assist/PublicTest.java \
+            tools/torlab/assist/AssistSizingTest.java
+          java -cp "$classes" au.com.whiterabbit.secretsquirrels.mlsdev.assist.AssistSizingTest \
+            | tee build/evidence/assistance-sizing.txt
+          printf '{"check":"assistance_lab_host","result":"PASS"}\n' > build/evidence/assistance-lab-host.json
+
       - name: Install Rust Android targets and cargo-ndk
         run: |
           if ! command -v rustup >/dev/null 2>&1; then
@@ -178,6 +192,9 @@ jobs:
           cargo run --locked --manifest-path spike/openmls/rust/Cargo.toml --bin ss_mls_7e5_matrix -- build/evidence/openmls-7e5-matrix.csv
           diff -u tools/torlab/compact/openmls-7e5-matrix.csv build/evidence/openmls-7e5-matrix.csv
           python3 -c "import hashlib,json,pathlib; p=pathlib.Path('build/evidence/openmls-7e5-matrix.csv'); pathlib.Path('build/evidence/openmls-7e5-matrix.json').write_text(json.dumps({'check':'openmls_7e5_matrix','result':'PASS','file':p.name,'sha256':hashlib.sha256(p.read_bytes()).hexdigest()},indent=2,sort_keys=True)+'\n')"
+          cargo run --locked --manifest-path spike/openmls/rust/Cargo.toml --bin ss_mls_assist_matrix -- build/evidence/openmls-assist-matrix.csv
+          diff -u tools/torlab/assist/openmls-assist-matrix.csv build/evidence/openmls-assist-matrix.csv
+          python3 -c "import hashlib,json,pathlib; p=pathlib.Path('build/evidence/openmls-assist-matrix.csv'); pathlib.Path('build/evidence/openmls-assist-matrix.json').write_text(json.dumps({'check':'openmls_assist_matrix','result':'PASS','file':p.name,'sha256':hashlib.sha256(p.read_bytes()).hexdigest()},indent=2,sort_keys=True)+'\n')"
 
       - name: Build OpenMLS Android libraries and bindings
         run: spike/openmls/scripts/build-android.sh
@@ -233,7 +250,7 @@ jobs:
           profile: pixel_2
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-metrics
-          script: python3 tools/torlab/test/retry_transient.py --attempts 3 --delay 20 -- ./gradlew -PssMlsSpike=true -PssTorLab=true :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevCrashRecoveryInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevJournalResilienceInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevDeliveryGuaranteeInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevReceiptsInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.TorRouteInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevStoreInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevOutboxInboxInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.PersistentTransportPolicyInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.PrivacyIndicatorInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.OfflineConnectivityInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.OfflineSnapshotStoreInstrumentedTest --console=plain
+          script: python3 tools/torlab/test/retry_transient.py --attempts 3 --delay 20 -- ./gradlew -PssMlsSpike=true -PssTorLab=true :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevCrashRecoveryInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevJournalResilienceInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevDeliveryGuaranteeInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevReceiptsInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.TorRouteInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevStoreInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.MlsDevOutboxInboxInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.PersistentTransportPolicyInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.PrivacyIndicatorInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.OfflineConnectivityInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.OfflineSnapshotStoreInstrumentedTest,au.com.whiterabbit.secretsquirrels.mlsdev.assist.AssistLabInstrumentedTest --console=plain
 
       - name: Build redacted per-commit evidence
         if: always()
