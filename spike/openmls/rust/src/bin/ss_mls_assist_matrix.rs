@@ -32,6 +32,21 @@ fn full_id_receipt(receipt_type: u8, id_hex: &str) -> Result<Vec<u8>, Box<dyn Er
     Ok(frame)
 }
 
+/// 7E.7 maximum complete profile: application type (1) + 38-byte Assist payload
+/// + heart rate (1) + SpO2 (1) + availability (1) + movement/impact (1)
+/// + reading age seconds big-endian (2) = 45 bytes. No battery field.
+fn wearable_complete_profile() -> Vec<u8> {
+    let mut frame = vec![0x41u8; 45];
+    frame[0] = 0x57; // distinct application type
+    frame[39] = 96; // heart rate bpm
+    frame[40] = 98; // SpO2 percent
+    frame[41] = 0x3f; // availability flags
+    frame[42] = 0x0f; // movement/impact flags
+    frame[43] = 0x00; // reading age high
+    frame[44] = 12; // reading age low (seconds)
+    frame
+}
+
 fn write_row(
     out: &mut dyn Write,
     kind: &str,
@@ -116,6 +131,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         let id_hex = hex::encode(Sha256::digest(b"synthetic-envelope-id-assist-matrix"));
         let receipt = full_id_receipt(0, &id_hex)?;
         build("full_id_receipt", &receipt, &mut alice, &mut bob, &mut writer)?;
+        build("wearable_complete_profile", &wearable_complete_profile(),
+              &mut alice, &mut bob, &mut writer)?;
         // Reference boundary points from the 7E.5b matrix.
         build("padding_64_boundary", &vec![0x41u8; 45], &mut alice, &mut bob, &mut writer)?;
         build("padding_64_boundary_overflow", &vec![0x41u8; 46], &mut alice, &mut bob,
@@ -132,6 +149,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         let id_hex = hex::encode(Sha256::digest(b"synthetic-envelope-id-assist-matrix"));
         let receipt = full_id_receipt(0, &id_hex)?;
         build("full_id_receipt", &receipt, &mut alice, &mut bob, &mut writer)?;
+        build("wearable_complete_profile", &wearable_complete_profile(),
+              &mut alice, &mut bob, &mut writer)?;
         build("padding_64_boundary", &vec![0x41u8; 45], &mut alice, &mut bob, &mut writer)?;
         build("padding_64_boundary_overflow", &vec![0x41u8; 46], &mut alice, &mut bob,
               &mut writer)?;

@@ -1,12 +1,14 @@
 # ADR-0005 — Assistance Lab Integration and Wearable Corroboration
 
 - **Status:** 7E.6 Assistance Lab accepted for experimental lab use with review
-  corrections (2026-12-24). 7E.7 hardware-independent wearable work proceeds under this
-  design; no live dispatch, public broadcast, monitoring service or production merge.
+  corrections (2026-12-24); 7E.7 hardware-independent wearable core implemented on
+  `experiment/7e7-wearable-integration`. No live dispatch, public broadcast, monitoring
+  service, production merge or live sensor/Health Connect/BLE/Connect IQ binding is
+  included.
 - **Decision owner:** Ian Smillie (release owner); engineering recommendation by Alice
 - **Base lineage:** 7E.5b correction `6cd3731` → 7E.6 integration `e1c840e` →
-  `experiment/7e6b-assistance-corrections`; frozen `e458ecb` and all prior experiment
-  refs remain unchanged.
+  7E.6b corrections `3479ab7` → `experiment/7e7-wearable-integration`; frozen
+  `e458ecb` and all prior experiment refs remain unchanged.
 - **Related ADRs:** ADR-0002 (four modes and Offline Connectivity), ADR-0003 (compact
   profiles/adapter design), ADR-0004 (constrained transport readiness and 7E.5b
   correction)
@@ -18,10 +20,13 @@ The supplied `Secret-Squirrel-7E6-Assistance-Lab.zip` (SHA-256
 into the Tor lab debug source set only:
 
 - `app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/assist/` — `Assist`,
-  `AssistLabActivity`, `Fanout`, `Pickup`, `ProfileStore`, `PublicTest` (plus 7E.7
-  hardware-independent classes when added separately).
+  `AssistLabActivity`, `Fanout`, `Pickup`, `ProfileStore`, `PublicTest`.
+- `app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/wearable/Wearable.java`
+  — 7E.7 hardware-independent observation, retention, corroboration and 45-byte packet
+  profile (no sensor/Health Connect/BLE/Connect IQ code).
 - `tools/torlab/assist/` — supplied `assistant.py`, `check.py`, `Lab.java`, `run.sh`,
   README/TESTS plus `AssistSizingTest.java`, `review_test.py` and OpenMLS matrix CSV.
+- `tools/torlab/wearable/` — `WearableTest.java` and `run.sh`.
 - `app/src/torLab/AndroidManifest.xml` — merged lab-only permissions
   (`RECORD_AUDIO`, `ACCESS_COARSE_LOCATION`, `ACCESS_FINE_LOCATION`), optional
   microphone/GPS features, speech/TTS service queries and unexported
@@ -98,8 +103,29 @@ association and no-automatic-downgrade rules are unchanged. No live send path is
 
 ## 4. 7E.7 Wearable Integration and Emergency Corroboration
 
-The hardware-independent wearable abstraction proceeds without waiting for a specific
-Garmin model. Live sensor/BLE/Health Connect/Connect IQ integration remains future work.
+The hardware-independent wearable abstraction is implemented without waiting for a
+specific Garmin model:
+
+- `Wearable.Observation` normalises source, heart rate, SpO2, availability/wear flags,
+  movement/impact flags and reading age; invalid/out-of-range combinations are rejected.
+  It is volatile only and has no persistence API.
+- `Wearable.retention()` exposes the retention table below; `mayPersist()` is always
+  false and `mayCapture(kind, authorisedEmergencyActivation)` allows volatile capture
+  only on an authorised emergency activation.
+- `Wearable.processAccelerometerSample()` reduces one raw sample to movement/impact
+  flags and retains no raw samples.
+- `Wearable.Packet` encodes the corrected 45-byte maximum profile (application type
+  `0x57` + existing Assist payload + HR + SpO2 + availability + movement/impact +
+  reading age seconds; no battery). Capture requires authorised activation; PICKUP
+  alerts are rejected; decode validates length, application type, fields and payload.
+  Shorter payloads encode to 23/31/37 bytes; full 38-byte payload encodes to 45 bytes.
+- `Wearable.assess()` corroborates phone/wrist observations into
+  `CORROBORATED_INCIDENT`, `POSSIBLE_DROPPED_PHONE`, `PHONE_LEFT_BEHIND`,
+  `WEARABLE_NOT_WORN`, `INSUFFICIENT_INFORMATION` or explicit-user-safe
+  `RESOLVE_CHECK_IN`; `distressSuppressionAllowed` is always false and a possible fall
+  with no response always still requires authorised escalation.
+
+Live sensor/BLE/Health Connect/Connect IQ integration remains future work.
 
 ### A. Problem: no-wear vs inactivity
 
@@ -185,23 +211,25 @@ space for the authenticated application-type discriminator. Revised allocation:
 | **Total plaintext** | **45** |
 
 The wearable battery field is dropped for now. The 45-byte complete serialised profile
-(the existing 38-byte payload plus application type and five wearable fields) must be
-validated through actual OpenMLS serialisation before acceptance; 45 bytes is expected
-to remain in the padding-64 bucket (190 base / 211 AAD / 228 complete, no extra
-transmitted bytes under the current padding), but this is not assumed. Full-ID receipt,
-application discriminator, any internal framing, link and accessory headers must all be
-verified. Below a 228-byte usable budget the private model cannot fit; wait for an
+(application type `0x57` + existing 38-byte payload + HR + SpO2 + availability +
+movement/impact + reading age; no battery) was validated through actual OpenMLS
+serialisation: `wearable_complete_profile` (45 bytes) maps to 190 base envelope / 211
+AAD / 228 complete framed, fitting 230/233 only, with no additional transmitted bytes
+inside the padding-64 bucket. The 46-byte overflow maps to 292. Full-ID receipt remains
+34 bytes/228 complete. Full application discriminator handling, internal framing, link
+and accessory headers must still be implemented/verified before a live route is
+authorised. Below a 228-byte usable budget the private model cannot fit; wait for an
 authorised link with no automatic switch to public.
 
 ### G. Open item
 
 The exact Garmin watch model and supported sensors/Connect IQ version are still needed
 for live device work, but the hardware-independent abstraction and serialisation profile
-do not wait for that model. No Garmin watch is known to the development agent from the
-fleet inventory; do not assume live movement, SpO2, wrist HR or watch interaction until
-the model is confirmed.
+are implemented and do not wait for that model. No Garmin watch is known to the
+development agent from the fleet inventory; do not assume live movement, SpO2, wrist HR
+or watch interaction until the model is confirmed.
 
-## 5. Test evidence (7E.6 review corrections)
+## 5. Test evidence (7E.6 review + 7E.7 core)
 
 - Supplied host suite with review tests: **249 Java checks PASS**, **41 Java/Python
   byte-for-byte encodings**, **17 pickup paths + public preview PASS**, synthetic
@@ -211,12 +239,16 @@ the model is confirmed.
   fits, map URL, no-truncation preview, immediate help after unrecognised input).
 - `review_test.py`: **59 Python checks PASS** (escalation parity, immediate help, pickup
   emergency `OFFER_HELP`, CLI timeout/fall opt-ins).
+- `WearableTest`: **103 assertions PASS** (exact retention policy/no persistence,
+  raw accelerometer discard, 45-byte profile encode/decode and no-battery layout,
+  corroboration table, never-suppress invariant, possible-fall escalation unchanged).
 - OpenMLS assist matrix: 16/24/30/38 and 34-byte full-ID receipt -> 190/211/228;
-  45 -> 228; 46 -> 292.
-- `test_ci_tools.py`: **25 host tests PASS** (after adding Python review invariant).
-- Android lab build/lint PASS; lab APK verification PASS; default debug/release
-  verification PASS, no assistance permissions/classes/component; production manifest
-  unchanged; default lint policy PASS.
+  **wearable_complete_profile 45 -> 190/211/228**; 45 boundary -> 228; 46 -> 292.
+- `test_ci_tools.py`: **26 host tests PASS** (assistance review + wearable invariants).
+- Android lab build/lint PASS; lab APK verification PASS (`has_assist_dex=true`,
+  `has_wearable_dex=true`); default debug/release verification PASS
+  (`has_assist_dex=false`, `has_wearable_dex=false`, no assistance permissions/classes/
+  component); production manifest unchanged; default lint policy PASS.
 - Emulator (API 34) `AssistLabInstrumentedTest`: **5/5 PASS** (profile storage, dry-run
   Activity start, public preview, approximate-location-only permission, TextLab launch
   action). Physical S24 run remains outstanding while the device is offline/unreachable;

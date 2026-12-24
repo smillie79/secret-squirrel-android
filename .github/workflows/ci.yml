@@ -172,6 +172,12 @@ jobs:
             | tee build/evidence/assistance-sizing.txt
           printf '{"check":"assistance_lab_host","result":"PASS"}\n' > build/evidence/assistance-lab-host.json
 
+      - name: Wearable integration host tests
+        run: |
+          mkdir -p build/evidence
+          sh tools/torlab/wearable/run.sh | tee build/evidence/wearable-host.txt
+          printf '{"check":"wearable_host","result":"PASS"}\n' > build/evidence/wearable-host.json
+
       - name: Install Rust Android targets and cargo-ndk
         run: |
           if ! command -v rustup >/dev/null 2>&1; then
