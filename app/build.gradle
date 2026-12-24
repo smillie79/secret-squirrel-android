@@ -77,6 +77,14 @@ android {
     }
 }
 
+// Minimal 0.3.0 Tor secure-text production candidate. Off by default while the
+// branch is under validation so existing default builds/CI stay unchanged.
+// Applied after the android block (so its version/package overrides stick) and
+// before provenance capture (so embedded provenance matches the candidate build).
+if (project.findProperty("ssTorCandidate")?.toString() == "true") {
+    apply from: rootProject.file("tools/torrelay/torcandidate.gradle")
+}
+
 // Release provenance embedded in the APK/AAB so an assessment can bind the
 // signed artifact to the exact clean source commit that produced it.
 def provenanceGitCommit = System.getenv("BUILD_GIT_COMMIT") ?: {
@@ -161,10 +169,4 @@ dependencies {
     if (mlsSpike) {
         implementation 'net.java.dev.jna:jna:5.19.1@aar'
     }
-}
-
-// Minimal 0.3.0 Tor secure-text production candidate. Off by default while the
-// branch is under validation so existing default builds/CI stay unchanged.
-if (project.findProperty("ssTorCandidate")?.toString() == "true") {
-    apply from: rootProject.file("tools/torrelay/torcandidate.gradle")
 }
