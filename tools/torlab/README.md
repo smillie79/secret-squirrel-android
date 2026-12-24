@@ -341,29 +341,44 @@ Host tests: `ConstrainedTransportTest` (91 assertions), `EmergencyCommsTest` (49
 APKs exclude them and the lab APK includes them. No radio, fragmentation or public
 broadcast is implemented.
 
-**Assistance lab (Milestone 7E.6, ADR-0005):** integrated the supplied
-`Secret-Squirrel-7E6-Assistance-Lab.zip` into the Tor lab debug source set only. Launch
-it from TextLab's "Assistance lab (test only)…" action. The screen is an unexported,
-`FLAG_SECURE`, foreground dry run: local TTS + on-device speech recognition (API 31+,
-English, no cloud recogniser fallback), opt-in foreground possible-fall detector,
-optional GPS with accuracy/age, four synthetic trusted-contact aliases, independent
-fanout states (`WAIT_ROUTE`/`DELIVERED`/`RESPONDING` distinct from receipt delivery),
-need-a-lift flow with recipient-side Google Maps URL, Keystore AES-GCM profile storage,
-and preview-only public plaintext alerts. No live emergency dispatch, radio, monitoring
-service or automatic public fallback exists; use synthetic contacts.
+**Assistance lab (Milestone 7E.6 + review corrections, ADR-0005):** integrated the
+supplied `Secret-Squirrel-7E6-Assistance-Lab.zip` into the Tor lab debug source set only.
+Launch it from TextLab's "Assistance lab (test only)…" action. The screen is an
+unexported, `FLAG_SECURE`, foreground dry run: local TTS + on-device speech recognition
+(API 31+, English, no cloud recogniser fallback), opt-in foreground possible-fall
+detector, optional GPS with accuracy/age, four synthetic trusted-contact aliases,
+independent fanout delivery states (`WAIT_ROUTE`/`DELIVERED`/`RESPONDING`) with separate
+authorisation state (`ACTIVE`/`REVOKED`), need-a-lift flow with recipient-side Google
+Maps URL, Keystore AES-GCM profile storage, and preview-only public plaintext alerts. No
+live emergency dispatch, radio, monitoring service or automatic public fallback exists;
+use synthetic contacts.
+
+7E.6 review corrections are applied: `Fanout.revoke()` blocks future transmission
+without overwriting historical delivery/responding outcomes; Python `EmergencyFlow` and
+pickup `OFFER_HELP` reconcile with Android escalation behaviour; voice-recognition
+failure keeps touch controls and an explicit **Get help now (skip remaining questions)**
+button; approximate-location-only permission is tested independently; post-delivery
+revocation and late receipt reconciliation are host-tested. The corrected wearable
+budget drops the battery field and includes one application-type byte (38 + 1 app type +
+1 HR + 1 SpO2 + 1 availability + 1 movement/impact + 2 reading age = 45 B); retention
+policy is no routine GPS/historical health database/centralised health storage, volatile
+heart-rate/movement only, raw accelerometer processed and discarded, observations
+captured only on authorised activation.
 
 Lab manifest adds `RECORD_AUDIO`, coarse/fine location, optional microphone/GPS
 features, speech/TTS service queries and export-false `AssistLabActivity`; production
 manifest and permissions remain unchanged. Host verification: supplied
-`tools/torlab/assist/run.sh` passes **241 Java checks**, **41 Java/Python encodings**,
+`tools/torlab/assist/run.sh` passes **249 Java checks**, **41 Java/Python encodings**,
 **17 pickup paths** and the **42-byte** public medical+location preview; new
-`AssistSizingTest` passes **23 assertions**; `test_ci_tools.py` runs **24 host tests**.
-Actual OpenMLS serialisation (`ss_mls_assist_matrix`) measures 16/24/30/38-byte private
-payloads and the 34-byte full-256-bit-ID receipt at 190 base / 211 AAD / **228 complete**
-(fits 230/233 only; 45 -> 228, 46 -> 292).
+`AssistSizingTest` passes **27 assertions**; `review_test.py` passes **59 Python
+checks**; `test_ci_tools.py` runs **25 host tests**. Actual OpenMLS serialisation
+(`ss_mls_assist_matrix`) measures 16/24/30/38-byte private payloads and the 34-byte
+full-256-bit-ID receipt at 190 base / 211 AAD / **228 complete** (fits 230/233 only;
+45 -> 228, 46 -> 292).
 
 ```sh
 sh tools/torlab/assist/run.sh
+python3 -B tools/torlab/assist/review_test.py
 cargo run --locked --manifest-path spike/openmls/rust/Cargo.toml \
   --bin ss_mls_assist_matrix -- tools/torlab/assist/openmls-assist-matrix.csv
 ```
@@ -378,10 +393,11 @@ java -cp "$classes" au.com.whiterabbit.secretsquirrels.mlsdev.assist.AssistSizin
 `verify_apk.py` additionally requires `has_assist_dex`, manifest
 `AssistLabActivity` and the two location permissions in the lab APK, and rejects them
 (plus any assistance dex/component) in default APKs. Emulator API 34
-`AssistLabInstrumentedTest` covers encrypted profile round-trip/clear, dry-run launch and
-the TextLab launch action. Review discrepancies and the 7E.7 wearable corroboration
-design (Health Connect, BLE heart rate, Connect IQ watch prompt, Pulse/Gadgetbridge
-AGPL gate, 7-byte extension hypothesis) are in ADR-0005.
+`AssistLabInstrumentedTest` covers encrypted profile round-trip/clear, dry-run launch,
+public preview, approximate-location-only permission and the TextLab launch action.
+Review discrepancies, corrected 45-byte allocation and the 7E.7 wearable design (Health
+Connect, BLE heart rate, Connect IQ watch prompt, Pulse/Gadgetbridge AGPL gate) are in
+ADR-0005.
 
 ## Crash recovery, journal resilience and delivery states
 

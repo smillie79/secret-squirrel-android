@@ -58,6 +58,15 @@ public final class AssistSizingTest {
         check(Pickup.map(point).equals(
                 "https://www.google.com/maps/search/?api=1&query=-27.4698000%2C153.0251000"),
                 "pickup map URL");
+        // Voice recognition failure must leave touch answers and immediate help available.
+        Assist.Flow immediate = new Assist.Flow();
+        immediate.begin(false, false, true, false, true, 0);
+        check(immediate.active(), "emergency flow remains active after start");
+        check(!immediate.answer("unrecognised", 1000), "unrecognised answer is not accepted");
+        check(immediate.active(), "voice failure does not cancel the flow");
+        immediate.sendButton(1000);
+        check(immediate.state() == Assist.Stage.CONFIRMED,
+                "immediate help button bypasses remaining questions");
         String publicAlert = PublicTest.preview(Assist.Kind.MEDICAL, point, t, 42);
         check(publicAlert.length() == 42, "public medical+location preview is 42 ASCII bytes");
         throwsIae(() -> PublicTest.preview(Assist.Kind.MEDICAL, point, t, 41),

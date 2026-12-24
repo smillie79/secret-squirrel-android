@@ -180,7 +180,7 @@ public final class AssistLabActivity extends Activity implements SensorEventList
         page(lift?"Pickup · private":"Emergency check");
         clock=text("");clock.setTextColor(0xffffca67);
         button("Cancel · I’m safe",this::menu);
-        if(!lift)button("Simulate confirmed alert now",()->{if(flow!=null){flow.sendButton(mono());finishFlow();}});
+        if(!lift)button("Get help now (skip remaining questions)",()->{if(flow!=null){flow.sendButton(mono());finishFlow();}});
         text(q).setTextSize(23);
         if(!lift)text("Test recipients · "+String.join(", ",contacts));
         else if(!pickup.to.isEmpty())text("Only "+pickup.to+" will be selected. Location included.");
@@ -256,10 +256,11 @@ public final class AssistLabActivity extends Activity implements SensorEventList
     }
     private void listen(int token){
         if(token!=epoch || !resumed || sr!=null)return;
+        final String fallback=pickup==null?"Use touch or Get help now.":"Use touch.";
         try{
             if(Build.VERSION.SDK_INT<31 || !permission(Manifest.permission.RECORD_AUDIO) ||
                 !SpeechRecognizer.isOnDeviceRecognitionAvailable(this)){
-                hint.setText("No local recognition. Use touch.");return;
+                hint.setText("No local recognition. "+fallback);return;
             }
             sr=SpeechRecognizer.createOnDeviceSpeechRecognizer(this);
             sr.setRecognitionListener(new RecognitionListener(){
@@ -270,7 +271,7 @@ public final class AssistLabActivity extends Activity implements SensorEventList
                 public void onEndOfSpeech(){}
                 public void onPartialResults(Bundle b){}
                 public void onEvent(int i,Bundle b){}
-                public void onError(int error){if(token==epoch){stopAudio();hint.setText("No answer recognised. Use touch or retry.");}}
+                public void onError(int error){if(token==epoch){stopAudio();hint.setText("No answer recognised. "+fallback);}}
                 public void onResults(Bundle b){
                     if(token!=epoch)return;
                     ArrayList<String> r=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
@@ -281,7 +282,7 @@ public final class AssistLabActivity extends Activity implements SensorEventList
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE,"en-AU").putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true);
             sr.startListening(i);
-        }catch(RuntimeException e){stopAudio();hint.setText("Local recognition unavailable. Use touch.");}
+        }catch(RuntimeException e){stopAudio();hint.setText("Local recognition unavailable. "+fallback);}
     }
     private void startGps(){
         if(loc==null||checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED)return;

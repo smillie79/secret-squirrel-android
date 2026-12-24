@@ -775,7 +775,7 @@ class AssistHostTests(unittest.TestCase):
         for expected in (
             "Synthetic contacts {Dad=WAIT_ROUTE, Mum=DELIVERED, Alex=RESPONDING}",
             "Test medical alert with location 42 ASCII bytes excluding framing",
-            "PASS 241 Java checks",
+            "PASS 249 Java checks",
             "PASS 41 Java/Python encodings, 17 pickup paths and public preview",
         ):
             self.assertIn(expected, result.stdout)
@@ -802,7 +802,7 @@ class AssistHostTests(unittest.TestCase):
                 capture_output=True, text=True,
             )
             self.assertEqual(run.returncode, 0, run.stderr)
-            self.assertIn("PASS assist sizing contract: 23 assertions", run.stdout)
+            self.assertIn("PASS assist sizing contract: 27 assertions", run.stdout)
             self.assertIn("16/24/30/38 -> 228 complete", run.stdout)
 
     def test_python_assist_sizes_and_pickup_map_url(self):
@@ -828,6 +828,18 @@ class AssistHostTests(unittest.TestCase):
                 "16", "24", "30", "38",
             ],
         )
+
+    def test_python_assistance_review_contract(self):
+        result = subprocess.run(
+            [sys.executable, "-B",
+             str(self.REPO / "tools/torlab/assist/review_test.py")],
+            capture_output=True, text=True, cwd=str(self.REPO),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(
+            "PASS assistance review Python checks: 59", result.stdout
+        )
+        self.assertIn("escalation parity, immediate help, pickup emergency", result.stdout)
 
     def test_assistance_manifest_is_lab_only_and_activity_unexported(self):
         lab = (self.REPO / "app/src/torLab/AndroidManifest.xml").read_text()

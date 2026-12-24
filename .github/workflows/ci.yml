@@ -161,6 +161,7 @@ jobs:
         run: |
           mkdir -p build/evidence
           sh tools/torlab/assist/run.sh | tee build/evidence/assistance-host.txt
+          python3 -B tools/torlab/assist/review_test.py | tee build/evidence/assistance-review-python.txt
           classes=$(mktemp -d)
           javac -d "$classes" \
             app/src/torLab/java/au/com/whiterabbit/secretsquirrels/mlsdev/assist/Assist.java \

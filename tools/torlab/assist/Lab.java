@@ -68,8 +68,23 @@ class Lab {
     System.out.println("Synthetic contacts "+rows);
     g.localResult("Dad",t,true,Fit.WAIT,false);ok(g.snapshot(t).get("Dad")==WAIT_CAPACITY);
     ok(g.snapshot(t+900).get("Dad")==EXPIRED);
-    Fanout other=new Fanout(a,names,t+900);other.revoke("Dad");other.localResult("Dad",t,true,Fit.FITS,true);
-    ok(other.snapshot(t).get("Dad")==REVOKED);
+    Fanout other=new Fanout(a,names,t+900);other.revoke("Dad");
+    ok(other.authSnapshot().get("Dad")==Fanout.Auth.REVOKED && other.authorisation("Dad")==Fanout.Auth.REVOKED);
+    other.localResult("Dad",t,true,Fit.FITS,true);
+    ok(other.snapshot(t).get("Dad")==QUEUED);
+    other.localResult("Dad",t,false,Fit.FITS,true);
+    ok(other.snapshot(t).get("Dad")==QUEUED);
+    // Post-delivery revocation preserves historical delivery and responding outcomes.
+    g.revoke("Mum");g.revoke("Alex");
+    ok(g.authSnapshot().get("Mum")==Fanout.Auth.REVOKED && g.authSnapshot().get("Alex")==Fanout.Auth.REVOKED);
+    ok(g.authSnapshot().get("Dad")==Fanout.Auth.ACTIVE);
+    g.localResult("Mum",t,true,Fit.FITS,true);
+    ok(g.snapshot(t).get("Mum")==DELIVERED && g.snapshot(t).get("Alex")==RESPONDING);
+    // A late authenticated receipt for an earlier handoff remains historical evidence.
+    Fanout late=new Fanout(a,names,t+900);late.localResult("Mum",t,true,Fit.FITS,true);late.revoke("Mum");
+    ok(late.snapshot(t).get("Mum")==PENDING_ACK);
+    ok(late.verified("Mum",42,t,DELIVERED));
+    ok(late.snapshot(t).get("Mum")==DELIVERED && late.authorisation("Mum")==Fanout.Auth.REVOKED);
     reject(()->new Fanout(new Alert(Kind.PICKUP,0,0,true,42,t,pt,""),names,t+900));
     String s=PublicTest.preview(Kind.MEDICAL,pt,t,80);
     ok(s.length()==PublicTest.preview(Kind.MEDICAL,pt,t,s.length()).length());
