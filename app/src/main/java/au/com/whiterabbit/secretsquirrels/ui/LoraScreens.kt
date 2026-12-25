@@ -1,0 +1,128 @@
+package au.com.whiterabbit.secretsquirrels.ui
+
+import android.widget.LinearLayout
+import au.com.whiterabbit.secretsquirrels.MainActivity
+import au.com.whiterabbit.secretsquirrels.MainActivity.Dest
+import au.com.whiterabbit.secretsquirrels.lora.LoraRadio
+import au.com.whiterabbit.secretsquirrels.lora.LoraRadio.Phase
+import au.com.whiterabbit.secretsquirrels.R
+
+/**
+ * LoRa radio screen (0.3.3 first slice, testing).
+ *
+ * Enable (consent, off by default), scan for a Meshtastic-compatible LoRa radio, connect,
+ * then send and receive short test payloads over LoRa. Nothing here is presented as encrypted
+ * messaging: this slice proves the radio link; the MLS envelope path over LoRa is next.
+ */
+internal fun MainActivity.renderLora(): LinearLayout {
+    LoraRadio.refresh(this)
+    LoraRadio.onChanged = { if (current == Dest.Lora) render() }
+    val enabled = LoraRadio.isEnabled(this)
+    val handle = data.identity.handle
+    return screenScaffold("LoRa radio") { col ->
+        col.addView(Ui.body(
+            this,
+            "Connect a Meshtastic-compatible LoRa radio over Bluetooth — the Heltec V4 portable kit ($150) or the D5L solar node ($250). " +
+                "This first slice sends and receives short test messages over LoRa between two phones; encrypted message delivery over LoRa comes next.",
+            14f
+        ))
+        col.addView(Ui.muted(
+            this,
+            "Testing feature. LoRa test payloads are not encrypted and are broadcast on the radio's channel — do not send anything sensitive.",
+            12f
+        ).apply { setPadding(0, dp(6), 0, dp(10)) })
+
+        val consent = Ui.card(this, 8)
+        consent.addView(settingSwitchRow(
+            "LoRa radio (testing)",
+            "Off by default. Android will ask for Bluetooth permission when you first scan.",
+            enabled
+        ) { checked ->
+            LoraRadio.setEnabled(this, checked)
+        })
+        col.addView(consent)
+
+        if (!enabled) {
+            col.addView(Ui.muted(this, "LoRa radio is off.", 13f).apply { setPadding(0, dp(10), 0, 0) })
+        } else {
+            val status = Ui.card(this, 14)
+            status.addView(Ui.heading(this, "Status", 16f))
+            status.addView(Ui.body(this, LoraRadio.statusLine, 14f).apply { setPadding(0, dp(4), 0, 0) })
+            if (LoraRadio.phase == Phase.CONNECTED && LoraRadio.connectedName.isNotBlank()) {
+                status.addView(Ui.muted(this, "Radio: ${LoraRadio.connectedName}", 12f))
+            }
+            col.addView(status)
+
+            val controls = Ui.card(this, 12)
+            if (LoraRadio.phase == Phase.SCANNING) {
+                controls.addView(Ui.secondaryButton(this, "Stop scanning") { LoraRadio.stopScan() })
+            } else {
+                controls.addView(Ui.primaryButton(this, "Scan for LoRa radio") { beginLoraScan() })
+            }
+            if (LoraRadio.phase == Phase.CONNECTED || LoraRadio.phase == Phase.CONNECTING) {
+                controls.addView(Ui.secondaryButton(this, "Disconnect") { LoraRadio.disconnect() })
+            }
+            col.addView(controls)
+
+            val found = synchronized(LoraRadio.devices) { LoraRadio.devices.toList() }
+            if (found.isNotEmpty()) {
+                col.addView(Ui.sectionLabel(this, "LoRa radios found"))
+                val list = Ui.card(this, 8)
+                for (device in found) {
+                    list.addView(settingRow(device.name, device.address, null) {
+                        if (LoraRadio.phase != Phase.CONNECTED) LoraRadio.connect(this, device)
+                    })
+                }
+                col.addView(list)
+            }
+
+            if (LoraRadio.phase == Phase.CONNECTED) {
+                col.addView(Ui.sectionLabel(this, "Send a LoRa test message"))
+                val input = Ui.editText(this, "Message to send over LoRa", maxLength = 240)
+                col.addView(input)
+                col.addView(Ui.primaryButton(this, "Send over LoRa") {
+                    val result = LoraRadio.sendText(this, input.text.toString(), handle)
+                    Ui.toast(this, result)
+                    if (result.startsWith("Sent")) input.setText("")
+                    render()
+                })
+            }
+
+            val received = synchronized(LoraRadio.messages) { LoraRadio.messages.toList() }
+            if (received.isNotEmpty()) {
+                col.addView(Ui.sectionLabel(this, "Received over LoRa"))
+                val log = Ui.card(this, 12)
+                for (line in received) {
+                    log.addView(Ui.body(this, line, 14f).apply { setPadding(0, dp(4), 0, dp(4)) })
+                }
+                col.addView(log)
+            }
+        }
+
+        col.addView(Ui.muted(
+            this,
+            "LoRa hardware is required. 915 MHz is the default frequency and can be changed; all firmware is customisable and not locked.",
+            12f
+        ).apply { setPadding(0, dp(14), 0, 0) })
+    }
+}
+
+/**
+ * Checks Bluetooth permissions for the current Android version and either starts the scan or
+ * asks for the permissions (the activity result handler then starts the scan).
+ */
+internal fun MainActivity.beginLoraScan() {
+    val missing = LoraRadio.missingPermissions(this)
+    if (missing.isEmpty()) {
+        LoraRadio.startScan(this.applicationContext)
+    } else {
+        loraPermissions.launch(missing.toTypedArray())
+    }
+}
+
+/** Label used on the Settings row that opens the LoRa screen. */
+internal fun MainActivity.loraSettingsValue(): String = when {
+    !LoraRadio.isEnabled(this) -> "Off"
+    LoraRadio.phase == Phase.CONNECTED -> "Connected"
+    else -> "On"
+}
