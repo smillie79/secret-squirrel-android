@@ -42,24 +42,8 @@ internal fun MainActivity.renderTopSecret(): LinearLayout {
             "Off by default. Turning it on starts the embedded Tor client.",
             enabled
         ) { checked ->
-            if (checked) {
-                Ui.confirm(
-                    this,
-                    "Turn on Top Secret?",
-                    "Routes your messages through Tor. Your IP is hidden from the relay.\n\n" +
-                        "• Slower than the standard route\n" +
-                        "• No push notifications — the app must be open to receive\n" +
-                        "• Tor sees circuit metadata; the gateway sees timing, size and the access token\n\n" +
-                        "You can turn Top Secret off at any time.",
-                    "Turn on Top Secret"
-                ) {
-                    TopSecretBridge.setEnabled(this, true)
-                    render()
-                }
-            } else {
-                TopSecretBridge.setEnabled(this, false)
-                render()
-            }
+            TopSecretBridge.setEnabled(this, checked)
+            render()
         })
         col.addView(consent)
 
