@@ -86,6 +86,7 @@ interface SecureTextTransport {
         readReceiptsEnabled: Boolean
     ): SecureTextSyncResult
     fun statuses(context: Context, handle: String): List<SecureTextStatus>
+    fun registerPushToken(context: Context, handle: String, pushToken: String): Boolean
     fun wipeAll(context: Context): Boolean
 }
 
@@ -167,6 +168,11 @@ object SecureTextBridge {
 
     fun statuses(context: Context, handle: String): List<SecureTextStatus> =
         runCatching { implementation?.statuses(context, handle).orEmpty() }.getOrDefault(emptyList())
+
+    fun registerPushToken(context: Context, handle: String, pushToken: String): Boolean =
+        runCatching {
+            implementation?.registerPushToken(context, handle, pushToken) == true
+        }.getOrDefault(false)
 
     fun wipeAll(context: Context): Boolean =
         runCatching {

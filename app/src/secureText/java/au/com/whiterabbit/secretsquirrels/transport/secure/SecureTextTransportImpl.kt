@@ -497,6 +497,16 @@ internal class SecureTextTransportImpl(
         }
     }
 
+    override fun registerPushToken(context: Context, handle: String, pushToken: String): Boolean {
+        val normalized = normalizedHandle(handle) ?: return false
+        return try {
+            relay.registerPush(normalized, pushToken)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     override fun wipeAll(context: Context): Boolean {
         val appContext = context.applicationContext
         synchronized(lock) {

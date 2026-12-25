@@ -73,6 +73,8 @@ private class FakeRelay : RelayApi {
         queues[handle.lowercase()]?.removeAll { it.first == id }
     }
 
+    override fun registerPush(handle: String, pushToken: String) = Unit
+
     override fun cancel() = Unit
 }
 
