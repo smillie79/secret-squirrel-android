@@ -351,6 +351,13 @@ internal fun MainActivity.renderSettings(): LinearLayout {
         })
         col.addView(lora)
 
+        col.addView(Ui.sectionLabel(this, "Top Secret"))
+        val topSecret = Ui.card(this, 8)
+        topSecret.addView(settingRow("Top Secret (embedded Tor)", topSecretSettingsValue(), null) {
+            navigate(Dest.TopSecret)
+        })
+        col.addView(topSecret)
+
         col.addView(Ui.sectionLabel(this, "Danger zone"))
         val danger = Ui.card(this, 12).apply {
             isClickable = true
