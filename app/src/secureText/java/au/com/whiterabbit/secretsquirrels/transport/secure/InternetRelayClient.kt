@@ -30,6 +30,7 @@ internal interface RelayApi {
     fun send(handle: String, toHandle: String, kind: String, ciphertextB64: String): String
     fun inbox(handle: String): List<RelayEnvelopeRow>
     fun ack(handle: String, id: String)
+    fun registerPush(handle: String, pushToken: String)
     fun cancel()
 }
 
@@ -56,7 +57,8 @@ internal class InternetRelayClient(
         private val RELAY_ID = Regex("[0-9a-f]{32}")
         private val FINGERPRINT = Regex("[0-9a-f]{64}")
         private val HANDLE = Regex("^#[a-z0-9]{4,32}$")
-        private const val USER_AGENT = "SecretSquirrel/0.3.0 (Android)"
+        private val PUSH_TOKEN = Regex("^[A-Za-z0-9_:.-]{20,4096}$")
+        private const val USER_AGENT = "SecretSquirrel/0.3.1 (Android)"
     }
 
     private val random = SecureRandom()
@@ -161,6 +163,18 @@ internal class InternetRelayClient(
     override fun ack(handle: String, id: String) {
         require(RELAY_ID.matches(id)) { "Invalid envelope id" }
         call(handle, "ack", JSONObject().put("id", id))
+    }
+
+    override fun registerPush(handle: String, pushToken: String) {
+        require(PUSH_TOKEN.matches(pushToken)) { "Invalid push token" }
+        val response = call(
+            handle,
+            "push_register",
+            JSONObject().put("push_token", pushToken)
+        )
+        if (!response.optBoolean("ok", false)) {
+            throw IOException("Relay rejected push registration")
+        }
     }
 
     override fun cancel() {

@@ -58,5 +58,8 @@ object SecureTextTransport : SecureTextTransportContract {
     override fun statuses(context: Context, handle: String): List<SecureTextStatus> =
         implementation.statuses(context, handle)
 
+    override fun registerPushToken(context: Context, handle: String, pushToken: String): Boolean =
+        implementation.registerPushToken(context, handle, pushToken)
+
     override fun wipeAll(context: Context): Boolean = implementation.wipeAll(context)
 }

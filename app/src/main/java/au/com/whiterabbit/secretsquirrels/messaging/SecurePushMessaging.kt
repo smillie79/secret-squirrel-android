@@ -1,0 +1,226 @@
+package au.com.whiterabbit.secretsquirrels.messaging
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import androidx.core.content.edit
+import au.com.whiterabbit.secretsquirrels.MainActivity
+import au.com.whiterabbit.secretsquirrels.R
+import au.com.whiterabbit.secretsquirrels.transport.SecureTextBridge
+import au.com.whiterabbit.secretsquirrels.transport.SecureTextPeer
+import com.google.firebase.messaging.FirebaseMessaging
+import com.google.firebase.messaging.FirebaseMessagingService
+import com.google.firebase.messaging.RemoteMessage
+import java.util.concurrent.Executors
+
+/**
+ * Shared background sync used by both the periodic JobScheduler fallback and
+ * the content-free FCM wake path. Only opaque relay envelopes are fetched and
+ * decrypted on-device; notifications never show message content.
+ */
+internal object SecureBackgroundSync {
+    private const val CHANNEL_MESSAGES = "ss_secure_messages"
+    private const val NOTIFICATION_MESSAGE = 4102
+    private val lock = Any()
+
+    fun syncAndNotify(context: Context) {
+        synchronized(lock) {
+            try {
+                val appContext = context.applicationContext
+                createChannel(appContext)
+                val config = SecureSyncConfigStore.load(appContext) ?: return
+                if (config.handle.isBlank() || !SecureTextBridge.available) return
+                val peers = config.peers.map { SecureTextPeer(it.first, it.second) }
+                val result = SecureTextBridge.sync(
+                    appContext,
+                    config.handle,
+                    config.readReceipts,
+                    peers
+                )
+                val already = SecureSyncConfigStore.notifiedIds(appContext)
+                val fresh = result.inbound
+                    .map { it.envelopeId }
+                    .filter { it !in already }
+                    .distinct()
+                if (fresh.isNotEmpty()) {
+                    SecureSyncConfigStore.markNotified(appContext, fresh)
+                    notifyNewMessages(appContext, fresh.size)
+                }
+            } catch (_: Exception) {
+                // Transient network/storage failure; the next wake or job retries.
+            }
+        }
+        runCatching { SecurePushRegistrar.ensureRegistered(context.applicationContext) }
+    }
+
+    private fun createChannel(context: Context) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        manager.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_MESSAGES,
+                "New encrypted messages",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "Alerts when a new encrypted message arrives. Message content is never shown."
+            }
+        )
+    }
+
+    private fun notifyNewMessages(context: Context, count: Int) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            0,
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val title = if (count == 1) "New encrypted message" else "$count new encrypted messages"
+        val notification = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
+            .setSmallIcon(R.drawable.ss_notification)
+            .setContentTitle(title)
+            .setContentText("Tap to open Secret Squirrel")
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+        runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_MESSAGE, notification) }
+    }
+}
+
+/**
+ * Registers the app's opaque FCM registration token with the relay using the
+ * existing signed relay transport. The token is stored on the device and sent
+ * over the pinned HTTPS relay connection; no handle/message content is placed
+ * in FCM payloads. If Google Play services or FCM is unavailable, the app
+ * silently keeps using the periodic JobScheduler sync.
+ */
+object SecurePushRegistrar {
+    private const val PREFS = "ss_push_state"
+    private const val KEY_TOKEN = "fcm_token"
+    private const val KEY_REGISTERED_HANDLE = "registered_handle"
+    private const val KEY_REGISTERED_TOKEN = "registered_token"
+    private const val KEY_LAST_ATTEMPT = "last_attempt_ms"
+    private const val KEY_ATTEMPT_HANDLE = "attempt_handle"
+    private const val KEY_ATTEMPT_TOKEN = "attempt_token"
+    private const val RETRY_FLOOR_MS = 60_000L
+    private val TOKEN_RE = Regex("^[A-Za-z0-9_:.-]{20,4096}$")
+    private val executor = Executors.newSingleThreadExecutor()
+    private val lock = Any()
+
+    fun onNewToken(context: Context, token: String) {
+        if (!TOKEN_RE.matches(token)) return
+        val appContext = context.applicationContext
+        appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) {
+            putString(KEY_TOKEN, token)
+            remove(KEY_REGISTERED_HANDLE)
+            remove(KEY_REGISTERED_TOKEN)
+        }
+        submitRegistration(appContext, token, force = true)
+    }
+
+    fun ensureRegistered(context: Context) {
+        if (!SecureTextBridge.available) return
+        val appContext = context.applicationContext
+        val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val cached = prefs.getString(KEY_TOKEN, "").orEmpty()
+        if (TOKEN_RE.matches(cached)) {
+            submitRegistration(appContext, cached, force = false)
+            return
+        }
+        runCatching {
+            FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
+                val token = if (task.isSuccessful) task.result.orEmpty() else ""
+                if (!TOKEN_RE.matches(token)) return@addOnCompleteListener
+                appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) {
+                    putString(KEY_TOKEN, token)
+                    remove(KEY_REGISTERED_HANDLE)
+                    remove(KEY_REGISTERED_TOKEN)
+                }
+                submitRegistration(appContext, token, force = true)
+            }
+        }
+    }
+
+    private fun submitRegistration(context: Context, token: String, force: Boolean) {
+        if (!SecureTextBridge.available) return
+        val config = SecureSyncConfigStore.load(context) ?: return
+        val handle = config.handle
+        if (handle.isBlank()) return
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        synchronized(lock) {
+            val registeredHandle = prefs.getString(KEY_REGISTERED_HANDLE, "")
+            val registeredToken = prefs.getString(KEY_REGISTERED_TOKEN, "")
+            if (registeredHandle == handle && registeredToken == token) return
+            val lastAttempt = prefs.getLong(KEY_LAST_ATTEMPT, 0L)
+            val attemptHandle = prefs.getString(KEY_ATTEMPT_HANDLE, "")
+            val attemptToken = prefs.getString(KEY_ATTEMPT_TOKEN, "")
+            if (!force && attemptHandle == handle && attemptToken == token &&
+                now - lastAttempt < RETRY_FLOOR_MS
+            ) {
+                return
+            }
+            prefs.edit(commit = true) {
+                putLong(KEY_LAST_ATTEMPT, now)
+                putString(KEY_ATTEMPT_HANDLE, handle)
+                putString(KEY_ATTEMPT_TOKEN, token)
+            }
+        }
+        executor.execute {
+            val ok = runCatching {
+                SecureTextBridge.registerPushToken(context.applicationContext, handle, token)
+            }.getOrDefault(false)
+            if (ok) {
+                context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .edit(commit = true) {
+                        putString(KEY_REGISTERED_HANDLE, handle)
+                        putString(KEY_REGISTERED_TOKEN, token)
+                    }
+            }
+        }
+    }
+
+    fun clearRegistrationState(context: Context) {
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit(commit = true) {
+                remove(KEY_REGISTERED_HANDLE)
+                remove(KEY_REGISTERED_TOKEN)
+                remove(KEY_LAST_ATTEMPT)
+                remove(KEY_ATTEMPT_HANDLE)
+                remove(KEY_ATTEMPT_TOKEN)
+            }
+    }
+}
+
+/**
+ * Content-free FCM wake receiver. A high-priority data message containing only
+ * {"wake":"1"} triggers the same encrypted relay sync as the periodic job.
+ */
+class SecurePushService : FirebaseMessagingService() {
+    override fun onNewToken(token: String) {
+        SecurePushRegistrar.onNewToken(applicationContext, token)
+    }
+
+    override fun onMessageReceived(message: RemoteMessage) {
+        if (message.data["wake"] != "1") return
+        val appContext = applicationContext
+        Thread {
+            SecureBackgroundSync.syncAndNotify(appContext)
+        }.start()
+    }
+}

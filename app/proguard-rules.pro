@@ -13,3 +13,4 @@
 # Candidate encrypted-messaging transport is loaded by name only when compiled in.
 -keep class au.com.whiterabbit.secretsquirrels.transport.SecureTextBridge { *; }
 -keep class au.com.whiterabbit.secretsquirrels.transport.secure.** { *; }
+-keep class au.com.whiterabbit.secretsquirrels.messaging.SecurePushService { *; }
