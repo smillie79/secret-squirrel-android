@@ -344,6 +344,13 @@ internal fun MainActivity.renderSettings(): LinearLayout {
         })
         col.addView(about)
 
+        col.addView(Ui.sectionLabel(this, "LoRa radio"))
+        val lora = Ui.card(this, 8)
+        lora.addView(settingRow("LoRa radio (testing)", loraSettingsValue(), null) {
+            navigate(Dest.Lora)
+        })
+        col.addView(lora)
+
         col.addView(Ui.sectionLabel(this, "Danger zone"))
         val danger = Ui.card(this, 12).apply {
             isClickable = true

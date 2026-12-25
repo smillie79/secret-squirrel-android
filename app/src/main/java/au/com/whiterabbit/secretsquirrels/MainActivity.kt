@@ -100,6 +100,7 @@ class MainActivity : AppCompatActivity() {
         data class Report(val contactId: String) : Dest()
         data class CallScreen(val contactId: String, val video: Boolean) : Dest()
         data class VoiceRecorder(val chatId: String) : Dest()
+        object Lora : Dest()
     }
 
     internal lateinit var store: VaultStore
@@ -258,6 +259,14 @@ class MainActivity : AppCompatActivity() {
     internal val exportMedia = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         suppressLockOnce = false
         finishExport("media", uri)
+    }
+
+    internal val loraPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+        if (grants.isNotEmpty() && grants.values.all { it }) {
+            au.com.whiterabbit.secretsquirrels.lora.LoraRadio.startScan(applicationContext)
+        } else {
+            Ui.toast(this, "Bluetooth permission is needed for the LoRa radio.")
+        }
     }
 
     internal val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -492,6 +501,7 @@ class MainActivity : AppCompatActivity() {
             is Dest.Report -> renderReport(dest.contactId)
             is Dest.CallScreen -> renderCallScreen(dest.contactId, dest.video)
             is Dest.VoiceRecorder -> renderVoiceRecorder(dest.chatId)
+            Dest.Lora -> renderLora()
         }
         root.addView(view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT))
         setContentView(root)
