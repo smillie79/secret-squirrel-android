@@ -77,6 +77,33 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 
+internal fun MainActivity.renderTermsAcceptance(): LinearLayout {
+        return centeredScroll { col ->
+            col.addView(Ui.muted(this, "Before you start", 12f))
+            col.addView(Ui.heading(this, "Terms and privacy", 24f).apply {
+                setPadding(0, dp(4), 0, dp(10))
+            })
+            col.addView(Ui.body(this, "Please accept the current Terms and acknowledge the Privacy policy before using Secret Squirrel.", 15f))
+            val summary = Ui.card(this)
+            summary.addView(Ui.sectionLabel(this, "In short"))
+            summary.addView(Ui.body(this, "Secret Squirrel is for private, lawful conversations. Do not use it for unlawful threats, harassment or illegal content.", 14f).apply { setPadding(0, dp(4), 0, dp(8)) })
+            summary.addView(Ui.body(this, "Encrypted one-to-one text messaging works over the internet with OpenMLS. New-message pushes through Google Firebase Cloud Messaging carry only a content-free wake signal — never your message text, sender or handle — with a periodic ~15-minute background check as fallback.", 14f).apply { setPadding(0, 0, 0, dp(8)) })
+            summary.addView(Ui.body(this, "This build supports one encrypted contact per identity, one-to-one text only; no groups, calls or encrypted attachments. Reports stay on this phone; blocks are saved locally and synced to the relay so blocked accounts cannot send new encrypted envelopes to you after the next sync. Server-side reports, IP restrictions and Friends-only relay enforcement are not connected yet. There is no account recovery or cloud backup, and no independent security review has been completed.", 14f).apply { setPadding(0, 0, 0, dp(4)) })
+            col.addView(summary)
+            col.addView(Ui.primaryButton(this, "I agree — continue") {
+                data.settings.termsAccepted = true
+                save()
+                render()
+            })
+            col.addView(Ui.secondaryButton(this, "Read terms & conditions") {
+                openPolicyUrl(ComsendDisclosure.TERMS_URL)
+            })
+            col.addView(Ui.textButton(this, "Read privacy policy") {
+                openPolicyUrl(ComsendDisclosure.PRIVACY_URL)
+            })
+        }
+    }
+
 internal fun MainActivity.renderWelcome(): LinearLayout {
         return centeredScroll { col ->
             val mark = ImageView(this).apply {

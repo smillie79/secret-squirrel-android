@@ -18,7 +18,7 @@ internal fun MainActivity.showPolicyDialog(title: String, message: String, url: 
         val dialog = AlertDialog.Builder(this)
             .setTitle(title)
             .setMessage(message + "\n\n" + url)
-            .setPositiveButton("Open on comsend.com.au") { _, _ -> openPolicyUrl(url) }
+            .setPositiveButton("Open on secret.comsend.com.au") { _, _ -> openPolicyUrl(url) }
             .setNegativeButton("Close", null)
             .create()
         Ui.secureDialog(this, dialog)

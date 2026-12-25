@@ -75,6 +75,8 @@ private class FakeRelay : RelayApi {
 
     override fun registerPush(handle: String, pushToken: String) = Unit
 
+    override fun syncBlocks(handle: String, blockedHandles: List<String>) = Unit
+
     override fun cancel() = Unit
 }
 

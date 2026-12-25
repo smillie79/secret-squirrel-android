@@ -2,6 +2,7 @@ package au.com.whiterabbit.secretsquirrels.transport.secure
 
 import au.com.whiterabbit.secretsquirrels.identity.IdentityKeyStore
 import au.com.whiterabbit.secretsquirrels.security.CertificatePinner
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.URL
@@ -31,13 +32,15 @@ internal interface RelayApi {
     fun inbox(handle: String): List<RelayEnvelopeRow>
     fun ack(handle: String, id: String)
     fun registerPush(handle: String, pushToken: String)
+    fun syncBlocks(handle: String, blockedHandles: List<String>)
     fun cancel()
 }
 
 class RelayHttpException(val status: Int, val error: String) : IOException(error)
 
 /**
- * HTTPS client for the opaque secure-text relay on comsend.com.au.
+ * HTTPS client for the opaque secure-text relay on secret.comsend.com.au (three-node
+ * edge with DNS health checks), falling back to the legacy comsend.com.au HQ path.
  *
  * Authentication uses the existing Android Keystore identity key: every request
  * carries a short-lived timestamp, a random nonce and an ECDSA SHA-256 signature
@@ -48,22 +51,40 @@ class RelayHttpException(val status: Int, val error: String) : IOException(error
  * (root pins plus expiry; no cleartext or unpinned fallback).
  */
 internal class InternetRelayClient(
-    private val baseUrl: String = DEFAULT_BASE_URL,
+    private val baseUrls: List<String> = DEFAULT_BASE_URLS,
     private val connectTimeoutMs: Int = 8000,
     private val readTimeoutMs: Int = 12000,
 ) : RelayApi {
     companion object {
-        const val DEFAULT_BASE_URL = "https://comsend.com.au/secret-squirrel/api/v1"
+        const val DEFAULT_BASE_URL = "https://secret.comsend.com.au/secret-squirrel/api/v1"
+        const val LEGACY_BASE_URL = "https://comsend.com.au/secret-squirrel/api/v1"
+        val DEFAULT_BASE_URLS = listOf(DEFAULT_BASE_URL, LEGACY_BASE_URL)
         private val RELAY_ID = Regex("[0-9a-f]{32}")
         private val FINGERPRINT = Regex("[0-9a-f]{64}")
         private val HANDLE = Regex("^#[a-z0-9]{4,32}$")
         private val PUSH_TOKEN = Regex("^[A-Za-z0-9_:.-]{20,4096}$")
-        private const val USER_AGENT = "SecretSquirrel/0.3.1 (Android)"
+        private const val USER_AGENT = "SecretSquirrel/0.3.2 (Android)"
     }
 
     private val random = SecureRandom()
 
     override fun health(handle: String) {
+        var lastFailure: Exception? = null
+        for (baseUrl in baseUrls) {
+            try {
+                healthOnce(baseUrl)
+                return
+            } catch (error: RelayHttpException) {
+                if (error.status in 400..499 && error.status != 429) throw error
+                lastFailure = error
+            } catch (error: IOException) {
+                lastFailure = error
+            }
+        }
+        throw lastFailure ?: IOException("Could not reach the secure-text relay")
+    }
+
+    private fun healthOnce(baseUrl: String) {
         val url = URL("$baseUrl/relay/health")
         val conn = (url.openConnection() as HttpsURLConnection).apply {
             requestMethod = "GET"
@@ -177,6 +198,15 @@ internal class InternetRelayClient(
         }
     }
 
+    override fun syncBlocks(handle: String, blockedHandles: List<String>) {
+        val array = JSONArray()
+        blockedHandles.map { it.trim().lowercase() }.distinct().take(500).forEach { array.put(it) }
+        val response = call(handle, "block_sync", JSONObject().put("blocked", array))
+        if (!response.optBoolean("ok", false)) {
+            throw IOException("Relay rejected block sync")
+        }
+    }
+
     override fun cancel() {
         // Each request is bounded and closes its own connection; nothing persists.
     }
@@ -185,6 +215,26 @@ internal class InternetRelayClient(
         val normalized = handle.trim().lowercase()
         if (!HANDLE.matches(normalized)) throw IOException("Invalid Secret Squirrel handle")
         val rawBody = payload.toString()
+        var lastFailure: Exception? = null
+        for (baseUrl in baseUrls) {
+            try {
+                return callOnce(baseUrl, normalized, op, rawBody)
+            } catch (error: RelayHttpException) {
+                if (error.status in 400..499 && error.status != 429) throw error
+                lastFailure = error
+            } catch (error: IOException) {
+                lastFailure = error
+            }
+        }
+        throw lastFailure ?: IOException("Could not reach the secure-text relay")
+    }
+
+    private fun callOnce(
+        baseUrl: String,
+        normalized: String,
+        op: String,
+        rawBody: String,
+    ): JSONObject {
         val timestamp = (System.currentTimeMillis() / 1000L).toString()
         val nonceBytes = ByteArray(16).also { random.nextBytes(it) }
         val nonce = nonceBytes.joinToString("") { "%02x".format(it) }

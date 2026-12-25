@@ -56,16 +56,20 @@ data class DirectoryResult(
 /**
  * HTTPS client for the Secret Squirrel directory (search only; no message relay).
  *
- * The directory is served at comsend.com.au, which is covered by the certificate pin set
- * in res/xml/network_security_config.xml and enforced fail-closed by CertificatePinner
+ * The directory is served by the three-node edge at secret.comsend.com.au (Bunny DNS
+ * health-checked weighted records), with the legacy comsend.com.au HQ path as a bounded
+ * fallback. Both hostnames are covered by the certificate pin set in
+ * res/xml/network_security_config.xml and enforced fail-closed by CertificatePinner
  * (including after the pin-set expiry).
  *
  * Registration and public cards are signed with the ECDSA P-256 Android Keystore
  * identity key; the directory never receives the private key.
  */
 object DirectoryClient {
-    const val BASE_URL = "https://comsend.com.au/secret-squirrel/api/v1"
-    private const val USER_AGENT = "SecretSquirrel/0.2.8 (Android)"
+    const val BASE_URL = "https://secret.comsend.com.au/secret-squirrel/api/v1"
+    const val LEGACY_BASE_URL = "https://comsend.com.au/secret-squirrel/api/v1"
+    private val BASE_URLS = listOf(BASE_URL, LEGACY_BASE_URL)
+    private const val USER_AGENT = "SecretSquirrel/0.3.2 (Android)"
     private const val CONNECT_TIMEOUT_MS = 8000
     private const val READ_TIMEOUT_MS = 8000
     private const val UNREGISTER_CONNECT_TIMEOUT_MS = 2500
@@ -371,7 +375,33 @@ object DirectoryClient {
         connectTimeoutMs: Int = CONNECT_TIMEOUT_MS,
         readTimeoutMs: Int = READ_TIMEOUT_MS,
     ): HttpResult {
-        val url = URL(BASE_URL + path)
+        var lastFailure: Exception? = null
+        for (baseUrl in BASE_URLS) {
+            try {
+                val response = requestOnce(
+                    baseUrl, method, path, body, connectTimeoutMs, readTimeoutMs
+                )
+                if (response.code >= 500 || response.code == 429) {
+                    lastFailure = DirectoryUnavailable("Directory HTTP ${response.code}")
+                    continue
+                }
+                return response
+            } catch (error: Exception) {
+                lastFailure = error
+            }
+        }
+        throw lastFailure ?: DirectoryUnavailable("Could not reach the directory")
+    }
+
+    private fun requestOnce(
+        baseUrl: String,
+        method: String,
+        path: String,
+        body: ByteArray?,
+        connectTimeoutMs: Int,
+        readTimeoutMs: Int,
+    ): HttpResult {
+        val url = URL(baseUrl + path)
         val conn = (url.openConnection() as HttpsURLConnection).apply {
             requestMethod = method
             connectTimeout = connectTimeoutMs

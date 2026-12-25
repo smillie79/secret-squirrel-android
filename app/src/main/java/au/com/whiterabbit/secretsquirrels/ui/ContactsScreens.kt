@@ -480,16 +480,18 @@ internal fun MainActivity.renderContactSettings(contactId: String): LinearLayout
                 if (contact.blocked) {
                     contact.blocked = false
                     save()
+                    updateSecureSync()
                     render()
                 } else {
                     Ui.confirm(
                         this,
                         "Block ${contact.label()}?",
-                        "They cannot message or call you on this phone. Blocking stays on this phone only; nothing is sent to Secret Squirrel. Use Report abuse if you want the conversation reviewed and a server-side block.",
+                        "They cannot message or call you on this phone. The block is saved and synced to the relay so new encrypted envelopes from them are discarded after the next sync. Reports stay on this phone in this build.",
                         "Block"
                     ) {
                         contact.blocked = true
                         save()
+                        updateSecureSync()
                         render()
                     }
                 }
@@ -816,13 +818,14 @@ internal fun MainActivity.renderBlocked(): LinearLayout {
                     row.addView(Ui.compactButton(this, "Unblock") {
                         c.blocked = false
                         save()
+                        updateSecureSync()
                         render()
                     })
                     card.addView(row)
                     col.addView(card)
                 }
             }
-            col.addView(Ui.muted(this, "Blocking is local to this phone. To report abuse and trigger a server-side block and IP restriction, use Report abuse in the conversation before unblocking.", 12f).apply {
+            col.addView(Ui.muted(this, "Blocks are saved on this phone and synced to the relay so new encrypted envelopes from blocked accounts are discarded after the next sync. Reports stay on this phone in this build; report transmission and server-side report/IP restrictions are not implemented yet.", 12f).apply {
                 setPadding(0, dp(14), 0, 0)
             })
         }
@@ -878,7 +881,7 @@ internal fun MainActivity.renderReport(contactId: String): LinearLayout {
             val callCount = messages.count { it.kind == MsgKind.CALL }
             val snapshotCard = Ui.card(this, 14)
             snapshotCard.addView(Ui.sectionLabel(this, "Conversation snapshot"))
-            snapshotCard.addView(Ui.body(this, "The conversation you have with ${contact.label()} on this phone will be collected and sent for review.", 14f))
+            snapshotCard.addView(Ui.body(this, "In this build a report saves a one-sided snapshot of your conversation with ${contact.label()} on this phone only. Nothing is transmitted yet.", 14f))
             snapshotCard.addView(Ui.muted(this, "${messages.size} message(s) · $photoCount photo(s) · $voiceCount voice note(s) · $fileCount file(s) · $callCount call event(s)", 12f).apply {
                 setPadding(0, dp(6), 0, dp(4))
             })
@@ -891,11 +894,11 @@ internal fun MainActivity.renderReport(contactId: String): LinearLayout {
                 val body = if (chat != null) Exports.chatTranscript(contact, chat) else "No conversation is stored with this contact."
                 Ui.alert(this, "Conversation preview", body)
             })
-            snapshotCard.addView(Ui.text(this, "A submitted snapshot leaves Secret Squirrel's encrypted vault and will be seen by moderators. It may include your own messages and personal details too. Report transmission is not connected in this preview, so reports stay on this phone.", 12f, Color.rgb(154, 98, 22)))
+            snapshotCard.addView(Ui.text(this, "Report transmission is not connected in this build, so nothing leaves this phone. If transmission is added in a future update, the snapshot would leave Secret Squirrel's encrypted vault and may include your own messages and personal details too.", 12f, Color.rgb(154, 98, 22)))
             col.addView(snapshotCard)
 
             val blockCard = Ui.card(this, 14)
-            blockCard.addView(Ui.body(this, "Submitting this report blocks ${contact.handle} locally on this phone. Report transmission is not connected in this preview, so no data leaves the phone yet; once the report channel is connected, the relay will record and restrict their IP address as part of the report.", 14f))
+            blockCard.addView(Ui.body(this, "Saving this report blocks ${contact.handle} on this phone. The block is synced to the relay so new encrypted envelopes from them are discarded after the next sync. Report transmission and server-side report/IP restrictions are not implemented yet, so the report and snapshot stay on this phone.", 14f))
             col.addView(blockCard)
 
             col.addView(Ui.muted(this, "Reply email (optional)", 12f))
@@ -912,7 +915,7 @@ internal fun MainActivity.renderReport(contactId: String): LinearLayout {
             }
             col.addView(ack)
 
-            col.addView(Ui.primaryButton(this, "Send report and block") {
+            col.addView(Ui.primaryButton(this, "Save report and block") {
                 val checkedId = radioGroup.checkedRadioButtonId
                 if (checkedId < 1000) {
                     Ui.toast(this, "Choose a reason first.")
@@ -931,6 +934,7 @@ internal fun MainActivity.renderReport(contactId: String): LinearLayout {
                 purgeExpiredMessages()
                 val snapshot = if (chat != null) Exports.chatTranscript(contact, chat) else "No conversation stored on this phone with ${contact.handle}."
                 contact.blocked = true
+                updateSecureSync()
                 data.reports.add(
                     ReportEntry(
                         contactId = contact.id,
@@ -940,22 +944,23 @@ internal fun MainActivity.renderReport(contactId: String): LinearLayout {
                         replyEmail = reply,
                         snapshot = snapshot,
                         snapshotMessages = messages.size,
-                        status = "pending_relay",
+                        status = "local_only",
                         createdAt = System.currentTimeMillis()
                     )
                 )
                 save()
                 Ui.alert(
                     this,
-                    "Report prepared",
-                    "${contact.label()} is blocked on this phone and can no longer message or call you.\n\nThis build has no relay connected, so the report and conversation snapshot were saved on this phone and were not transmitted. When the relay is connected, the service will review the report, record the reported account's IP address and restrict it.",
+                    "Report saved on this phone",
+                    "${contact.label()} is blocked on this phone. The block is synced to the relay so new encrypted envelopes from them are discarded after the next sync.\n\nReport transmission and server-side report/IP restrictions are not connected in this build, so the report and conversation snapshot were saved on this phone only and were not transmitted.",
                     onClose = { if (current is Dest.Report) goBack() }
                 )
             })
             col.addView(Ui.secondaryButton(this, "Block without reporting") {
                 contact.blocked = true
                 save()
-                Ui.toast(this, "Blocked on this phone. No conversation was sent.")
+                updateSecureSync()
+                Ui.toast(this, "Blocked on this phone and queued to sync to the relay. No report was sent.")
                 if (current is Dest.Report) goBack()
             })
         }

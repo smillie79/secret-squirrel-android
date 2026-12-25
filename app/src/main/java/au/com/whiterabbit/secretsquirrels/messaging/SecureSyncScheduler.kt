@@ -74,7 +74,12 @@ internal fun MainActivity.updateSecureSync() {
         return
     }
     val peers = securePeers().map { it.handle to it.fingerprint }
-    val config = SecureSyncConfig(data.identity.handle, data.settings.readReceipts, peers)
+    val blocked = data.contacts
+        .filter { it.blocked && it.handle.isNotBlank() }
+        .map { it.handle.trim().lowercase() }
+        .filter { Regex("^#[a-z0-9]{4,32}$").matches(it) }
+        .distinct()
+    val config = SecureSyncConfig(data.identity.handle, data.settings.readReceipts, peers, blocked)
     if (!SecureSyncConfigStore.save(applicationContext, config)) return
     SecureSyncScheduler.schedule(applicationContext)
     SecurePushRegistrar.ensureRegistered(applicationContext)
