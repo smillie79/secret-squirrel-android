@@ -101,6 +101,7 @@ class MainActivity : AppCompatActivity() {
         data class CallScreen(val contactId: String, val video: Boolean) : Dest()
         data class VoiceRecorder(val chatId: String) : Dest()
         object Lora : Dest()
+        object TopSecret : Dest()
     }
 
     internal lateinit var store: VaultStore
@@ -502,6 +503,7 @@ class MainActivity : AppCompatActivity() {
             is Dest.CallScreen -> renderCallScreen(dest.contactId, dest.video)
             is Dest.VoiceRecorder -> renderVoiceRecorder(dest.chatId)
             Dest.Lora -> renderLora()
+            Dest.TopSecret -> renderTopSecret()
         }
         root.addView(view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT))
         setContentView(root)
