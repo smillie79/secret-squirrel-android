@@ -27,7 +27,7 @@ import javax.net.ssl.X509TrustManager
  * instead until the pin set is rotated.
  *
  * Pins are SHA-256 hashes of the SubjectPublicKeyInfo (SPKI) of the Let's Encrypt roots
- * used by white-rabbit.com.au and comsend.com.au:
+ * used by white-rabbit.com.au and comsend.com.au (including secret.comsend.com.au):
  *
  *  - ISRG Root X2 (ECDSA hierarchy, primary; valid to 2040-09-17)
  *  - ISRG Root X1 (RSA/cross-signed hierarchy, backup; valid to 2035-06-04)

@@ -108,7 +108,7 @@ internal fun MainActivity.renderChats(): LinearLayout {
                 setPadding(dp(16), dp(8), dp(16), dp(20))
             }
             val modeText = if (SecureTextBridge.available) {
-                "Encrypted messaging works over the internet. Background sync keeps checking for messages while this phone is online."
+                "Encrypted messaging works over the internet. New messages use content-free push wakes when Google Play services is available, with a 15-minute background check as fallback."
             } else {
                 "Local mode — the relay is not connected yet. Chats stay encrypted on this phone."
             }
@@ -148,7 +148,12 @@ internal fun MainActivity.emptyChatsView(): View {
         col.addView(Ui.primaryButton(this, "Find someone") { navigate(Dest.Search) })
         col.addView(Ui.secondaryButton(this, "Share my code") { navigate(Dest.Invite) })
         col.addView(Ui.textButton(this, "Scan a code") { Ui.toast(this, "QR scanning will arrive with the camera integration.") })
-        col.addView(Ui.muted(this, "Local mode: messages are stored encrypted on this phone. The Secret Squirrel directory is connected for people search; the message relay and calls are not connected yet.", 12f).apply {
+        val emptyMode = if (SecureTextBridge.available) {
+            "Encrypted messaging works over the internet through the Secret Squirrel relay; the directory is connected for people search. Calls are not connected yet."
+        } else {
+            "Local mode: messages are stored encrypted on this phone. The Secret Squirrel directory is connected for people search; the message relay and calls are not connected in this build."
+        }
+        col.addView(Ui.muted(this, emptyMode, 12f).apply {
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(0, dp(16), 0, 0)
         })
@@ -463,7 +468,7 @@ internal fun MainActivity.renderChat(chatId: String): LinearLayout {
             setPadding(dp(16), dp(6), dp(16), dp(6))
         }
         if (SecureTextBridge.available && !contact.isComsend() && contact.handle.isNotBlank()) {
-            mode.addView(Ui.muted(this, "End-to-end encrypted · sends over the internet · background sync on", 11f))
+            mode.addView(Ui.muted(this, "End-to-end encrypted · sends over the internet · content-free push wake + fallback", 11f))
             if (contact.secureTextPaired) {
                 mode.addView(Ui.compactButton(this, "Verify safety number") {
                     navigate(Dest.Verify(contact.id))
@@ -506,11 +511,12 @@ internal fun MainActivity.renderChat(chatId: String): LinearLayout {
         if (contact.blocked) {
             val blockedCard = Ui.card(this, 12).apply {
                 addView(Ui.body(self, "You blocked this contact.", 14f))
-                addView(Ui.muted(self, "They cannot message or call you. Only a report is sent for review.", 12f))
+                addView(Ui.muted(self, "They cannot message or call you on this phone. Blocks sync to the relay after the next sync so new encrypted envelopes from them are discarded. Reports stay on this phone in this build.", 12f))
                 addView(Ui.compactButton(self, "Unblock") {
                     contact.blocked = false
                     contact.firstContactDone = true
                     save()
+                    updateSecureSync()
                     render()
                 }.apply { layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) } })
             }
@@ -1069,8 +1075,9 @@ internal fun MainActivity.showChatMenu(chat: Chat, contact: Contact) {
                     4 -> Ui.confirm(this, "Delete conversation?", "This deletes the local copy on this phone only. Nothing is deleted on the other person's phone, if they have one.", "Delete") {
                         deleteChat(chat.id)
                     }
-                    5 -> Ui.confirm(this, "Block and delete?", "They will not be able to message or call you again on this phone, and the local conversation will be deleted.", "Block and delete") {
+                    5 -> Ui.confirm(this, "Block and delete?", "They will not be able to message or call you on this phone, and the local conversation will be deleted. The block syncs to the relay so new encrypted envelopes from them are discarded after the next sync.", "Block and delete") {
                         contact.blocked = true
+                        updateSecureSync()
                         deleteChat(chat.id)
                     }
                     6 -> navigate(Dest.ContactSettings(contact.id))

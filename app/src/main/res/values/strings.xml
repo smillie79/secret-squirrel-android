@@ -6,7 +6,7 @@
     <string name="pin_enter_six">Enter your 6-digit PIN.</string>
     <string name="pin_checking">Checking…</string>
     <string name="call_relay_not_configured">Could not connect — relay not configured.</string>
-    <string name="report_ack">I understand this conversation will be sent for review and this contact will be blocked</string>
+    <string name="report_ack">I understand this report and snapshot stay on this phone in this build and this contact will be blocked</string>
     <string name="delete_ack">I understand this cannot be undone</string>
     <string name="delete_identity_button">Delete identity and history</string>
 </resources>

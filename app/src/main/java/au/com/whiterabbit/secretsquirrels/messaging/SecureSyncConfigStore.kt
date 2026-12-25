@@ -19,7 +19,8 @@ import javax.crypto.spec.GCMParameterSpec
 data class SecureSyncConfig(
     val handle: String,
     val readReceipts: Boolean,
-    val peers: List<Pair<String, String>>
+    val peers: List<Pair<String, String>>,
+    val blocked: List<String> = emptyList()
 )
 
 /**
@@ -75,11 +76,14 @@ object SecureSyncConfigStore {
         config.peers.forEach { (handle, fingerprint) ->
             peers.put(JSONObject().put("handle", handle).put("fingerprint", fingerprint))
         }
+        val blocked = JSONArray()
+        config.blocked.forEach { blocked.put(it) }
         val plain = JSONObject()
             .put("schema", SCHEMA)
             .put("handle", config.handle)
             .put("read_receipts", config.readReceipts)
             .put("peers", peers)
+            .put("blocked", blocked)
             .toString()
             .toByteArray(Charsets.UTF_8)
         return try {
@@ -146,7 +150,15 @@ object SecureSyncConfigStore {
                 if (fingerprint.isNotEmpty() && !Regex("[0-9a-f]{64}").matches(fingerprint)) continue
                 peers.add(peerHandle to fingerprint)
             }
-            SecureSyncConfig(handle, root.optBoolean("read_receipts", false), peers)
+            val blocked = ArrayList<String>()
+            val blockedArray = root.optJSONArray("blocked") ?: JSONArray()
+            for (index in 0 until blockedArray.length()) {
+                val peer = blockedArray.optString(index, "").trim().lowercase()
+                if (Regex("^#[a-z0-9]{4,32}$").matches(peer) && peer != handle && peer !in blocked) {
+                    blocked.add(peer)
+                }
+            }
+            SecureSyncConfig(handle, root.optBoolean("read_receipts", false), peers, blocked)
         } catch (_: FileNotFoundException) {
             null
         } catch (_: Exception) {

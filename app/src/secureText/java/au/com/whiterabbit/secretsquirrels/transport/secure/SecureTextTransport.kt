@@ -61,5 +61,11 @@ object SecureTextTransport : SecureTextTransportContract {
     override fun registerPushToken(context: Context, handle: String, pushToken: String): Boolean =
         implementation.registerPushToken(context, handle, pushToken)
 
+    override fun syncBlocks(
+        context: Context,
+        handle: String,
+        blockedHandles: List<String>
+    ): Boolean = implementation.syncBlocks(context, handle, blockedHandles)
+
     override fun wipeAll(context: Context): Boolean = implementation.wipeAll(context)
 }

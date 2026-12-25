@@ -14,8 +14,8 @@ import java.io.IOException
 /**
  * Minimal encrypted internet messaging transport for 0.3.0.
  *
- * The production identity key authenticates requests to the comsend.com.au
- * relay; peer MLS key packages are fetched automatically and bound to the
+ * The production identity key authenticates requests to the Secret Squirrel
+ * relay (secret.comsend.com.au); peer MLS key packages are fetched automatically and bound to the
  * signed relay sender fingerprint. No manual relay token or fingerprint entry
  * is required. Scope is one-to-one text only, with automatic delivery receipts
  * and read receipts off by default.
@@ -501,6 +501,25 @@ internal class SecureTextTransportImpl(
         val normalized = normalizedHandle(handle) ?: return false
         return try {
             relay.registerPush(normalized, pushToken)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    override fun syncBlocks(
+        context: Context,
+        handle: String,
+        blockedHandles: List<String>
+    ): Boolean {
+        val normalized = normalizedHandle(handle) ?: return false
+        val valid = blockedHandles
+            .mapNotNull { normalizedHandle(it) }
+            .filter { it != normalized }
+            .distinct()
+            .take(500)
+        return try {
+            relay.syncBlocks(normalized, valid)
             true
         } catch (_: Exception) {
             false

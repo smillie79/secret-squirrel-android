@@ -460,8 +460,12 @@ class MainActivity : AppCompatActivity() {
             insets
         }
         val blocked = cleanupBlocked
+        val needsTerms = blocked == null && data.settings.onboardingDone && hasIdentity &&
+            sessionUnlocked && !data.settings.termsAccepted
         val view: View = if (blocked != null) {
             renderCleanupBlocked(blocked)
+        } else if (needsTerms) {
+            renderTermsAcceptance()
         } else when (val dest = current) {
             Dest.Welcome -> renderWelcome()
             Dest.CreateIdentity -> renderCreateIdentity()

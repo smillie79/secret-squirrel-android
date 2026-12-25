@@ -45,6 +45,7 @@ internal object SecureBackgroundSync {
                     config.readReceipts,
                     peers
                 )
+                SecureTextBridge.syncBlocks(appContext, config.handle, config.blocked)
                 val already = SecureSyncConfigStore.notifiedIds(appContext)
                 val fresh = result.inbound
                     .map { it.envelopeId }

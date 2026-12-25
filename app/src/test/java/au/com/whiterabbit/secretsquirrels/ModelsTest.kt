@@ -248,8 +248,11 @@ class ModelsTest {
         assertTrue(ComsendDisclosure.WITHHELD.contains("does not send Comsend"))
         assertFalse(ComsendDisclosure.WARNING.contains("anonymous"))
         assertFalse(ComsendDisclosure.WITHHELD.contains("anonymous"))
-        assertTrue(ComsendDisclosure.TERMS_URL.startsWith("https://comsend.com.au/secret-squirrel/"))
-        assertTrue(ComsendDisclosure.PRIVACY_URL.startsWith("https://comsend.com.au/secret-squirrel/"))
+        assertTrue(ComsendDisclosure.TERMS_URL.startsWith("https://secret.comsend.com.au/"))
+        assertTrue(ComsendDisclosure.PRIVACY_URL.startsWith("https://secret.comsend.com.au/"))
+        assertFalse(SettingsState.fromJson(JSONObject()).termsAccepted)
+        assertTrue(ComsendDisclosure.POLICY_HUB.startsWith("https://secret.comsend.com.au/"))
+        assertTrue(ComsendDisclosure.SECURITY_URL.startsWith("https://secret.comsend.com.au/"))
     }
 
     @Test

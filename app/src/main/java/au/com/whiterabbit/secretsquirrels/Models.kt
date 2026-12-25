@@ -21,11 +21,11 @@ object ComsendDisclosure {
     const val WARNING = "Chats with Comsend users are not end-to-end encrypted. Comsend keeps a record of everything you send."
     const val WITHHELD = "Secret Squirrel does not send Comsend your phone number, email or other Secret Squirrel chats."
     const val HEADER = "Not private · recorded by Comsend"
-    const val POLICY_HUB = "https://comsend.com.au/secret-squirrel/"
-    const val TERMS_URL = "https://comsend.com.au/secret-squirrel/terms/"
-    const val PRIVACY_URL = "https://comsend.com.au/secret-squirrel/privacy/"
-    const val SECURITY_URL = "https://comsend.com.au/secret-squirrel/security/"
-    const val MIXED_CHAT_URL = "https://comsend.com.au/secret-squirrel/comsend-mixed-chats/"
+    const val POLICY_HUB = "https://secret.comsend.com.au/"
+    const val TERMS_URL = "https://secret.comsend.com.au/terms/"
+    const val PRIVACY_URL = "https://secret.comsend.com.au/privacy/"
+    const val SECURITY_URL = "https://secret.comsend.com.au/security/"
+    const val MIXED_CHAT_URL = "https://secret.comsend.com.au/comsend-mixed-chats/"
 }
 
 object ConnectionPolicy {
@@ -76,6 +76,8 @@ data class Identity(
 
 data class SettingsState(
     var onboardingDone: Boolean = false,
+    /** True once the user has accepted the current Terms and Privacy notice. */
+    var termsAccepted: Boolean = false,
     var appLockEnabled: Boolean = false,
     var pinSalt: String = "",
     var pinHash: String = "",
@@ -98,6 +100,7 @@ data class SettingsState(
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("onboardingDone", onboardingDone)
+        .put("termsAccepted", termsAccepted)
         .put("appLockEnabled", appLockEnabled)
         .put("pinSalt", pinSalt)
         .put("pinHash", pinHash)
@@ -117,6 +120,7 @@ data class SettingsState(
     companion object {
         fun fromJson(o: JSONObject): SettingsState = SettingsState(
             onboardingDone = o.optBoolean("onboardingDone"),
+            termsAccepted = o.optBoolean("termsAccepted"),
             appLockEnabled = o.optBoolean("appLockEnabled"),
             pinSalt = o.optString("pinSalt"),
             pinHash = o.optString("pinHash"),

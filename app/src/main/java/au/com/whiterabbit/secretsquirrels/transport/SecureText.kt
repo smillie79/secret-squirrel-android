@@ -87,6 +87,7 @@ interface SecureTextTransport {
     ): SecureTextSyncResult
     fun statuses(context: Context, handle: String): List<SecureTextStatus>
     fun registerPushToken(context: Context, handle: String, pushToken: String): Boolean
+    fun syncBlocks(context: Context, handle: String, blockedHandles: List<String>): Boolean
     fun wipeAll(context: Context): Boolean
 }
 
@@ -172,6 +173,11 @@ object SecureTextBridge {
     fun registerPushToken(context: Context, handle: String, pushToken: String): Boolean =
         runCatching {
             implementation?.registerPushToken(context, handle, pushToken) == true
+        }.getOrDefault(false)
+
+    fun syncBlocks(context: Context, handle: String, blockedHandles: List<String>): Boolean =
+        runCatching {
+            implementation?.syncBlocks(context, handle, blockedHandles) == true
         }.getOrDefault(false)
 
     fun wipeAll(context: Context): Boolean =
