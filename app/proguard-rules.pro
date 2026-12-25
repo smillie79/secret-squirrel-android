@@ -14,3 +14,11 @@
 -keep class au.com.whiterabbit.secretsquirrels.transport.SecureTextBridge { *; }
 -keep class au.com.whiterabbit.secretsquirrels.transport.secure.** { *; }
 -keep class au.com.whiterabbit.secretsquirrels.messaging.SecurePushService { *; }
+
+# JNA is called from native code and reads fields (for example Pointer.peer) by name;
+# Rust/UniFFI structures are mapped by @Structure.FieldOrder field names. Keep both intact.
+-keep class com.sun.jna.** { *; }
+-keep interface com.sun.jna.** { *; }
+-keep class au.com.whiterabbit.secretsquirrels.mls.** { *; }
+-keepclasseswithmembernames class * { native <methods>; }
+-dontwarn java.awt.**
