@@ -12,27 +12,38 @@ import java.security.SecureRandom
 import java.util.Collections
 
 /**
- * Secret Squirrel LoRa radio manager (0.3.3 first slice).
+ * Secret Squirrel LoRa radio manager — hybrid transport.
  *
- * Deliberate scope for this slice: pair the phone to a Meshtastic-compatible LoRa radio over
- * Bluetooth LE, then send and receive short lab payloads over LoRa between two phones that
- * each have a radio connected. Nothing here weakens message encryption: this slice carries a
- * labelled test payload only (the MLS envelope path over LoRa is the next slice).
+ * Two radio backends behind one Secret Squirrel framing layer:
+ *  - MESHTASTIC — Meshtastic companion radios (BLE GATT service; PRIVATE_APP datagrams)
+ *  - MESHCORE   — MeshCore companion radios (BLE NUS service; Channel Data datagrams)
+ *
+ * Both carry the same LoraProtocol frames (12-byte SS header + fragments) and the same payload
+ * (slice 1: a labelled test text; slice 2 will carry the MLS envelope). The radio protocol is
+ * only the pipe — our framing and encryption stay ours.
  *
  * Consent is opt-in and off by default; all state is in-memory except the consent flag and the
- * last connected device address (SharedPreferences).
+ * last connected device (address, name, kind).
  */
 object LoraRadio {
     enum class Phase { DISABLED, IDLE, SCANNING, CONNECTING, CONNECTED }
 
-    data class Device(val address: String, val name: String)
+    const val KIND_MESHTASTIC = "MESHTASTIC"
+    const val KIND_MESHCORE = "MESHCORE"
 
     private const val PREFS = "ss_lora_prefs"
     private const val KEY_ENABLED = "lora_enabled"
     private const val KEY_ADDRESS = "lora_device_address"
     private const val KEY_NAME = "lora_device_name"
+    private const val KEY_KIND = "lora_device_kind"
     private const val MAX_LOG = 30
     private const val MAX_TEST_TEXT = 240
+
+    data class Device(
+        val address: String,
+        val name: String,
+        val kind: String = KIND_MESHTASTIC
+    )
 
     private val main = Handler(Looper.getMainLooper())
     private val random = SecureRandom()
@@ -47,6 +58,10 @@ object LoraRadio {
         private set
 
     @Volatile
+    var connectedKind: String = ""
+        private set
+
+    @Volatile
     var statusLine: String = "LoRa radio is off."
         private set
 
@@ -56,7 +71,8 @@ object LoraRadio {
     /** Called on the main thread whenever state changes; the LoRa screen re-renders. */
     var onChanged: (() -> Unit)? = null
 
-    private var ble: MeshtasticBle? = null
+    private var meshtastic: MeshtasticBle? = null
+    private var meshcore: MeshCoreBle? = null
     private var appContext: Context? = null
 
     private fun prefs(context: Context) =
@@ -67,7 +83,11 @@ object LoraRadio {
     fun savedDevice(context: Context): Device? {
         val p = prefs(context)
         val address = p.getString(KEY_ADDRESS, null) ?: return null
-        return Device(address, p.getString(KEY_NAME, "") ?: "")
+        return Device(
+            address,
+            p.getString(KEY_NAME, "") ?: "",
+            p.getString(KEY_KIND, KIND_MESHTASTIC) ?: KIND_MESHTASTIC
+        )
     }
 
     /** Runtime permissions needed before scanning/connecting on this Android version. */
@@ -95,6 +115,7 @@ object LoraRadio {
             phase = Phase.IDLE
             statusLine = "LoRa radio is on. Scan for your radio."
             connectedName = ""
+            connectedKind = ""
         }
     }
 
@@ -106,6 +127,7 @@ object LoraRadio {
             disconnect()
             phase = Phase.DISABLED
             connectedName = ""
+            connectedKind = ""
             statusLine = "LoRa radio is off."
             notifyChanged()
         } else {
@@ -114,79 +136,108 @@ object LoraRadio {
         }
     }
 
-    private fun ensureBle(context: Context): MeshtasticBle {
-        appContext = context.applicationContext
-        val existing = ble
-        if (existing != null) return existing
-        val created = MeshtasticBle(context.applicationContext, bleListener)
-        ble = created
-        return created
-    }
-
     private fun notifyChanged() {
         val callback = onChanged ?: return
         main.post { callback() }
     }
 
-    private val bleListener = object : MeshtasticBle.Listener {
-        override fun onScanResult(address: String, name: String) {
-            main.post {
-                if (devices.none { it.address == address }) devices.add(Device(address, name))
-                notifyChanged()
-            }
-        }
-
-        override fun onScanFinished() {
-            main.post {
-                if (phase == Phase.SCANNING) {
-                    phase = Phase.IDLE
-                    statusLine = if (devices.isEmpty()) {
-                        "No LoRa radio found. Check the radio is on and nearby."
-                    } else {
-                        "Select your LoRa radio below."
-                    }
+    private fun finishScan() {
+        main.post {
+            if (phase == Phase.SCANNING) {
+                phase = Phase.IDLE
+                statusLine = if (devices.isEmpty()) {
+                    "No LoRa radio found. Check the radio is on and nearby."
+                } else {
+                    "Select your LoRa radio below."
                 }
+                runCatching { meshtastic?.stopScan() }
+                runCatching { meshcore?.stopScan() }
                 notifyChanged()
             }
         }
+    }
 
-        override fun onConnected(deviceName: String) {
-            main.post {
-                phase = Phase.CONNECTED
-                connectedName = deviceName
-                statusLine = "Connected to $deviceName."
-                appContext?.let { ctx ->
-                    prefs(ctx).edit().putString(KEY_NAME, deviceName).apply()
-                }
-                notifyChanged()
-            }
+    private fun addDevice(address: String, name: String, kind: String) {
+        main.post {
+            if (devices.none { it.address == address }) devices.add(Device(address, name, kind))
+            notifyChanged()
         }
+    }
 
-        override fun onDisconnected(reason: String) {
-            main.post {
-                if (phase != Phase.DISABLED) {
-                    phase = Phase.IDLE
-                    connectedName = ""
-                }
-                statusLine = reason
-                notifyChanged()
+    private fun handleFrame(payload: ByteArray) {
+        val complete = reassembler.accept(payload, System.currentTimeMillis()) ?: return
+        handlePayload(complete)
+    }
+
+    private fun handleConnected(name: String, kind: String) {
+        main.post {
+            phase = Phase.CONNECTED
+            connectedName = name
+            connectedKind = kind
+            statusLine = "Connected to $name (${if (kind == KIND_MESHCORE) "MeshCore" else "Meshtastic"})."
+            appContext?.let { ctx ->
+                prefs(ctx).edit()
+                    .putString(KEY_NAME, name)
+                    .putString(KEY_KIND, kind)
+                    .apply()
             }
+            notifyChanged()
         }
+    }
+
+    private fun handleDisconnected(reason: String) {
+        main.post {
+            if (phase != Phase.DISABLED) {
+                phase = Phase.IDLE
+                connectedName = ""
+                connectedKind = ""
+            }
+            statusLine = reason
+            notifyChanged()
+        }
+    }
+
+    private fun handleStatus(message: String) {
+        main.post {
+            statusLine = message
+            notifyChanged()
+        }
+    }
+
+    private val meshtasticListener = object : MeshtasticBle.Listener {
+        override fun onScanResult(address: String, name: String) =
+            addDevice(address, name, KIND_MESHTASTIC)
+
+        override fun onScanFinished() = finishScan()
+        override fun onConnected(deviceName: String) = handleConnected(deviceName, KIND_MESHTASTIC)
+        override fun onDisconnected(reason: String) = handleDisconnected(reason)
 
         override fun onInbound(packets: List<MeshtasticProto.InboundPacket>) {
             for (packet in packets) {
                 if (packet.portnum != MeshtasticProto.PORT_PRIVATE_APP) continue
-                val payload = reassembler.accept(packet.payload, System.currentTimeMillis()) ?: continue
-                handlePayload(payload)
+                handleFrame(packet.payload)
             }
         }
 
-        override fun onStatus(message: String) {
-            main.post {
-                statusLine = message
-                notifyChanged()
-            }
-        }
+        override fun onStatus(message: String) = handleStatus(message)
+    }
+
+    private val meshcoreListener = object : MeshCoreBle.Listener {
+        override fun onScanResult(address: String, name: String) =
+            addDevice(address, name, KIND_MESHCORE)
+
+        override fun onScanFinished() = finishScan()
+        override fun onConnected(deviceName: String) = handleConnected(deviceName, KIND_MESHCORE)
+        override fun onDisconnected(reason: String) = handleDisconnected(reason)
+        override fun onData(payload: ByteArray) = handleFrame(payload)
+        override fun onStatus(message: String) = handleStatus(message)
+    }
+
+    private fun ensureBle(context: Context): Pair<MeshtasticBle, MeshCoreBle> {
+        appContext = context.applicationContext
+        val m = meshtastic ?: MeshtasticBle(context.applicationContext, meshtasticListener).also { meshtastic = it }
+        val c = meshcore ?: MeshCoreBle(context.applicationContext, meshcoreListener).also { meshcore = it }
+        return m to c
     }
 
     private fun handlePayload(payload: ByteArray) {
@@ -218,26 +269,28 @@ object LoraRadio {
         val ctx = context.applicationContext
         appContext = ctx
         if (missingPermissions(ctx).isNotEmpty()) return false
-        val b = ensureBle(ctx)
-        if (!b.isBluetoothReady()) {
+        val (m, c) = ensureBle(ctx)
+        if (!m.isBluetoothReady()) {
             statusLine = "Turn Bluetooth on to scan for the LoRa radio."
             notifyChanged()
             return false
         }
         devices.clear()
         phase = Phase.SCANNING
-        statusLine = "Searching for a Meshtastic LoRa radio…"
+        statusLine = "Searching for a Meshtastic or MeshCore LoRa radio…"
         notifyChanged()
-        val started = b.startScan()
-        if (!started) {
+        val startedM = m.startScan()
+        val startedC = c.startScan()
+        if (!startedM && !startedC) {
             phase = Phase.IDLE
             notifyChanged()
         }
-        return started
+        return startedM || startedC
     }
 
     fun stopScan() {
-        ble?.stopScan()
+        runCatching { meshtastic?.stopScan() }
+        runCatching { meshcore?.stopScan() }
         if (phase == Phase.SCANNING) {
             phase = Phase.IDLE
             notifyChanged()
@@ -249,25 +302,29 @@ object LoraRadio {
         appContext = ctx
         if (!isEnabled(ctx)) return
         if (missingPermissions(ctx).isNotEmpty()) return
-        val b = ensureBle(ctx)
+        val (m, c) = ensureBle(ctx)
         prefs(ctx).edit()
             .putString(KEY_ADDRESS, device.address)
             .putString(KEY_NAME, device.name)
+            .putString(KEY_KIND, device.kind)
             .apply()
         phase = Phase.CONNECTING
         statusLine = "Connecting to ${device.name}…"
         notifyChanged()
-        if (!b.connect(device.address)) {
+        val ok = if (device.kind == KIND_MESHCORE) c.connect(device.address) else m.connect(device.address)
+        if (!ok) {
             phase = Phase.IDLE
             notifyChanged()
         }
     }
 
     fun disconnect() {
-        runCatching { ble?.disconnect() }
+        runCatching { meshtastic?.disconnect() }
+        runCatching { meshcore?.disconnect() }
         if (phase == Phase.CONNECTED || phase == Phase.CONNECTING) {
-            phase = if (isEnabled(appContext ?: return)) Phase.IDLE else Phase.DISABLED
+            phase = if (appContext?.let { isEnabled(it) } == true) Phase.IDLE else Phase.DISABLED
             connectedName = ""
+            connectedKind = ""
             statusLine = "LoRa radio disconnected."
             notifyChanged()
         }
@@ -295,33 +352,43 @@ object LoraRadio {
         return sendPayload(context, body)
     }
 
-    /** Sends an opaque payload as Secret Squirrel LoRa frames. */
+    /** Sends an opaque payload as Secret Squirrel LoRa frames over the connected radio. */
     fun sendPayload(context: Context, payload: ByteArray): String {
-        val b = ble ?: return "Connect a LoRa radio first."
         if (phase != Phase.CONNECTED) return "Connect a LoRa radio first."
         if (payload.isEmpty() || payload.size > LoraProtocol.MAX_PAYLOAD) return "Payload is too large for LoRa."
         val msgId = random.nextInt().let { if (it == 0) 1 else it }
+        val meshCore = connectedKind == KIND_MESHCORE
+        val maxChunk = if (meshCore) MeshCoreProto.MAX_CHUNK else LoraProtocol.MAX_CHUNK
         val frames = try {
-            LoraProtocol.fragment(msgId, payload)
+            LoraProtocol.fragment(msgId, payload, maxChunk)
         } catch (_: Exception) {
             return "Could not split the payload for LoRa."
         }
-        var packetId = random.nextInt()
-        for (frame in frames) {
-            packetId += 1
-            b.writeToRadio(MeshtasticProto.encodeToRadioPacket(frame, packetId))
+        if (meshCore) {
+            val c = meshcore ?: return "Connect a LoRa radio first."
+            for (frame in frames) c.sendDatagram(frame)
+        } else {
+            val m = meshtastic ?: return "Connect a LoRa radio first."
+            var packetId = random.nextInt()
+            for (frame in frames) {
+                packetId += 1
+                m.writeToRadio(MeshtasticProto.encodeToRadioPacket(frame, packetId))
+            }
         }
         return "Sent ${frames.size} LoRa packet${if (frames.size == 1) "" else "s"} (${payload.size} bytes)."
     }
 
     /** Wipes in-memory LoRa state (messages, devices) when the identity is deleted. */
     fun wipe() {
-        runCatching { ble?.disconnect() }
-        ble = null
+        runCatching { meshtastic?.disconnect() }
+        runCatching { meshcore?.disconnect() }
+        meshtastic = null
+        meshcore = null
         devices.clear()
         messages.clear()
         phase = Phase.DISABLED
         connectedName = ""
+        connectedKind = ""
         statusLine = "LoRa radio is off."
         appContext?.let { prefs(it).edit().clear().apply() }
     }

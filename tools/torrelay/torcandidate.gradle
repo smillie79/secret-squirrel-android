@@ -13,8 +13,8 @@ if (project.findProperty("ssMlsSpike")?.toString() == "true") {
 // the default candidate build in the separate .candidate package for
 // side-by-side local testing.
 def playInternal = project.findProperty("ssTorPlayInternal")?.toString() == "true"
-android.defaultConfig.versionCode = 18
-android.defaultConfig.versionName = "0.3.5"
+android.defaultConfig.versionCode = 19
+android.defaultConfig.versionName = "0.3.6"
 if (!playInternal) {
     android.defaultConfig.applicationIdSuffix = ".candidate"
     android.defaultConfig.versionNameSuffix = "-candidate"

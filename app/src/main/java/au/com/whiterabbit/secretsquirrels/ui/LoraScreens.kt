@@ -22,7 +22,7 @@ internal fun MainActivity.renderLora(): LinearLayout {
     return screenScaffold("LoRa radio") { col ->
         col.addView(Ui.body(
             this,
-            "Connect a Meshtastic-compatible LoRa radio over Bluetooth — the Heltec V4 portable kit ($150) or the D5L solar node ($250). " +
+            "Connect a LoRa radio over Bluetooth — Meshtastic or MeshCore firmware (hybrid) — the Heltec V4 portable kit ($150) or the D5L solar node ($250). " +
                 "This first slice sends and receives short test messages over LoRa between two phones; encrypted message delivery over LoRa comes next.",
             14f
         ))
@@ -69,7 +69,7 @@ internal fun MainActivity.renderLora(): LinearLayout {
                 col.addView(Ui.sectionLabel(this, "LoRa radios found"))
                 val list = Ui.card(this, 8)
                 for (device in found) {
-                    list.addView(settingRow(device.name, device.address, null) {
+                    list.addView(settingRow(device.name, device.address + " · " + (if (device.kind == LoraRadio.KIND_MESHCORE) "MeshCore" else "Meshtastic"), null) {
                         if (LoraRadio.phase != Phase.CONNECTED) LoraRadio.connect(this, device)
                     })
                 }
