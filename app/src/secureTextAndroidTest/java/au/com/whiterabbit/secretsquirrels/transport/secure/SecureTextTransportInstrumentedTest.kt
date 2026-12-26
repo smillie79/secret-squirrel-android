@@ -1089,4 +1089,60 @@ class SecureTextTransportInstrumentedTest {
         assertTrue(allowed.message, allowed.ok)
         assertEquals(8, transportA.groups(contextA, handleA).size)
     }
+
+    @Test
+    fun ownerDeletesGroupAndFreesSlotForEveryMember() {
+        val fx = createThreePersonGroup()
+        val queued = transportA.queueGroupText(contextA, handleA, fx.gid, "before delete")
+        assertTrue(queued.message, queued.ok)
+        assertTrue(
+            transportA.sync(
+                contextA, handleA, readReceiptsEnabled = false,
+                peers = listOf(SecureTextPeer(handleB, fx.fpB), SecureTextPeer(handleC, fx.fpC))
+            ).ok
+        )
+
+        // A non-owner cannot delete the whole group; they can only leave it.
+        val refused = transportB.deleteGroup(contextB, handleB, fx.gid)
+        assertFalse(refused.ok)
+        assertTrue(transportB.groups(contextB, handleB).any { it.groupId == fx.gid })
+
+        val deleted = transportA.deleteGroup(contextA, handleA, fx.gid)
+        assertTrue(deleted.message, deleted.ok)
+        assertTrue(transportA.groups(contextA, handleA).none { it.groupId == fx.gid })
+        val ownerState = MlsMessaging(
+            contextA, handleA, SecureTextTransportImpl.IDENTITY_EPOCH, keyAliasA
+        )
+        try {
+            assertTrue(ownerState.listGroups().none { it.groupId == fx.gid })
+            assertTrue(ownerState.messageStatuses().none { it.envelopeId == queued.envelopeId })
+        } finally {
+            ownerState.close()
+        }
+
+        // The slot is free again: the owner can start another group.
+        assertTrue(transportB.publishPairing(contextB, handleB).ok)
+        assertTrue(transportC.publishPairing(contextC, handleC).ok)
+        val replacement = transportA.createGroup(
+            contextA, handleA, "Replacement group",
+            listOf(SecureTextPeer(handleB), SecureTextPeer(handleC))
+        )
+        assertTrue(replacement.message, replacement.ok)
+
+        // Both other phones learn they were removed on their next sync and drop the group.
+        val bSync = transportB.sync(
+            contextB, handleB, readReceiptsEnabled = false,
+            peers = listOf(SecureTextPeer(handleA, fx.fpA))
+        )
+        assertTrue(bSync.message, bSync.ok)
+        assertTrue(bSync.groupEvents.any { it.groupId == fx.gid && it.kind == "removed" })
+        assertTrue(transportB.groups(contextB, handleB).none { it.groupId == fx.gid })
+        val cSync = transportC.sync(
+            contextC, handleC, readReceiptsEnabled = false,
+            peers = listOf(SecureTextPeer(handleA, fx.fpA))
+        )
+        assertTrue(cSync.message, cSync.ok)
+        assertTrue(cSync.groupEvents.any { it.groupId == fx.gid && it.kind == "removed" })
+        assertTrue(transportC.groups(contextC, handleC).none { it.groupId == fx.gid })
+    }
 }

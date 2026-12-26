@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.ContextCompat
 import au.com.whiterabbit.secretsquirrels.MainActivity
+import au.com.whiterabbit.secretsquirrels.notifications.NotificationMutePolicy
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextBridge
 import java.util.concurrent.Executors
 
@@ -79,7 +80,26 @@ internal fun MainActivity.updateSecureSync() {
         .map { it.handle.trim().lowercase() }
         .filter { Regex("^#[a-z0-9]{4,32}$").matches(it) }
         .distinct()
-    val config = SecureSyncConfig(data.identity.handle, data.settings.readReceipts, peers, blocked)
+    val muted = data.chats
+        .filter { it.muted }
+        .mapNotNull { chat ->
+            if (chat.kind == "group") {
+                chat.groupId.takeIf { it.isNotBlank() }
+                    ?.let { NotificationMutePolicy.groupKey(it) }
+            } else {
+                data.contactById(chat.contactId)?.handle
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { NotificationMutePolicy.directKey(it) }
+            }
+        }
+        .distinct()
+    val config = SecureSyncConfig(
+        data.identity.handle,
+        data.settings.readReceipts,
+        peers,
+        blocked,
+        NotificationMutePolicy.normalise(muted)
+    )
     if (!SecureSyncConfigStore.save(applicationContext, config)) return
     SecureSyncScheduler.schedule(applicationContext)
     SecurePushRegistrar.ensureRegistered(applicationContext)

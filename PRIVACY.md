@@ -180,7 +180,9 @@ Sealed Comsend mixed-chat records are held separately by Comsend.
 
 ## 7. Permissions, exports and backups
 
-- Camera and microphone are used only when you take a photo or record a voice note.
+- Camera and microphone are used only when you scan a QR code, take a photo or record a
+  voice note. `CAMERA` permission is requested the first time you scan or take a photo. QR
+  codes are read on the phone, and the scanner's camera picture is not saved or sent.
 - The system file picker is used to attach or save files; Secret Squirrel does not read
   your files or contacts in the background.
 - Cloud backup and device transfer are disabled for the app.

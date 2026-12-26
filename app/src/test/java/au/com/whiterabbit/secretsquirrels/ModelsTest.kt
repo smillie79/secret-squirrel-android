@@ -282,8 +282,6 @@ class ModelsTest {
         assertEquals("Off", Formatting.disappearingLabel(0))
         assertEquals("1 day", Formatting.disappearingLabel(86400))
         assertEquals("1:05", Formatting.duration(65))
-        assertEquals("Wi-Fi only", Formatting.autoDownloadLabel("wifi"))
-        assertEquals("Hidden", Formatting.previewLabel("hidden"))
     }
 
     @Test

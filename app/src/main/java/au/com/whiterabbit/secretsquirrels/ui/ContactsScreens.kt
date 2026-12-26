@@ -435,14 +435,8 @@ internal fun MainActivity.renderContactSettings(contactId: String): LinearLayout
                     bottomMargin = dp(10)
                 }
             }
-            actions.addView(Ui.compactButton(this, "Voice call") { startCall(contact, false) }.apply {
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) }
-            })
-            actions.addView(Ui.compactButton(this, "Video call") { startCall(contact, true) }.apply {
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4); marginEnd = dp(4) }
-            })
             actions.addView(Ui.compactButton(this, if (contact.isComsend()) "Comsend" else "Verify") { navigate(Dest.Verify(contact.id)) }.apply {
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) }
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
             col.addView(actions)
             val list = Ui.card(this, 8)
@@ -469,13 +463,7 @@ internal fun MainActivity.renderContactSettings(contactId: String): LinearLayout
             list.addView(settingSwitchRow("Mute notifications", "", chat?.muted == true) { checked ->
                 chat?.muted = checked
                 save()
-            })
-            list.addView(settingRow("Message notifications preview", Formatting.previewLabel(data.settings.previews), null) {
-                choosePreview(data.settings.previews) { value ->
-                    data.settings.previews = value
-                    save()
-                    render()
-                }
+                updateSecureSync()
             })
             list.addView(settingRow("Report abuse", "", null) { navigate(Dest.Report(contact.id)) })
             list.addView(settingRow(if (contact.blocked) "Unblock contact" else "Block contact", "", null) {
