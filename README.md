@@ -78,6 +78,12 @@ It has its own identity, keys, contact list and local vault, separate from Comse
 - Settings: profile (optional phone/email), screen-capture protection, discovery switches, read receipts, notification previews, auto-download, app lock, blocked contacts, storage information, security explainer, policy links to comsend.com.au and delete identity.
 - Calls tab and call screen are local UI shells; peer-to-peer calling is not connected yet and calls are never recorded.
 
+## Implemented in 0.4.8
+
+- **Forged senders are rejected before anything changes.** Kotlin passes the sender reported by the relay or radio into the new Rust call `process_incoming_from`, which compares it with the authenticated MLS sender inside the transaction. A mismatch rolls back, so a contact with a modified app cannot replace or disturb someone else's chat, and cannot use up a real message.
+- **Two people can start a chat at the same moment.** A new private chat no longer deletes the previous one. The newest is used for sending, and the last two per person stay readable. Older ones, and chats made with a key that person no longer uses, are dropped once they have no unfinished messages. This supersedes the 0.4.7 replacement behaviour described below.
+- **The 8-chat limit never drops a chat in use.** Only replaced duplicates and private conversations the user deleted can make way for a new chat. A deleted conversation counts as in use again when a new message is sent or received. If nothing can make way, the app says the limit has been reached.
+
 ## Implemented in 0.4.7
 
 - **Delete conversation wipes messages but keeps MLS keys.** `MlsMessaging.purgeConversation` again removes only local ledger/outbox/inbox rows; it no longer drops the MLS group or registry entry. The other person keeps using the existing keys and this phone still decrypts; a regression test deletes A's chat, has B send, and asserts A receives it.
