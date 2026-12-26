@@ -85,7 +85,7 @@ It has its own identity, keys, contact list and local vault, separate from Comse
 - **MLS exporter hop keys:** `MlsClient::group_hop_key` / FFI `groupHopKey(groupId, purpose, length)` derives purpose-bound keys (`channel`, `offset`) from the current MLS epoch exporter; both group members derive identical bytes with nothing sent over the air, and keys rotate on epoch change.
 - **HF-first hopping engine (beta groundwork):** `HopClock` (1–106 Hz logical slots), `HopSchedule` (HMAC-SHA256 keyed channel choice with rejection sampling and shared mask skip, deterministic TX offset), `RadioFrames` (Semtech AN1200.13 LoRa airtime and whole-slot dwell clamp), `ChannelQualityTracker` (EWMA success/SNR, mask on repeated failure), `ChannelPlan`/`HfHoppingBeta` (3–30 MHz placeholder, not a licensed transmit plan) and `BearerRouter` (Internet, LoRa, HF placeholder; HF never selected live). 13 new JVM tests including a keyed two-endpoint host simulation that avoids a jammed channel.
 - **Not implemented in 0.4.2:** live HF radio/HF transmit/receive/RF hopping; LoRa RF channel hopping; BLE bearer; cold start, unpaired rendezvous or mixed companion firmware; group chat over LoRa; LoRa payloads above 2048 bytes.
-- **Security assessment:** Mad Hatter static APK delta review of the 0.4.0–0.4.2 changes runs against the 0.4.2 APK; the published 0.3.2 static assessment remains the baseline until that delta report is published.
+- **Security assessment:** the published Mad Hatter Project static APK assessment covers 0.3.2 (15). A 0.4.x delta review is not yet published; the 0.3.2 assessment remains the baseline.
 
 ## Still to connect
 
