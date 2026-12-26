@@ -1,0 +1,312 @@
+package au.com.whiterabbit.secretsquirrels.messaging
+
+import android.text.InputType
+import android.view.Gravity
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.app.AlertDialog
+import au.com.whiterabbit.secretsquirrels.Chat
+import au.com.whiterabbit.secretsquirrels.Contact
+import au.com.whiterabbit.secretsquirrels.MainActivity
+import au.com.whiterabbit.secretsquirrels.MainActivity.Dest
+import au.com.whiterabbit.secretsquirrels.R
+import au.com.whiterabbit.secretsquirrels.transport.SecureGroupSummary
+import au.com.whiterabbit.secretsquirrels.transport.SecureTextBridge
+import au.com.whiterabbit.secretsquirrels.transport.SecureTextPeer
+import au.com.whiterabbit.secretsquirrels.ui.Ui
+import au.com.whiterabbit.secretsquirrels.ui.openChat
+
+internal fun MainActivity.groupChatRow(chat: Chat): LinearLayout {
+    val row = Ui.card(this, 12).apply {
+        isClickable = true
+        isFocusable = true
+        setOnClickListener { openChat(chat.id) }
+    }
+    val nameRow = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+    }
+    nameRow.addView(
+        Ui.text(this, chat.groupName.ifBlank { "Group chat" }, 16f, Ui.color(this, R.color.ss_text), bold = true)
+    )
+    if (chat.unread > 0) {
+        nameRow.addView(Ui.text(this, "  ${chat.unread}", 13f, Ui.color(this, R.color.ss_action), bold = true))
+    }
+    row.addView(nameRow)
+    val last = chat.messages.lastOrNull()
+    val preview = when {
+        last == null -> "No messages yet"
+        last.outgoing -> "You: ${last.text}"
+        last.senderHandle.isNotBlank() -> "${last.senderHandle}: ${last.text}"
+        else -> last.text
+    }
+    row.addView(Ui.muted(this, preview.take(80), 13f))
+    row.addView(Ui.muted(this, "Group chat · encrypted", 11f))
+    return row
+}
+
+internal fun MainActivity.showNewGroupDialog() {
+    if (!SecureTextBridge.available) {
+        Ui.toast(this, "Encrypted messaging is not available in this build.")
+        return
+    }
+    val candidates = data.contacts.filter { !it.isComsend() && it.handle.isNotBlank() && !it.blocked }
+    if (candidates.isEmpty()) {
+        Ui.toast(this, "Add Secret Squirrel contacts first.")
+        return
+    }
+    val checked = BooleanArray(candidates.size)
+    val labels = candidates.map { "${it.label()} (${it.handle})" }.toTypedArray()
+    AlertDialog.Builder(this)
+        .setTitle("New group — choose contacts")
+        .setMultiChoiceItems(labels, checked) { _, which, isChecked -> checked[which] = isChecked }
+        .setPositiveButton("Next") { _, _ ->
+            val selected = candidates.filterIndexed { index, _ -> checked[index] }
+            if (selected.isEmpty()) {
+                Ui.toast(this, "Choose at least one contact.")
+            } else if (selected.size > 15) {
+                Ui.toast(this, "A group can have at most 16 members.")
+            } else {
+                promptGroupName(selected)
+            }
+        }
+        .setNegativeButton("Cancel", null)
+        .create()
+        .also { Ui.secureDialog(this, it) }
+}
+
+private fun MainActivity.promptGroupName(selected: List<Contact>) {
+    val input = EditText(this).apply {
+        hint = "Group name (stays on this phone)"
+        setSingleLine(true)
+        inputType = InputType.TYPE_CLASS_TEXT
+        setText("Group")
+    }
+    AlertDialog.Builder(this)
+        .setTitle("Name the group")
+        .setView(input)
+        .setPositiveButton("Create") { _, _ ->
+            val name = input.text.toString().trim().take(64).ifBlank { "Group" }
+            createSecureGroup(name, selected)
+        }
+        .setNegativeButton("Cancel", null)
+        .create()
+        .also { Ui.secureDialog(this, it) }
+}
+
+private fun MainActivity.createSecureGroup(name: String, selected: List<Contact>) {
+    val handle = data.identity.handle
+    val appContext = applicationContext
+    val peers = selected.map { SecureTextPeer(it.handle, it.secureTextFingerprint) }
+    io.execute {
+        val result = SecureTextBridge.createGroup(appContext, handle, name, peers)
+        uiHandler.post {
+            if (isFinishing || isDestroyed) return@post
+            if (!result.ok) {
+                Ui.toast(this, result.message.ifBlank { "Could not create the group." })
+                return@post
+            }
+            val chat = Chat(
+                kind = "group",
+                groupId = result.groupId,
+                groupName = name,
+                updatedAt = System.currentTimeMillis()
+            )
+            data.chats.add(chat)
+            save()
+            scheduleSecureSync()
+            openChat(chat.id)
+        }
+    }
+}
+
+internal fun MainActivity.renderGroupChat(chatId: String): LinearLayout {
+    val chat = data.chatById(chatId)
+    if (chat == null) {
+        return screenScaffold("Group") { col ->
+            col.addView(Ui.body(this, "This group is no longer available."))
+        }
+    }
+    if (chat.unread != 0) {
+        chat.unread = 0
+        save()
+    }
+    val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    val bar = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(2), dp(6), dp(4), dp(6))
+    }
+    bar.addView(Ui.iconButton(this, R.drawable.ss_back, "Back") { goBack() })
+    val info = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(8), 0, dp(4), 0)
+        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+    }
+    info.addView(
+        Ui.text(this, chat.groupName.ifBlank { "Group chat" }, 15f, Ui.color(this, R.color.ss_text), bold = true)
+    )
+    info.addView(Ui.muted(this, "Group chat · encrypted", 11f))
+    bar.addView(info)
+    bar.addView(Ui.iconButton(this, R.drawable.ss_shield, "Group info") { showGroupInfoDialog(chat) })
+    root.addView(bar)
+
+    val list = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(8), dp(16), dp(8))
+    }
+    for (message in chat.messages) {
+        val row = Ui.card(this, 10)
+        if (!message.outgoing && message.senderHandle.isNotBlank()) {
+            row.addView(Ui.muted(this, message.senderHandle, 11f))
+        }
+        row.addView(Ui.body(this, message.text.ifBlank { "…" }, 15f))
+        row.addView(Ui.muted(this, secureTextStateLabel(message.state), 10f))
+        list.addView(row)
+    }
+    val scroll = ScrollView(this).apply {
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        addView(list)
+    }
+    root.addView(scroll)
+
+    val inputRow = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(12), dp(6), dp(8), dp(8))
+    }
+    val input = EditText(this).apply {
+        hint = "Message group"
+        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+    }
+    inputRow.addView(input)
+    inputRow.addView(
+        Ui.iconButton(this, R.drawable.ss_send, "Send message", Ui.color(this, R.color.ss_action)) {
+            val text = input.text.toString().trim()
+            if (text.isNotEmpty()) {
+                input.setText("")
+                handleSecureSend(chat.id, "", text)
+                render()
+            }
+        }
+    )
+    root.addView(inputRow)
+    return root
+}
+
+internal fun MainActivity.showGroupInfoDialog(chat: Chat) {
+    val handle = data.identity.handle
+    val appContext = applicationContext
+    io.execute {
+        val summary = SecureTextBridge.groups(appContext, handle).firstOrNull { it.groupId == chat.groupId }
+        uiHandler.post {
+            if (isFinishing || isDestroyed) return@post
+            if (summary == null) {
+                Ui.toast(this, "Group info is not available yet. Sync and try again.")
+                return@post
+            }
+            val text = StringBuilder()
+            text.append("Members (${summary.members.size}):\n")
+            for (member in summary.members) {
+                val print = member.fingerprint.take(16)
+                text.append("• ${member.handle}  $print…\n")
+            }
+            val builder = AlertDialog.Builder(this)
+                .setTitle(summary.name.ifBlank { "Group chat" })
+                .setMessage(text.toString())
+                .setPositiveButton("Close", null)
+            if (summary.isOwner) {
+                builder.setNeutralButton("Add member") { _, _ -> promptAddGroupMember(chat) }
+                builder.setNegativeButton("Remove member") { _, _ -> promptRemoveGroupMember(chat, summary) }
+            } else {
+                builder.setNegativeButton("Leave group") { _, _ -> confirmLeaveGroup(chat) }
+            }
+            builder.create().also { Ui.secureDialog(this, it) }
+        }
+    }
+}
+
+private fun MainActivity.promptAddGroupMember(chat: Chat) {
+    val candidates = data.contacts.filter { !it.isComsend() && it.handle.isNotBlank() && !it.blocked }
+    if (candidates.isEmpty()) {
+        Ui.toast(this, "Add Secret Squirrel contacts first.")
+        return
+    }
+    val labels = candidates.map { "${it.label()} (${it.handle})" }.toTypedArray()
+    AlertDialog.Builder(this)
+        .setTitle("Add member")
+        .setItems(labels) { _, which ->
+            val contact = candidates[which]
+            val handle = data.identity.handle
+            val appContext = applicationContext
+            io.execute {
+                val result = SecureTextBridge.addGroupMember(
+                    appContext, handle, chat.groupId, SecureTextPeer(contact.handle, contact.secureTextFingerprint)
+                )
+                uiHandler.post {
+                    if (isFinishing || isDestroyed) return@post
+                    Ui.toast(this, result.message.ifBlank { if (result.ok) "Added." else "Could not add the member." })
+                    if (result.ok) scheduleSecureSync()
+                }
+            }
+        }
+        .setNegativeButton("Cancel", null)
+        .create()
+        .also { Ui.secureDialog(this, it) }
+}
+
+private fun MainActivity.promptRemoveGroupMember(chat: Chat, summary: SecureGroupSummary) {
+    val own = data.identity.handle.lowercase()
+    val others = summary.members.filter { it.handle.lowercase() != own }
+    if (others.isEmpty()) {
+        Ui.toast(this, "There is nobody else in this group.")
+        return
+    }
+    val labels = others.map { it.handle }.toTypedArray()
+    AlertDialog.Builder(this)
+        .setTitle("Remove member")
+        .setItems(labels) { _, which ->
+            val memberHandle = others[which].handle
+            val handle = data.identity.handle
+            val appContext = applicationContext
+            io.execute {
+                val result = SecureTextBridge.removeGroupMember(appContext, handle, chat.groupId, memberHandle)
+                uiHandler.post {
+                    if (isFinishing || isDestroyed) return@post
+                    Ui.toast(this, result.message.ifBlank { if (result.ok) "Removed." else "Could not remove the member." })
+                    if (result.ok) scheduleSecureSync()
+                }
+            }
+        }
+        .setNegativeButton("Cancel", null)
+        .create()
+        .also { Ui.secureDialog(this, it) }
+}
+
+private fun MainActivity.confirmLeaveGroup(chat: Chat) {
+    AlertDialog.Builder(this)
+        .setTitle("Leave group")
+        .setMessage("Leave ${chat.groupName.ifBlank { "this group" }}? The remaining members confirm the removal on their next sync.")
+        .setPositiveButton("Leave") { _, _ ->
+            val handle = data.identity.handle
+            val appContext = applicationContext
+            io.execute {
+                val result = SecureTextBridge.leaveGroup(appContext, handle, chat.groupId)
+                uiHandler.post {
+                    if (isFinishing || isDestroyed) return@post
+                    if (!result.ok) {
+                        Ui.toast(this, result.message.ifBlank { "Could not leave the group." })
+                        return@post
+                    }
+                    data.chats.removeAll { it.id == chat.id }
+                    save()
+                    scheduleSecureSync()
+                    navigateRoot(Dest.Chats)
+                }
+            }
+        }
+        .setNegativeButton("Cancel", null)
+        .create()
+        .also { Ui.secureDialog(this, it) }
+}
