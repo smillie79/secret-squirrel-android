@@ -42,7 +42,9 @@ internal data class MlsMessageRecord(
     val route: String,
     val state: MlsDeliveryState,
     val relayId: String = "",
-    val plaintext: ByteArray? = null
+    val plaintext: ByteArray? = null,
+    /** MLS group id for multi-person/group chat messages; empty for legacy 1:1 rows. */
+    val groupId: String = ""
 ) {
     init {
         require(route == "INTERNET") { "secure text is internet-only" }
@@ -55,6 +57,7 @@ internal data class MlsMessageRecord(
         put("route", route)
         put("state", state.name)
         put("relay_id", relayId)
+        put("group_id", groupId)
         if (plaintext != null) {
             put("plaintext_b64", Base64.encodeToString(plaintext, Base64.NO_WRAP))
         }
@@ -76,7 +79,8 @@ internal data class MlsMessageRecord(
                 route = route,
                 state = MlsDeliveryState.valueOf(obj.getString("state")),
                 relayId = obj.optString("relay_id", ""),
-                plaintext = plain
+                plaintext = plain,
+                groupId = obj.optString("group_id", "")
             )
         }
     }
