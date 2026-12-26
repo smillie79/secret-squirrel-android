@@ -115,6 +115,10 @@ internal fun MainActivity.renderChats(): LinearLayout {
             val mode = Ui.card(this, 10).apply { addView(Ui.muted(self, modeText, 12f)) }
             list.addView(mode)
             for (chat in data.chats.sortedByDescending { it.updatedAt }) {
+                if (chat.kind == "group") {
+                    list.addView(groupChatRow(chat))
+                    continue
+                }
                 val contact = data.contactById(chat.contactId) ?: continue
                 list.addView(chatRow(chat, contact))
             }
@@ -241,17 +245,18 @@ internal fun MainActivity.lastMessagePreview(chat: Chat): String {
     }
 
 internal fun MainActivity.showComposeMenu() {
-        val options = arrayOf("Share my code", "Find someone", "Scan a code", "Contacts", "New local contact", "New Comsend contact")
+        val options = arrayOf("New group", "Share my code", "Find someone", "Scan a code", "Contacts", "New local contact", "New Comsend contact")
         val dialog = AlertDialog.Builder(this)
             .setTitle("New chat")
             .setItems(options) { _, which ->
                 when (which) {
-                    0 -> navigate(Dest.Invite)
-                    1 -> navigate(Dest.Search)
-                    2 -> Ui.toast(this, "QR scanning will arrive with the camera integration.")
-                    3 -> navigate(Dest.Contacts)
-                    4 -> navigate(Dest.ContactEdit(null))
-                    5 -> showComsendContactDialog()
+                    0 -> showNewGroupDialog()
+                    1 -> navigate(Dest.Invite)
+                    2 -> navigate(Dest.Search)
+                    3 -> Ui.toast(this, "QR scanning will arrive with the camera integration.")
+                    4 -> navigate(Dest.Contacts)
+                    5 -> navigate(Dest.ContactEdit(null))
+                    6 -> showComsendContactDialog()
                 }
             }
             .create()
@@ -404,6 +409,8 @@ internal fun MainActivity.deleteChat(chatId: String) {
     }
 
 internal fun MainActivity.renderChat(chatId: String): LinearLayout {
+        val groupChat = data.chatById(chatId)
+        if (groupChat != null && groupChat.kind == "group") return renderGroupChat(chatId)
         val chat = data.chatById(chatId)
         val contact = chat?.let { data.contactById(it.contactId) }
         if (chat == null || contact == null) {
