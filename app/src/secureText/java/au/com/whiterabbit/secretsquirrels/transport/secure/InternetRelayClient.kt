@@ -62,7 +62,13 @@ internal class InternetRelayClient(
         private val FINGERPRINT = Regex("[0-9a-f]{64}")
         private val HANDLE = Regex("^#[a-z0-9]{4,32}$")
         private val PUSH_TOKEN = Regex("^[A-Za-z0-9_:.-]{20,4096}$")
-        private const val USER_AGENT = "SecretSquirrel/0.3.7 (Android)"
+        private val ALLOWED_KINDS = setOf(
+            MlsEnvelope.KIND_WELCOME,
+            MlsEnvelope.KIND_APPLICATION,
+            MlsEnvelope.KIND_COMMIT,
+            MlsEnvelope.KIND_PROPOSAL
+        )
+        private const val USER_AGENT = "SecretSquirrel/0.4.5 (Android)"
     }
 
     private val random = SecureRandom()
@@ -143,7 +149,7 @@ internal class InternetRelayClient(
         kind: String,
         ciphertextB64: String,
     ): String {
-        require(kind == "welcome" || kind == "application") { "Invalid envelope kind" }
+        require(kind in ALLOWED_KINDS) { "Invalid envelope kind" }
         require(ciphertextB64.isNotBlank()) { "Missing ciphertext" }
         val response = call(
             handle,
@@ -171,7 +177,7 @@ internal class InternetRelayClient(
             val ciphertext = row.optString("ciphertext_b64", "")
             if (!RELAY_ID.matches(id) || !HANDLE.matches(sender) ||
                 !FINGERPRINT.matches(senderFingerprint) ||
-                (kind != "welcome" && kind != "application") || ciphertext.isBlank()
+                kind !in ALLOWED_KINDS || ciphertext.isBlank()
             ) {
                 throw IOException("Relay returned an invalid inbox row")
             }

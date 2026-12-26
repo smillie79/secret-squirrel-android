@@ -55,6 +55,6 @@ Production 0.4.x is live on Google Play: the Secret Squirrel directory is live a
 
 ## Status
 
-- Current version: **0.4.4 (26)** (production; directory and encrypted relay live; Top Secret status-only; LoRa testing; HF experimental transport withheld from release pending reliability and TEK/KEK validation; 0.2.8 remains a frozen local-only preview)
+- Current version: **0.4.5 (27)** (production; directory and encrypted relay live; multi-contact private chats and group chats with delivered/acknowledged membership commits and proposals; deleted/disappearing/left-group ledger copies purged; authenticated MLS sender headers; Top Secret status-only; LoRa testing; HF experimental transport withheld from release pending reliability and TEK/KEK validation; 0.2.8 remains a frozen local-only preview)
 - Package: `au.com.whiterabbit.secretsquirrels`
 - All Secret Squirrel policies: <https://comsend.com.au/secret-squirrel/>

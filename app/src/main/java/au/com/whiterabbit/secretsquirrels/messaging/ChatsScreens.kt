@@ -402,9 +402,30 @@ internal fun MainActivity.showChatListMenu(chat: Chat, contact: Contact) {
 
 internal fun MainActivity.deleteChat(chatId: String) {
         val chat = data.chatById(chatId) ?: return
+        val peerHandle = if (chat.kind == "group") "" else {
+            data.contactById(chat.contactId)?.handle.orEmpty()
+        }
+        val groupId = if (chat.kind == "group") chat.groupId else ""
+        val secureRefs = chat.messages
+            .mapNotNull { it.secureRef.takeIf(String::isNotBlank) }
+            .distinct()
         for (m in chat.messages) if (m.mediaId.isNotBlank()) store.deleteMedia(m.mediaId)
         data.chats.remove(chat)
         save()
+        // Remove the encrypted ledger/queue copy too; otherwise the next sync can
+        // re-import a deleted conversation (or leave old messages on disk).
+        if (SecureTextBridge.available && data.identity.handle.isNotBlank()) {
+            val handle = data.identity.handle
+            val appContext = applicationContext
+            io.execute {
+                if (peerHandle.isNotBlank() || groupId.isNotBlank()) {
+                    SecureTextBridge.purgeConversation(appContext, handle, peerHandle, groupId)
+                }
+                if (secureRefs.isNotEmpty()) {
+                    SecureTextBridge.purgeMessages(appContext, handle, secureRefs)
+                }
+            }
+        }
         navigateRoot(Dest.Chats)
     }
 

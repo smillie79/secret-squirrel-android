@@ -63,6 +63,9 @@ MANDATORY_CASES = {
 PRODUCTION_MANDATORY_CASES = {
     "unit": {
         f"{PKG}.transport.secure.hopping.HopEngineTest#queuedPreferLoRaRouteRechecksCurrentPolicyBeforeRadioUse",
+        f"{PKG}.ContactPolicyTest#verifiedBeforeFirstMessageLosesShieldWhenNewMlsKeyArrives",
+        f"{PKG}.ContactPolicyTest#verifiedMlsKeyChangeDropsShieldAndSameKeyKeepsIt",
+        f"{PKG}.ModelsTest#disappearingPurgeRemovesExpiredMessagesAcrossChatsAndReturnsMedia",
     },
     "instrumentation": {
         f"{PKG}.transport.secure.MlsMessageStoreInstrumentedTest#encryptedRowsRoundTripFailClosedAndNeverStorePlaintextOnDisk",
@@ -73,6 +76,10 @@ PRODUCTION_MANDATORY_CASES = {
         f"{PKG}.transport.secure.SecureTextLoRaBridgeInstrumentedTest#loraRawSendFailsClosedWithoutRadio",
         f"{PKG}.transport.secure.SecureTextTransportInstrumentedTest#automaticPairingSendReceiveReceiptsReadStateBackgroundImportRestartAndWipe",
         f"{PKG}.transport.secure.SecureTextTransportInstrumentedTest#queuedPreferLoRaMessageUsesRelayAfterSwitchingToInternetOnly",
+        f"{PKG}.transport.secure.SecureTextTransportInstrumentedTest#multiplePrivateChatsWorkAndIncomingDirectMessagesStayPrivateAndTimed",
+        f"{PKG}.transport.secure.SecureTextTransportInstrumentedTest#groupRemovalDeliversCommitRotatesEpochAndPurgesRemovedMemberCopies",
+        f"{PKG}.transport.secure.SecureTextTransportInstrumentedTest#loRaEnvelopeClaimingAnotherGroupMemberIsRejected",
+        f"{PKG}.transport.secure.SecureTextTransportInstrumentedTest#scrubAndPurgeRemoveLedgerCopiesForImportedDeletedAndLeftMessages",
         f"{PKG}.transport.SecureTextBridgeInstrumentedTest#candidateBuildLoadsTransportThroughBridgeAndWipesIt",
         f"{PKG}.messaging.SecureSyncConfigStoreInstrumentedTest#sealedConfigRoundTripsAndDeleteRemovesFileKeyAndSidecars",
     },

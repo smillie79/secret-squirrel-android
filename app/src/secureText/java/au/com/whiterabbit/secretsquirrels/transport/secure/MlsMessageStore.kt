@@ -48,7 +48,11 @@ internal data class MlsMessageRecord(
     /** MLS group id for multi-person/group chat messages; empty for legacy 1:1 rows. */
     val groupId: String = "",
     /** Last local LoRa hand-off attempt (ms); used to back off retries until a receipt arrives. */
-    val lastAttemptMs: Long = 0L
+    val lastAttemptMs: Long = 0L,
+    /** True for multi-person group-chat traffic (never eligible for LoRa fallback). */
+    val isGroupChat: Boolean = false,
+    /** Plaintext byte length captured at send time so outbound plaintext need not be stored. */
+    val payloadBytes: Int = 0
 ) {
     init {
         require(route in MlsEnvelope.ROUTES) { "unsupported secure-text route: $route" }
@@ -63,6 +67,8 @@ internal data class MlsMessageRecord(
         put("relay_id", relayId)
         put("group_id", groupId)
         put("last_attempt_ms", lastAttemptMs)
+        put("is_group_chat", isGroupChat)
+        put("payload_bytes", payloadBytes)
         if (plaintext != null) {
             put("plaintext_b64", Base64.encodeToString(plaintext, Base64.NO_WRAP))
         }
@@ -77,6 +83,7 @@ internal data class MlsMessageRecord(
             } else {
                 null
             }
+            val groupId = obj.optString("group_id", "")
             return MlsMessageRecord(
                 envelopeId = obj.getString("envelope_id"),
                 direction = MlsMessageDirection.valueOf(obj.getString("direction")),
@@ -85,8 +92,10 @@ internal data class MlsMessageRecord(
                 state = MlsDeliveryState.valueOf(obj.getString("state")),
                 relayId = obj.optString("relay_id", ""),
                 plaintext = plain,
-                groupId = obj.optString("group_id", ""),
-                lastAttemptMs = obj.optLong("last_attempt_ms", 0L)
+                groupId = groupId,
+                lastAttemptMs = obj.optLong("last_attempt_ms", 0L),
+                isGroupChat = obj.optBoolean("is_group_chat", false),
+                payloadBytes = obj.optInt("payload_bytes", 0)
             )
         }
     }

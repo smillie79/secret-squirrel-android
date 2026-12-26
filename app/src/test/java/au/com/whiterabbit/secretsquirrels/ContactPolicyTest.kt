@@ -98,4 +98,55 @@ class ContactPolicyTest {
         assertTrue(contact.profileSigned)
         assertFalse(contact.keyChanged)
     }
+
+    @Test
+    fun verifiedBeforeFirstMessageLosesShieldWhenNewMlsKeyArrives() {
+        val contact = Contact(
+            handle = "#pinkelephant",
+            fingerprint = oldFp,
+            verified = true,
+            profileSigned = true,
+            isFriend = true,
+        )
+        val changed = ContactPolicy.applySecureTextFingerprint(contact, newFp)
+        assertTrue("new unchecked MLS key must flag a key change", changed)
+        assertTrue(contact.secureTextPaired)
+        assertEquals(newFp, contact.secureTextFingerprint)
+        assertFalse("shield must not survive an unchecked key", contact.verified)
+        assertTrue(contact.keyChanged)
+    }
+
+    @Test
+    fun verifiedMlsKeyChangeDropsShieldAndSameKeyKeepsIt() {
+        val contact = Contact(
+            handle = "#pinkelephant",
+            fingerprint = oldFp,
+            secureTextPaired = true,
+            secureTextFingerprint = oldFp,
+            verified = true,
+            isFriend = true,
+        )
+        assertFalse(ContactPolicy.applySecureTextFingerprint(contact, oldFp))
+        assertTrue(contact.verified)
+        assertFalse(contact.keyChanged)
+
+        assertTrue(ContactPolicy.applySecureTextFingerprint(contact, newFp))
+        assertFalse(contact.verified)
+        assertTrue(contact.keyChanged)
+        assertEquals(newFp, contact.secureTextFingerprint)
+    }
+
+    @Test
+    fun firstMlsPairingForUnverifiedContactDoesNotClaimKeyChange() {
+        val contact = Contact(
+            handle = "#pinkelephant",
+            fingerprint = oldFp,
+            verified = false,
+            isFriend = true,
+        )
+        assertFalse(ContactPolicy.applySecureTextFingerprint(contact, newFp))
+        assertTrue(contact.secureTextPaired)
+        assertFalse(contact.verified)
+        assertFalse(contact.keyChanged)
+    }
 }

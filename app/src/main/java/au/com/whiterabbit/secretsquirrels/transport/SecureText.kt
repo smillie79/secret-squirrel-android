@@ -129,6 +129,9 @@ interface SecureTextTransport {
     fun leaveGroup(context: Context, handle: String, groupId: String): SecureGroupResult
     fun commitGroupPending(context: Context, handle: String, groupId: String): SecureGroupResult
     fun queueGroupText(context: Context, handle: String, groupId: String, text: String): SecureTextQueueResult
+    fun scrubInbound(context: Context, handle: String, envelopeIds: List<String>): Boolean
+    fun purgeMessages(context: Context, handle: String, envelopeIds: List<String>): Boolean
+    fun purgeConversation(context: Context, handle: String, peerHandle: String, groupId: String): Boolean
 }
 
 object SecureTextBridge {
@@ -284,4 +287,27 @@ object SecureTextBridge {
             implementation?.queueGroupText(context, handle, groupId, text)
                 ?: SecureTextQueueResult(false, message = UNAVAILABLE)
         }.getOrElse { SecureTextQueueResult(false, message = "Could not queue the group message.") }
+
+    /** Removes the redundant ledger plaintext copy once the UI vault has imported it. */
+    fun scrubInbound(context: Context, handle: String, envelopeIds: List<String>): Boolean =
+        runCatching {
+            implementation?.scrubInbound(context, handle, envelopeIds) == true
+        }.getOrDefault(false)
+
+    /** Deletes specific messages from the MLS ledger and queues (disappearing/deleted). */
+    fun purgeMessages(context: Context, handle: String, envelopeIds: List<String>): Boolean =
+        runCatching {
+            implementation?.purgeMessages(context, handle, envelopeIds) == true
+        }.getOrDefault(false)
+
+    /** Deletes a direct conversation (peerHandle) or group chat (groupId) from the ledger. */
+    fun purgeConversation(
+        context: Context,
+        handle: String,
+        peerHandle: String,
+        groupId: String
+    ): Boolean =
+        runCatching {
+            implementation?.purgeConversation(context, handle, peerHandle, groupId) == true
+        }.getOrDefault(false)
 }

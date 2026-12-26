@@ -24,6 +24,33 @@ object ContactPolicy {
         return changed
     }
 
+    /**
+     * Apply the MLS fingerprint observed when pairing or receiving a Welcome.
+     * Any change from a previously saved MLS key, or arrival of a new MLS key after
+     * the contact was verified against an earlier/profile key, invalidates the
+     * Verified shield until the user checks the new safety number.
+     * Returns true when the change should mark the contact as key-changed.
+     */
+    fun applySecureTextFingerprint(contact: Contact, fingerprint: String): Boolean {
+        val clean = fingerprint.trim().lowercase(Locale.US)
+        if (!SECURE_FINGERPRINT.matches(clean)) return false
+        val oldMls = contact.secureTextFingerprint.trim().lowercase(Locale.US)
+        val profile = contact.fingerprint.trim().lowercase(Locale.US)
+        val changedMls = oldMls.isNotBlank() && oldMls != clean
+        val changedAfterVerify = oldMls.isBlank() &&
+            contact.verified &&
+            (profile.isBlank() || profile != clean)
+        if (changedMls || changedAfterVerify) {
+            contact.keyChanged = true
+            contact.verified = false
+        }
+        contact.secureTextFingerprint = clean
+        contact.secureTextPaired = true
+        return changedMls || changedAfterVerify
+    }
+
+    private val SECURE_FINGERPRINT = Regex("[0-9a-f]{64}")
+
     /** True when an incoming fingerprint differs from a saved non-blank fingerprint. */
     fun changesSavedKey(contact: Contact, incomingFingerprint: String): Boolean {
         val clean = incomingFingerprint.trim().lowercase(Locale.US)

@@ -827,6 +827,12 @@ class MainActivity : AppCompatActivity() {
         purge.mediaIds.forEach { store.deleteMedia(it) }
         val playing = playingMessageId
         if (playing != null && data.chats.none { c -> c.messages.any { it.id == playing } }) stopPlayback()
+        if (purge.secureRefs.isNotEmpty() && SecureTextBridge.available) {
+            val refs = purge.secureRefs.distinct()
+            val handle = data.identity.handle
+            val appContext = applicationContext
+            io.execute { SecureTextBridge.purgeMessages(appContext, handle, refs) }
+        }
         save()
         return purge
     }

@@ -81,6 +81,49 @@ fn three_member_group_messages_and_membership_changes() {
 }
 
 #[test]
+fn authenticated_sender_is_returned_and_removed_member_cannot_decrypt() {
+    let mut alice = MlsClient::new("#alice").unwrap();
+    let mut bob = MlsClient::new("#bob").unwrap();
+    let mut carol = MlsClient::new("#carol").unwrap();
+    let bob_fp = bob.identity().fingerprint.clone();
+    let carol_fp = carol.identity().fingerprint.clone();
+    let start = alice
+        .create_group_multi(&[
+            bob.create_key_package().unwrap(),
+            carol.create_key_package().unwrap(),
+        ])
+        .unwrap();
+    let gid = start.group_id.clone();
+
+    let bob_welcome = bob.process_incoming(&start.welcome).unwrap();
+    assert_eq!(bob_welcome.sender_handle, "#alice");
+    assert_eq!(bob_welcome.sender_fingerprint, alice.identity().fingerprint);
+    carol.process_incoming(&start.welcome).unwrap();
+
+    let bob_msg = bob.encrypt_for(&gid, b"from bob").unwrap();
+    let alice_seen = alice.process_incoming(&bob_msg).unwrap();
+    assert_eq!(alice_seen.sender_handle, "#bob");
+    assert_eq!(alice_seen.sender_fingerprint, bob_fp);
+
+    let rm = alice.remove_member(&gid, &carol_fp).unwrap();
+    let bob_commit = bob.process_incoming(&rm.commit).unwrap();
+    assert_eq!(bob_commit.kind, "commit");
+    assert_eq!(bob_commit.sender_handle, "#alice");
+    // The removed member processes the Commit and loses access to the new epoch.
+    let carol_commit = carol.process_incoming(&rm.commit).unwrap();
+    assert_eq!(carol_commit.kind, "commit");
+    assert_eq!(carol_commit.sender_handle, "#alice");
+    assert_eq!(bob.snapshot_group(&gid).unwrap().members.len(), 2);
+    let next = bob.encrypt_for(&gid, b"after remove").unwrap();
+    assert!(carol.process_incoming(&next).is_err());
+    assert_eq!(alice.process_incoming(&next).unwrap().sender_handle, "#bob");
+
+    // Local state can be dropped without sending any protocol message.
+    bob.drop_group(&gid).unwrap();
+    assert!(bob.snapshot_group(&gid).is_err());
+}
+
+#[test]
 fn ownership_and_unknown_group_guards() {
     let mut alice = MlsClient::new("#alice").unwrap();
     let mut bob = MlsClient::new("#bob").unwrap();

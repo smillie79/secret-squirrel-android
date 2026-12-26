@@ -75,6 +75,10 @@ private class FakeRelay : RelayApi {
         queues[handle.lowercase()]?.removeAll { it.first == id }
     }
 
+    fun clearInbox(handle: String) {
+        queues[handle.lowercase()]?.clear()
+    }
+
     override fun registerPush(handle: String, pushToken: String) = Unit
 
     override fun syncBlocks(handle: String, blockedHandles: List<String>) = Unit
@@ -89,11 +93,14 @@ class SecureTextTransportInstrumentedTest {
     private val rootDir = File(baseContext.filesDir, "securetest_e2e_$suffix")
     private val dirA = File(rootDir, "a")
     private val dirB = File(rootDir, "b")
+    private val dirC = File(rootDir, "c")
     private val contextA = TestDirContext(baseContext, dirA)
     private val contextB = TestDirContext(baseContext, dirB)
+    private val contextC = TestDirContext(baseContext, dirC)
     private val relay = FakeRelay()
     private val keyAliasA = "ss_secure_text_test_key_a_$suffix"
     private val keyAliasB = "ss_secure_text_test_key_b_$suffix"
+    private val keyAliasC = "ss_secure_text_test_key_c_$suffix"
     private var loraConnected = false
     private var loraSends = 0
     private val transportA = SecureTextTransportImpl(
@@ -106,14 +113,17 @@ class SecureTextTransportInstrumentedTest {
         }
     )
     private val transportB = SecureTextTransportImpl(relay, keyAliasB)
+    private val transportC = SecureTextTransportImpl(relay, keyAliasC)
     private val handleA = "#testalpha"
     private val handleB = "#testbeta"
+    private val handleC = "#testgamma"
 
     @Before
     fun setUp() {
         rootDir.deleteRecursively()
         dirA.mkdirs()
         dirB.mkdirs()
+        dirC.mkdirs()
         contextA.getSharedPreferences(SecureRouteStore.PREFS_NAME, Context.MODE_PRIVATE)
             .edit().clear().commit()
         loraConnected = false
@@ -124,8 +134,10 @@ class SecureTextTransportInstrumentedTest {
     fun tearDown() {
         runCatching { transportA.wipeAll(contextA) }
         runCatching { transportB.wipeAll(contextB) }
+        runCatching { transportC.wipeAll(contextC) }
         runCatching { MlsKeystore(keyAliasA).deleteKey() }
         runCatching { MlsKeystore(keyAliasB).deleteKey() }
+        runCatching { MlsKeystore(keyAliasC).deleteKey() }
         contextA.getSharedPreferences(SecureRouteStore.PREFS_NAME, Context.MODE_PRIVATE)
             .edit().clear().commit()
         rootDir.deleteRecursively()
@@ -306,5 +318,363 @@ class SecureTextTransportInstrumentedTest {
         assertTrue("wipe failed", wiped)
         assertTrue(dirA.walkTopDown().none { it.isFile && it.name.startsWith("ss_secure_text_") })
         assertFalse(MlsKeystore(keyAliasA).hasKey())
+    }
+
+    private data class GroupFixture(
+        val gid: String,
+        val fpA: String,
+        val fpB: String,
+        val fpC: String
+    )
+
+    private fun createThreePersonGroup(): GroupFixture {
+        assertTrue(transportB.publishPairing(contextB, handleB).ok)
+        assertTrue(transportC.publishPairing(contextC, handleC).ok)
+        val created = transportA.createGroup(
+            contextA,
+            handleA,
+            "Test group",
+            listOf(SecureTextPeer(handleB), SecureTextPeer(handleC))
+        )
+        assertTrue(created.message, created.ok)
+        val gid = created.groupId
+        val fpA = transportA.localFingerprint(contextA, handleA)!!
+        val fpB = transportB.localFingerprint(contextB, handleB)!!
+        val fpC = transportC.localFingerprint(contextC, handleC)!!
+        val sent = transportA.sync(
+            contextA,
+            handleA,
+            readReceiptsEnabled = false,
+            peers = listOf(SecureTextPeer(handleB, fpB), SecureTextPeer(handleC, fpC))
+        )
+        assertTrue(sent.message, sent.ok)
+        val bJoin = transportB.sync(
+            contextB,
+            handleB,
+            readReceiptsEnabled = false,
+            peers = listOf(SecureTextPeer(handleA, fpA))
+        )
+        assertTrue(bJoin.message, bJoin.ok)
+        assertTrue(bJoin.groupEvents.any { it.groupId == gid && it.kind == "welcome" })
+        val cJoin = transportC.sync(
+            contextC,
+            handleC,
+            readReceiptsEnabled = false,
+            peers = listOf(SecureTextPeer(handleA, fpA))
+        )
+        assertTrue(cJoin.message, cJoin.ok)
+        assertTrue(cJoin.groupEvents.any { it.groupId == gid && it.kind == "welcome" })
+        return GroupFixture(gid, fpA, fpB, fpC)
+    }
+
+    @Test
+    fun multiplePrivateChatsWorkAndIncomingDirectMessagesStayPrivateAndTimed() {
+        assertTrue(transportB.publishPairing(contextB, handleB).ok)
+        assertTrue(transportC.publishPairing(contextC, handleC).ok)
+        val fpA = transportA.localFingerprint(contextA, handleA)!!
+        val qB = transportA.queueText(contextA, handleA, handleB, "", "hello beta")
+        assertTrue(qB.message, qB.ok)
+        val qC = transportA.queueText(contextA, handleA, handleC, "", "hello gamma")
+        assertTrue(qC.message, qC.ok)
+        val sent = transportA.sync(
+            contextA,
+            handleA,
+            readReceiptsEnabled = false,
+            peers = listOf(
+                SecureTextPeer(handleB, qB.peerFingerprint),
+                SecureTextPeer(handleC, qC.peerFingerprint)
+            )
+        )
+        assertTrue(sent.message, sent.ok)
+
+        val recB = transportB.sync(
+            contextB, handleB, readReceiptsEnabled = false,
+            peers = listOf(SecureTextPeer(handleA, ""))
+        )
+        assertTrue(recB.message, recB.ok)
+        assertEquals(1, recB.inbound.size)
+        assertEquals("hello beta", recB.inbound.single().text)
+        assertEquals(handleA, recB.inbound.single().fromHandle)
+        assertEquals(
+            "a direct message must not be routed into a group chat",
+            "",
+            recB.inbound.single().groupId
+        )
+        assertTrue(recB.groupEvents.isEmpty())
+        assertTrue(transportB.scrubInbound(contextB, handleB, recB.inbound.map { it.envelopeId }))
+
+        val recC = transportC.sync(
+            contextC, handleC, readReceiptsEnabled = false,
+            peers = listOf(SecureTextPeer(handleA, ""))
+        )
+        assertTrue(recC.message, recC.ok)
+        assertEquals(1, recC.inbound.size)
+        assertEquals("hello gamma", recC.inbound.single().text)
+        assertEquals("", recC.inbound.single().groupId)
+        assertTrue(transportA.groups(contextA, handleA).isEmpty())
+
+        // A second private message to the first contact must also succeed.
+        val again = transportA.queueText(
+            contextA, handleA, handleB, qB.peerFingerprint, "beta again"
+        )
+        assertTrue(again.message, again.ok)
+        assertTrue(
+            transportA.sync(
+                contextA, handleA, readReceiptsEnabled = false,
+                peers = listOf(
+                    SecureTextPeer(handleB, qB.peerFingerprint),
+                    SecureTextPeer(handleC, qC.peerFingerprint)
+                )
+            ).ok
+        )
+        val recB2 = transportB.sync(
+            contextB, handleB, readReceiptsEnabled = false,
+            peers = listOf(SecureTextPeer(handleA, fpA))
+        )
+        assertTrue(recB2.message, recB2.ok)
+        assertEquals(1, recB2.inbound.size)
+        assertEquals("beta again", recB2.inbound.single().text)
+        assertEquals("", recB2.inbound.single().groupId)
+    }
+
+    @Test
+    fun groupRemovalDeliversCommitRotatesEpochAndPurgesRemovedMemberCopies() {
+        val fx = createThreePersonGroup()
+        val toSend = transportA.queueGroupText(contextA, handleA, fx.gid, "before removal")
+        assertTrue(toSend.message, toSend.ok)
+        assertTrue(
+            transportA.sync(
+                contextA, handleA, readReceiptsEnabled = false,
+                peers = listOf(
+                    SecureTextPeer(handleB, fx.fpB),
+                    SecureTextPeer(handleC, fx.fpC)
+                )
+            ).ok
+        )
+        val bBefore = transportB.sync(
+            contextB, handleB, readReceiptsEnabled = false,
+            peers = listOf(SecureTextPeer(handleA, fx.fpA))
+        )
+        assertTrue(bBefore.message, bBefore.ok)
+        assertTrue(bBefore.inbound.any { it.groupId == fx.gid && it.text == "before removal" })
+        val cBefore = transportC.sync(
+            contextC, handleC, readReceiptsEnabled = false,
+            peers = listOf(
+                SecureTextPeer(handleA, fx.fpA),
+                SecureTextPeer(handleB, fx.fpB)
+            )
+        )
+        assertTrue(cBefore.message, cBefore.ok)
+        val cGroupEnvId = cBefore.inbound.single { it.groupId == fx.gid }.envelopeId
+
+        val removed = transportA.removeGroupMember(contextA, handleA, fx.gid, handleC)
+        assertTrue(removed.message, removed.ok)
+
+        // Remaining member receives the Commit and updates the group membership.
+        val bCommit = transportB.sync(
+            contextB, handleB, readReceiptsEnabled = false,
+            peers = listOf(
+                SecureTextPeer(handleA, fx.fpA),
+                SecureTextPeer(handleC, fx.fpC)
+            )
+        )
+        assertTrue(bCommit.message, bCommit.ok)
+        assertTrue(bCommit.groupEvents.any { it.groupId == fx.gid && it.kind == "commit" })
+        assertTrue(bCommit.groupEvents.none { it.groupId == fx.gid && it.kind == "removed" })
+
+        // Removed member receives the Commit, is told it was removed, and loses access.
+        val cCommit = transportC.sync(
+            contextC, handleC, readReceiptsEnabled = false,
+            peers = listOf(
+                SecureTextPeer(handleA, fx.fpA),
+                SecureTextPeer(handleB, fx.fpB)
+            )
+        )
+        assertTrue(cCommit.message, cCommit.ok)
+        assertTrue(cCommit.groupEvents.any { it.groupId == fx.gid && it.kind == "removed" })
+        assertTrue("Commit should be acked by the removed member", relay.inbox(handleC).isEmpty())
+        assertTrue("Commit should be acked by remaining members", relay.inbox(handleB).isEmpty())
+
+        val groupsB = transportB.groups(contextB, handleB)
+        assertEquals(1, groupsB.size)
+        assertEquals(fx.gid, groupsB.single().groupId)
+        assertEquals(2, groupsB.single().members.size)
+        assertTrue(transportC.groups(contextC, handleC).none { it.groupId == fx.gid })
+
+        val sessionC = MlsMessaging(
+            contextC, handleC, SecureTextTransportImpl.IDENTITY_EPOCH, keyAliasC
+        )
+        try {
+            assertTrue(sessionC.pendingInbound().none { it.groupId == fx.gid })
+            assertTrue(sessionC.messageStatuses().none { it.envelopeId == cGroupEnvId })
+        } finally {
+            sessionC.close()
+        }
+
+        // A later group message is decryptable by remaining members, not the removed one.
+        val after = transportB.queueGroupText(contextB, handleB, fx.gid, "after removal")
+        assertTrue(after.message, after.ok)
+        assertTrue(
+            transportB.sync(
+                contextB, handleB, readReceiptsEnabled = false,
+                peers = listOf(SecureTextPeer(handleA, fx.fpA))
+            ).ok
+        )
+        val aAfter = transportA.sync(
+            contextA, handleA, readReceiptsEnabled = false,
+            peers = listOf(SecureTextPeer(handleB, fx.fpB))
+        )
+        assertTrue(aAfter.message, aAfter.ok)
+        assertTrue(aAfter.inbound.any { it.groupId == fx.gid && it.text == "after removal" })
+        val cAfter = transportC.sync(
+            contextC, handleC, readReceiptsEnabled = false,
+            peers = listOf(
+                SecureTextPeer(handleA, fx.fpA),
+                SecureTextPeer(handleB, fx.fpB)
+            )
+        )
+        assertTrue(cAfter.message, cAfter.ok)
+        assertFalse(cAfter.inbound.any { it.text == "after removal" })
+    }
+
+    @Test
+    fun loRaEnvelopeClaimingAnotherGroupMemberIsRejected() {
+        val fx = createThreePersonGroup()
+        val queued = transportC.queueGroupText(contextC, handleC, fx.gid, "spoofed text")
+        assertTrue(queued.message, queued.ok)
+        val rowToA = relay.inbox(handleA)
+            .lastOrNull { it.sender == handleC && it.kind == MlsEnvelope.KIND_APPLICATION }
+            ?: error("missing group envelope from C")
+        val ciphertext = android.util.Base64.decode(rowToA.ciphertextB64, android.util.Base64.NO_WRAP)
+        relay.clearInbox(handleA)
+        val spoof = MlsEnvelope.create(
+            from = handleB,
+            to = handleA,
+            kind = MlsEnvelope.KIND_APPLICATION,
+            ciphertext = ciphertext,
+            identityEpoch = SecureTextTransportImpl.IDENTITY_EPOCH,
+            senderFingerprint = fx.fpB
+        )
+        SecureTextLoRaBridge.clear()
+        assertTrue(
+            SecureTextLoRaBridge.accept(spoof.toJson().toString().toByteArray(Charsets.UTF_8))
+        )
+        val synced = transportA.sync(
+            contextA, handleA, readReceiptsEnabled = false,
+            peers = listOf(
+                SecureTextPeer(handleB, fx.fpB),
+                SecureTextPeer(handleC, fx.fpC)
+            )
+        )
+        assertTrue(synced.message, synced.ok)
+        assertFalse(
+            "a forged sender header must not be attributed to another member",
+            synced.inbound.any { it.fromHandle == handleB || it.text == "spoofed text" }
+        )
+        assertTrue("spoofed MLS sender header must be rejected", synced.rejectedCount > 0)
+    }
+
+    @Test
+    fun scrubAndPurgeRemoveLedgerCopiesForImportedDeletedAndLeftMessages() {
+        assertTrue(transportB.publishPairing(contextB, handleB).ok)
+        val fpA = transportA.localFingerprint(contextA, handleA)!!
+        val q = transportA.queueText(contextA, handleA, handleB, "", "delete before send")
+        assertTrue(q.message, q.ok)
+        assertTrue(transportA.purgeMessages(contextA, handleA, listOf(q.envelopeId)))
+        assertTrue(
+            transportA.sync(
+                contextA, handleA, readReceiptsEnabled = false,
+                peers = listOf(SecureTextPeer(handleB, q.peerFingerprint))
+            ).ok
+        )
+        assertFalse(
+            "purged queued message must not be sent",
+            relay.inbox(handleB).any { it.kind == MlsEnvelope.KIND_APPLICATION }
+        )
+
+        val q2 = transportA.queueText(contextA, handleA, handleB, q.peerFingerprint, "delete after import")
+        assertTrue(q2.message, q2.ok)
+        assertTrue(
+            transportA.sync(
+                contextA, handleA, readReceiptsEnabled = false,
+                peers = listOf(SecureTextPeer(handleB, q.peerFingerprint))
+            ).ok
+        )
+        val rec = transportB.sync(
+            contextB, handleB, readReceiptsEnabled = false,
+            peers = listOf(SecureTextPeer(handleA, fpA))
+        )
+        assertTrue(rec.message, rec.ok)
+        val inboundId = rec.inbound.single { it.text == "delete after import" }.envelopeId
+
+        val before = MlsMessaging(
+            contextB, handleB, SecureTextTransportImpl.IDENTITY_EPOCH, keyAliasB
+        )
+        try {
+            assertTrue(before.pendingInbound().any { it.envelopeId == inboundId })
+        } finally {
+            before.close()
+        }
+        assertTrue(transportB.scrubInbound(contextB, handleB, listOf(inboundId)))
+        val scrubbed = MlsMessaging(
+            contextB, handleB, SecureTextTransportImpl.IDENTITY_EPOCH, keyAliasB
+        )
+        try {
+            assertTrue(scrubbed.pendingInbound().none { it.envelopeId == inboundId })
+            // Delivery status metadata remains; only the redundant plaintext is gone.
+            assertTrue(scrubbed.messageState(inboundId) != null)
+        } finally {
+            scrubbed.close()
+        }
+        assertTrue(transportB.purgeMessages(contextB, handleB, listOf(inboundId)))
+        val purged = MlsMessaging(
+            contextB, handleB, SecureTextTransportImpl.IDENTITY_EPOCH, keyAliasB
+        )
+        try {
+            assertTrue(purged.messageStatuses().none { it.envelopeId == inboundId })
+        } finally {
+            purged.close()
+        }
+        assertTrue(transportA.purgeConversation(contextA, handleA, handleB, ""))
+        val senderLedger = MlsMessaging(
+            contextA, handleA, SecureTextTransportImpl.IDENTITY_EPOCH, keyAliasA
+        )
+        try {
+            assertTrue(senderLedger.messageStatuses().none { it.envelopeId == q2.envelopeId })
+        } finally {
+            senderLedger.close()
+        }
+
+        // Leaving a group purges its stored group messages on the leaver's phone.
+        val fx = createThreePersonGroup()
+        val gm = transportA.queueGroupText(contextA, handleA, fx.gid, "group secret")
+        assertTrue(gm.message, gm.ok)
+        assertTrue(
+            transportA.sync(
+                contextA, handleA, readReceiptsEnabled = false,
+                peers = listOf(
+                    SecureTextPeer(handleB, fx.fpB),
+                    SecureTextPeer(handleC, fx.fpC)
+                )
+            ).ok
+        )
+        val bGroup = transportB.sync(
+            contextB, handleB, readReceiptsEnabled = false,
+            peers = listOf(SecureTextPeer(handleA, fx.fpA))
+        )
+        assertTrue(bGroup.message, bGroup.ok)
+        val groupEnvId = bGroup.inbound.single { it.text == "group secret" }.envelopeId
+        val left = transportB.leaveGroup(contextB, handleB, fx.gid)
+        assertTrue(left.message, left.ok)
+        assertTrue(transportB.groups(contextB, handleB).none { it.groupId == fx.gid })
+        val afterLeave = MlsMessaging(
+            contextB, handleB, SecureTextTransportImpl.IDENTITY_EPOCH, keyAliasB
+        )
+        try {
+            assertTrue(afterLeave.pendingInbound().none { it.groupId == fx.gid })
+            assertTrue(afterLeave.messageStatuses().none { it.envelopeId == groupEnvId })
+        } finally {
+            afterLeave.close()
+        }
     }
 }
