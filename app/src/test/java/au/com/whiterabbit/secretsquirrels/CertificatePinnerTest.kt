@@ -21,8 +21,7 @@ class CertificatePinnerTest {
         val set = CertificatePinner.RELAY_PIN_SET
         assertEquals(2, set.pins.size)
         assertTrue(set.includeSubdomains)
-        assertTrue(set.domains.contains("white-rabbit.com.au"))
-        assertTrue(set.domains.contains("comsend.com.au"))
+        assertEquals(listOf("secret.comsend.com.au"), set.domains)
         assertTrue(set.pins.all { it.algorithm == "SHA-256" && it.digestBase64.length == 44 })
         assertTrue(set.pins.any { it.digestBase64 == CertificatePinner.ISRG_ROOT_X2_SPKI_SHA256 })
         assertTrue(set.pins.any { it.digestBase64 == CertificatePinner.ISRG_ROOT_X1_SPKI_SHA256 })
@@ -33,13 +32,13 @@ class CertificatePinnerTest {
 
     @Test
     fun hostMatchingIsExactOrSubdomainOnly() {
-        assertTrue(CertificatePinner.hostMatches("white-rabbit.com.au"))
-        assertTrue(CertificatePinner.hostMatches("relay.white-rabbit.com.au"))
-        assertTrue(CertificatePinner.hostMatches("RELAY.WHITE-RABBIT.COM.AU."))
-        assertTrue(CertificatePinner.hostMatches("comsend.com.au"))
-        assertTrue(CertificatePinner.hostMatches("api.comsend.com.au"))
-        assertFalse(CertificatePinner.hostMatches("notwhite-rabbit.com.au"))
-        assertFalse(CertificatePinner.hostMatches("white-rabbit.com.au.evil.example"))
+        assertTrue(CertificatePinner.hostMatches("secret.comsend.com.au"))
+        assertTrue(CertificatePinner.hostMatches("relay.secret.comsend.com.au"))
+        assertTrue(CertificatePinner.hostMatches("SECRET.COMSEND.COM.AU."))
+        assertFalse(CertificatePinner.hostMatches("comsend.com.au"))
+        assertFalse(CertificatePinner.hostMatches("api.comsend.com.au"))
+        assertFalse(CertificatePinner.hostMatches("notsecret.comsend.com.au"))
+        assertFalse(CertificatePinner.hostMatches("secret.comsend.com.au.evil.example"))
         assertFalse(CertificatePinner.hostMatches("webauth.com.au"))
         assertFalse(CertificatePinner.hostMatches(""))
     }
@@ -61,15 +60,15 @@ class CertificatePinnerTest {
         val pinned = listOf("unrelated-pin", CertificatePinner.ISRG_ROOT_X2_SPKI_SHA256)
         assertEquals(
             CertificatePinner.Result.MATCH,
-            CertificatePinner.checkSpkiPins("relay.white-rabbit.com.au", pinned, now)
+            CertificatePinner.checkSpkiPins("secret.comsend.com.au", pinned, now)
         )
         assertEquals(
             CertificatePinner.Result.MATCH,
-            CertificatePinner.checkSpkiPins("comsend.com.au", listOf(CertificatePinner.ISRG_ROOT_X1_SPKI_SHA256), now)
+            CertificatePinner.checkSpkiPins("secret.comsend.com.au", listOf(CertificatePinner.ISRG_ROOT_X1_SPKI_SHA256), now)
         )
         assertEquals(
             CertificatePinner.Result.NO_MATCH,
-            CertificatePinner.checkSpkiPins("relay.white-rabbit.com.au", listOf("not-a-pin"), now)
+            CertificatePinner.checkSpkiPins("secret.comsend.com.au", listOf("not-a-pin"), now)
         )
         assertEquals(
             CertificatePinner.Result.NOT_APPLICABLE,
@@ -77,7 +76,7 @@ class CertificatePinnerTest {
         )
         assertEquals(
             CertificatePinner.Result.PIN_SET_EXPIRED,
-            CertificatePinner.checkSpkiPins("relay.white-rabbit.com.au", pinned, 1830211200000L)
+            CertificatePinner.checkSpkiPins("secret.comsend.com.au", pinned, 1830211200000L)
         )
     }
 
@@ -90,14 +89,14 @@ class CertificatePinnerTest {
         assertFalse(CertificatePinner.Result.PIN_SET_EXPIRED.isAllowed())
         assertFalse(
             CertificatePinner.checkSpkiPins(
-                "comsend.com.au",
+                "secret.comsend.com.au",
                 listOf("not-a-pin"),
                 now
             ).isAllowed()
         )
         assertFalse(
             CertificatePinner.checkSpkiPins(
-                "comsend.com.au",
+                "secret.comsend.com.au",
                 listOf(CertificatePinner.ISRG_ROOT_X2_SPKI_SHA256),
                 CertificatePinner.RELAY_PIN_SET_EXPIRY_MILLIS
             ).isAllowed()

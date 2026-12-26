@@ -27,7 +27,7 @@ import javax.net.ssl.X509TrustManager
  * instead until the pin set is rotated.
  *
  * Pins are SHA-256 hashes of the SubjectPublicKeyInfo (SPKI) of the Let's Encrypt roots
- * used by white-rabbit.com.au and comsend.com.au (including secret.comsend.com.au):
+ * used by secret.comsend.com.au:
  *
  *  - ISRG Root X2 (ECDSA hierarchy, primary; valid to 2040-09-17)
  *  - ISRG Root X1 (RSA/cross-signed hierarchy, backup; valid to 2035-06-04)
@@ -79,7 +79,7 @@ object CertificatePinner {
     }
 
     val RELAY_PIN_SET = PinSet(
-        domains = listOf("white-rabbit.com.au", "comsend.com.au"),
+        domains = listOf("secret.comsend.com.au"),
         includeSubdomains = true,
         expiresAtMillis = RELAY_PIN_SET_EXPIRY_MILLIS,
         pins = listOf(

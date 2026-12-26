@@ -8,7 +8,7 @@
   the pin-set expiration date below. This file mirrors CertificatePinner.kt and SECURITY.md.
 
   Pins are SHA-256 hashes of the SubjectPublicKeyInfo (SPKI) of the Let's Encrypt roots
-  used for white-rabbit.com.au and comsend.com.au:
+  used for secret.comsend.com.au:
     ISRG Root X2 (primary, ECDSA hierarchy, valid to 2040-09-17)
     ISRG Root X1 (backup, RSA/cross-signed hierarchy, valid to 2035-06-04)
 
@@ -19,8 +19,7 @@
 -->
 <network-security-config>
     <domain-config cleartextTrafficPermitted="false">
-        <domain includeSubdomains="true">white-rabbit.com.au</domain>
-        <domain includeSubdomains="true">comsend.com.au</domain>
+        <domain includeSubdomains="true">secret.comsend.com.au</domain>
         <pin-set expiration="2027-12-31">
             <pin digest="SHA-256">diGVwiVYbubAI3RW4hB9xU8e/CH2GnkuvVFZE8zmgzI=</pin>
             <pin digest="SHA-256">C5+lpZ7tcVwmwQIMcRtPbsQtWLABXhQzejna0wHFr8M=</pin>

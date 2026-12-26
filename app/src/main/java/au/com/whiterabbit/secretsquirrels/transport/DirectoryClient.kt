@@ -57,8 +57,7 @@ data class DirectoryResult(
  * HTTPS client for the Secret Squirrel directory (search only; no message relay).
  *
  * The directory is served by the three-node edge at secret.comsend.com.au (Bunny DNS
- * health-checked weighted records), with the legacy comsend.com.au HQ path as a bounded
- * fallback. Both hostnames are covered by the certificate pin set in
+ * health-checked weighted records). The host is covered by the certificate pin set in
  * res/xml/network_security_config.xml and enforced fail-closed by CertificatePinner
  * (including after the pin-set expiry).
  *
@@ -67,9 +66,8 @@ data class DirectoryResult(
  */
 object DirectoryClient {
     const val BASE_URL = "https://secret.comsend.com.au/secret-squirrel/api/v1"
-    const val LEGACY_BASE_URL = "https://comsend.com.au/secret-squirrel/api/v1"
-    private val BASE_URLS = listOf(BASE_URL, LEGACY_BASE_URL)
-    private const val USER_AGENT = "SecretSquirrel/0.3.2 (Android)"
+    private val BASE_URLS = listOf(BASE_URL)
+    private const val USER_AGENT = "SecretSquirrel/0.3.7 (Android)"
     private const val CONNECT_TIMEOUT_MS = 8000
     private const val READ_TIMEOUT_MS = 8000
     private const val UNREGISTER_CONNECT_TIMEOUT_MS = 2500
