@@ -851,7 +851,7 @@ class SecureTextTransportInstrumentedTest {
     }
 
     @Test
-    fun newPrivateChatFromSamePeerReplacesOldDirectGroup() {
+    fun newPrivateChatFromSamePeerIsUsedForReplies() {
         val fpA = transportA.localFingerprint(contextA, handleA)!!
         val fpB = transportB.localFingerprint(contextB, handleB)!!
         assertTrue(transportB.publishPairing(contextB, handleB).ok)
@@ -897,8 +897,10 @@ class SecureTextTransportInstrumentedTest {
         val bState = MlsMessaging(contextB, handleB, SecureTextTransportImpl.IDENTITY_EPOCH, keyAliasB)
         try {
             val directs = bState.listGroups().filter { it.members.size == 2 }
-            assertEquals(1, directs.size)
-            assertEquals(newGroupId, directs.single().groupId)
+            // The old chat stays readable for messages already on their way, but replies
+            // go out on the newest one.
+            assertEquals(2, directs.size)
+            assertEquals(newGroupId, bState.directGroupIdFor(handleA))
         } finally {
             bState.close()
         }
@@ -962,5 +964,129 @@ class SecureTextTransportInstrumentedTest {
         } finally {
             afterEvict.close()
         }
+    }
+
+    private fun queueAndSend(
+        from: SecureTextTransportImpl, context: Context, handle: String,
+        peer: SecureTextPeer, text: String
+    ) {
+        val queued = from.queueText(context, handle, peer.handle, peer.fingerprint, text)
+        assertTrue(queued.message, queued.ok)
+        val sent = from.sync(context, handle, readReceiptsEnabled = false, peers = listOf(peer))
+        assertTrue(sent.message, sent.ok)
+    }
+
+    @Test
+    fun bothPeopleStartingAChatAtOnceCanKeepTalking() {
+        val peerA = SecureTextPeer(handleA, transportA.localFingerprint(contextA, handleA)!!)
+        val peerB = SecureTextPeer(handleB, transportB.localFingerprint(contextB, handleB)!!)
+        assertTrue(transportA.publishPairing(contextA, handleA).ok)
+        assertTrue(transportB.publishPairing(contextB, handleB).ok)
+
+        // Neither phone has synced yet, so each one starts its own private chat.
+        assertTrue(transportA.queueText(contextA, handleA, handleB, "", "hey from A").ok)
+        assertTrue(transportB.queueText(contextB, handleB, handleA, "", "hey from B").ok)
+        val gotA = ArrayList<String>()
+        val gotB = ArrayList<String>()
+        fun syncBoth() {
+            gotA += transportA.sync(contextA, handleA, false, listOf(peerB)).inbound.map { it.text }
+            gotB += transportB.sync(contextB, handleB, false, listOf(peerA)).inbound.map { it.text }
+        }
+        repeat(3) { syncBoth() }
+        for (round in 1..3) {
+            assertTrue(transportA.queueText(contextA, handleA, handleB, peerB.fingerprint, "A$round").ok)
+            assertTrue(transportB.queueText(contextB, handleB, handleA, peerA.fingerprint, "B$round").ok)
+            repeat(2) { syncBoth() }
+        }
+        assertTrue("A got $gotA", gotA.containsAll(listOf("hey from B", "B1", "B2", "B3")))
+        assertTrue("B got $gotB", gotB.containsAll(listOf("hey from A", "A1", "A2", "A3")))
+    }
+
+    @Test
+    fun contactPretendingToBeSomeoneElseCannotBreakTheirChat() {
+        val peerA = SecureTextPeer(handleA, transportA.localFingerprint(contextA, handleA)!!)
+        val peerB = SecureTextPeer(handleB, transportB.localFingerprint(contextB, handleB)!!)
+        assertTrue(transportB.publishPairing(contextB, handleB).ok)
+        queueAndSend(transportA, contextA, handleA, peerB, "real one")
+        assertTrue(
+            transportB.sync(contextB, handleB, false, listOf(peerA)).inbound.any { it.text == "real one" }
+        )
+
+        // C runs a modified app whose MLS identity claims to be A, and sends B a Welcome.
+        assertTrue(transportB.publishPairing(contextB, handleB).ok)
+        val keyPackage = relay.take(handleC, handleB)
+        val impostor = MlsMessaging(contextC, handleA, SecureTextTransportImpl.IDENTITY_EPOCH, keyAliasC)
+        val welcome = try {
+            relay.publish(handleC, impostor.identity().fingerprint, keyPackage.keyPackageB64)
+            impostor.createGroup(
+                android.util.Base64.decode(keyPackage.keyPackageB64, android.util.Base64.NO_WRAP),
+                handleB,
+                peerB.fingerprint
+            ).welcome
+        } finally {
+            impostor.close()
+        }
+        relay.send(
+            handleC, handleB, MlsEnvelope.KIND_WELCOME,
+            android.util.Base64.encodeToString(welcome, android.util.Base64.NO_WRAP)
+        )
+        val peers = listOf(peerA, SecureTextPeer(handleC, ""))
+        val attacked = transportB.sync(contextB, handleB, false, peers)
+        assertTrue("the forged chat must be rejected", attacked.rejectedCount > 0)
+        assertTrue(
+            "A's key must not change",
+            transportB.sync(contextB, handleB, false, peers).pairedPeers
+                .filter { it.handle == handleA }.all { it.fingerprint == peerA.fingerprint }
+        )
+
+        queueAndSend(transportA, contextA, handleA, peerB, "still me")
+        assertTrue(
+            transportB.sync(contextB, handleB, false, peers).inbound.any { it.text == "still me" }
+        )
+        queueAndSend(transportB, contextB, handleB, peerA, "got you")
+        assertTrue(
+            transportA.sync(contextA, handleA, false, listOf(peerB)).inbound.any { it.text == "got you" }
+        )
+    }
+
+    @Test
+    fun chatLimitNeverDropsAChatInUse() {
+        val peerA = SecureTextPeer(handleA, transportA.localFingerprint(contextA, handleA)!!)
+        val peerB = SecureTextPeer(handleB, transportB.localFingerprint(contextB, handleB)!!)
+        assertTrue(transportB.publishPairing(contextB, handleB).ok)
+        queueAndSend(transportA, contextA, handleA, peerB, "private")
+        assertTrue(transportB.sync(contextB, handleB, false, listOf(peerA)).ok)
+        fun newGroup(name: String) = run {
+            assertTrue(transportB.publishPairing(contextB, handleB).ok)
+            assertTrue(transportC.publishPairing(contextC, handleC).ok)
+            transportA.createGroup(
+                contextA, handleA, name, listOf(SecureTextPeer(handleB), SecureTextPeer(handleC))
+            )
+        }
+        repeat(7) { assertTrue(newGroup("Group $it").ok) }
+
+        val refused = newGroup("Ninth")
+        assertFalse("a chat in use must not make way", refused.ok)
+        assertTrue(refused.message, refused.message.contains("limit"))
+        assertEquals(7, transportA.groups(contextA, handleA).size)
+        queueAndSend(transportB, contextB, handleB, peerA, "still there?")
+        assertTrue(
+            transportA.sync(contextA, handleA, false, listOf(peerB)).inbound
+                .any { it.text == "still there?" }
+        )
+
+        // Deleted, but B writes again: the chat is back in use and must survive.
+        assertTrue(transportA.purgeConversation(contextA, handleA, handleB, ""))
+        queueAndSend(transportB, contextB, handleB, peerA, "one more thing")
+        val back = transportA.sync(contextA, handleA, false, listOf(peerB))
+        assertTrue(back.inbound.any { it.text == "one more thing" })
+        assertTrue(transportA.scrubInbound(contextA, handleA, back.inbound.map { it.envelopeId }))
+        assertFalse(newGroup("Still ninth").ok)
+
+        // Deleted and left alone: now its slot can be reused.
+        assertTrue(transportA.purgeConversation(contextA, handleA, handleB, ""))
+        val allowed = newGroup("Ninth at last")
+        assertTrue(allowed.message, allowed.ok)
+        assertEquals(8, transportA.groups(contextA, handleA).size)
     }
 }
