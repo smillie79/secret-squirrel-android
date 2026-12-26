@@ -1,6 +1,6 @@
 # Secret Squirrel — Privacy policy
 
-**Last updated:** 26 December 2026 (version 0.4.5 (27))
+**Last updated:** 26 December 2026 (version 0.4.6 (28))
 **Canonical public version:** https://comsend.com.au/secret-squirrel/privacy/
 
 Secret Squirrel is a separate, local-first private messaging app from White Rabbit

@@ -232,21 +232,9 @@ private fun MainActivity.applySecureSyncResult(result: SecureTextSyncResult, sho
                 changed = true
             }
         }
-        if (event.kind == "proposal") {
-            // Owner commits pending proposals (for example a member's leave proposal).
-            val handle = data.identity.handle
-            val appContext = applicationContext
-            val groupId = event.groupId
-            io.execute {
-                val summary = SecureTextBridge.groups(appContext, handle).firstOrNull { it.groupId == groupId }
-                if (summary?.isOwner == true) {
-                    val done = SecureTextBridge.commitGroupPending(appContext, handle, groupId)
-                    uiHandler.post {
-                        if (!isFinishing && !isDestroyed && done.ok) scheduleSecureSync()
-                    }
-                }
-            }
-        }
+        // Pending owner commits (including a member's leave proposal) are confirmed by
+        // the transport on every sync, including background wakeups, so no UI follow-up
+        // is needed here.
     }
     val importedIds = LinkedHashSet<String>()
     for (message in result.inbound) {
