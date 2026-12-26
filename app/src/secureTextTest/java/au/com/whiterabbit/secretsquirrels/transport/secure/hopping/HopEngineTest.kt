@@ -175,6 +175,12 @@ class HopEngineTest {
         assertEquals(Bearer.INTERNET, BearerRouter.routeForText(SecureRoutePolicy.PREFER_LORA, true, 3000))
         assertEquals(Bearer.INTERNET, BearerRouter.routeForText(SecureRoutePolicy.INTERNET_ONLY, true, 50))
         assertNotEquals(Bearer.HF, BearerRouter.routeForText(SecureRoutePolicy.AUTO, true, 50))
+        assertFalse(BearerRouter.canFallbackToLoRa(SecureRoutePolicy.INTERNET_ONLY, true, true))
+        assertTrue(BearerRouter.canFallbackToLoRa(SecureRoutePolicy.AUTO, true, true))
+        assertFalse(BearerRouter.canFallbackToLoRa(SecureRoutePolicy.AUTO, false, true))
+        assertFalse(BearerRouter.canFallbackToLoRa(SecureRoutePolicy.AUTO, true, false))
+        assertTrue(BearerRouter.canFallbackToLoRa(SecureRoutePolicy.PREFER_LORA, true, true))
+        assertFalse(BearerRouter.canFallbackToLoRa(SecureRoutePolicy.PREFER_LORA, false, true))
 
         val autoOnline = BearerRouter.orderedChoices(
             policy = SecureRoutePolicy.AUTO,

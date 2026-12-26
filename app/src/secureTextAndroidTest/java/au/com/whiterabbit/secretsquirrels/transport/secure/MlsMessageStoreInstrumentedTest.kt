@@ -56,7 +56,16 @@ class MlsMessageStoreInstrumentedTest {
             relayId = "0123456789abcdef0123456789abcdef",
             plaintext = "second $canary".toByteArray()
         )
-        store.save(1L, listOf(first, second))
+        val lora = MlsMessageRecord(
+            envelopeId = "c".repeat(64),
+            direction = MlsMessageDirection.OUTBOUND,
+            peer = peer,
+            route = "LORA",
+            state = MlsDeliveryState.LORA_SENT,
+            plaintext = "lora $canary".toByteArray(),
+            lastAttemptMs = 1_700_000_000_000L
+        )
+        store.save(1L, listOf(first, second, lora))
         assertTrue(dbFile.isFile)
         val raw = String(dbFile.readBytes(), Charsets.ISO_8859_1)
         assertFalse("database leaked plaintext", raw.contains(canary))
@@ -65,7 +74,7 @@ class MlsMessageStoreInstrumentedTest {
         assertFalse("database leaked record field", raw.contains("plaintext_b64"))
 
         val loaded = store.load(1L)
-        assertEquals(2, loaded.size)
+        assertEquals(3, loaded.size)
         assertEquals(first.envelopeId, loaded[0].envelopeId)
         assertEquals(MlsDeliveryState.QUEUED, loaded[0].state)
         assertArrayEquals(canary.toByteArray(), loaded[0].plaintext)
@@ -73,6 +82,11 @@ class MlsMessageStoreInstrumentedTest {
         assertEquals(MlsDeliveryState.DELIVERED, loaded[1].state)
         assertEquals(second.relayId, loaded[1].relayId)
         assertArrayEquals("second $canary".toByteArray(), loaded[1].plaintext)
+        assertEquals(lora.envelopeId, loaded[2].envelopeId)
+        assertEquals("LORA", loaded[2].route)
+        assertEquals(MlsDeliveryState.LORA_SENT, loaded[2].state)
+        assertEquals(lora.lastAttemptMs, loaded[2].lastAttemptMs)
+        assertArrayEquals("lora $canary".toByteArray(), loaded[2].plaintext)
 
         try {
             store.load(2L)

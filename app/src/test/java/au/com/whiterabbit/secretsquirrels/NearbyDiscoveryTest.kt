@@ -159,7 +159,8 @@ class NearbyDiscoveryTest {
     @Test
     fun approvedRevealIsEncryptedSignedAndBoundToRequester() {
         val responder = ecKeyPair()
-        val peer = peerFor(responder)
+        // Long canary avoids a random base64 ciphertext containing a short name like "Ian".
+        val peer = peerFor(responder, name = "Zx9Qv7Lm2Kp4Rt8Yc3")
         val requester = NearbyCrypto.newEphemeralKey()
         val toId = NearbyWire.newId()
         val nonce = NearbyWire.newId()

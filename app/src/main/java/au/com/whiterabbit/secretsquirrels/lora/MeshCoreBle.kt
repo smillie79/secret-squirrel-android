@@ -1,5 +1,6 @@
 package au.com.whiterabbit.secretsquirrels.lora
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
@@ -9,15 +10,18 @@ import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.bluetooth.BluetoothStatusCodes
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelUuid
+import androidx.core.content.ContextCompat
 import java.util.UUID
 
 /**
@@ -55,6 +59,12 @@ class MeshCoreBle(private val context: Context, private val listener: Listener) 
         context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
     private val adapter: BluetoothAdapter? = bluetoothManager?.adapter
 
+    /** Entry points are permission-gated in LoraRadio; callbacks re-check after a revocation. */
+    private fun hasConnectPermission(): Boolean =
+        Build.VERSION.SDK_INT < 31 ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) ==
+            PackageManager.PERMISSION_GRANTED
+
     private var scanner: android.bluetooth.le.BluetoothLeScanner? = null
     private var scanning = false
 
@@ -73,7 +83,9 @@ class MeshCoreBle(private val context: Context, private val listener: Listener) 
     }
 
     private val scanCallback = object : ScanCallback() {
+        @SuppressLint("MissingPermission")
         override fun onScanResult(callbackType: Int, result: ScanResult) {
+            if (!hasConnectPermission()) return
             val device = result.device ?: return
             val name = result.scanRecord?.deviceName
                 ?: runCatching { device.name }.getOrNull()
@@ -209,18 +221,24 @@ class MeshCoreBle(private val context: Context, private val listener: Listener) 
     }
 
     private val gattCallback = object : BluetoothGattCallback() {
+        @SuppressLint("MissingPermission")
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
             if (newState == BluetoothProfile.STATE_CONNECTED) {
-                runCatching { g.discoverServices() }
+                if (hasConnectPermission()) runCatching { g.discoverServices() }
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 listener.onDisconnected("LoRa radio disconnected.")
                 closeGatt()
             }
         }
 
+        @SuppressLint("MissingPermission")
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
             if (status != BluetoothGatt.GATT_SUCCESS) {
                 listener.onStatus("Service discovery failed.")
+                return
+            }
+            if (!hasConnectPermission()) {
+                listener.onStatus("Bluetooth permission was revoked.")
                 return
             }
             val service = g.getService(SERVICE_UUID)
@@ -333,7 +351,7 @@ class MeshCoreBle(private val context: Context, private val listener: Listener) 
                         c,
                         chunk,
                         BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-                    ) == BluetoothGatt.GATT_SUCCESS
+                    ) == BluetoothStatusCodes.SUCCESS
                 } else {
                     @Suppress("DEPRECATION")
                     c.value = chunk

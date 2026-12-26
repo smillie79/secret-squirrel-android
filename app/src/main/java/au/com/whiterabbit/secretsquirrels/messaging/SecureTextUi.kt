@@ -14,6 +14,7 @@ private val SECURE_FINGERPRINT = Regex("[0-9a-f]{64}")
 internal fun MainActivity.secureTextStateLabel(state: String): String = when (state) {
     "local" -> "Saved on this phone"
     "queued" -> "Queued"
+    "lora_sent" -> "Sent via LoRa"
     "relay_accepted" -> "Sent"
     "delivered" -> "Delivered"
     "read" -> "Read"

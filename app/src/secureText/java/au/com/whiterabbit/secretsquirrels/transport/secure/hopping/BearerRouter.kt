@@ -102,6 +102,17 @@ object BearerRouter {
         return choices
     }
 
+    /**
+     * True when an internet-queued one-to-one text may fall back to LoRa on relay failure.
+     * INTERNET_ONLY never falls back to LoRa; group chats and ineligible texts are excluded
+     * by [loraEligible].
+     */
+    fun canFallbackToLoRa(
+        policy: SecureRoutePolicy,
+        loraConnected: Boolean,
+        loraEligible: Boolean
+    ): Boolean = loraEligible && loraConnected && policy != SecureRoutePolicy.INTERNET_ONLY
+
     /** Queue-time route choice for a secure text; AUTO queues INTERNET and fails over later. */
     fun routeForText(
         policy: SecureRoutePolicy,

@@ -219,6 +219,7 @@ class MlsMessaging(
         val newState = when (receipt.type) {
             MlsReceiptType.DELIVERY -> when (record.state) {
                 MlsDeliveryState.QUEUED,
+                MlsDeliveryState.LORA_SENT,
                 MlsDeliveryState.RELAY_ACCEPTED -> MlsDeliveryState.DELIVERED
                 MlsDeliveryState.DELIVERED,
                 MlsDeliveryState.READ -> record.state
@@ -227,6 +228,7 @@ class MlsMessaging(
                 record.state
             } else when (record.state) {
                 MlsDeliveryState.QUEUED,
+                MlsDeliveryState.LORA_SENT,
                 MlsDeliveryState.RELAY_ACCEPTED,
                 MlsDeliveryState.DELIVERED -> MlsDeliveryState.READ
                 MlsDeliveryState.READ -> MlsDeliveryState.READ
@@ -495,7 +497,8 @@ class MlsMessaging(
             val record = ledger[index]
             if (record.direction == MlsMessageDirection.OUTBOUND) {
                 when (record.state) {
-                    MlsDeliveryState.QUEUED -> {
+                    MlsDeliveryState.QUEUED,
+                    MlsDeliveryState.LORA_SENT -> {
                         ledger[index] = record.copy(
                             state = MlsDeliveryState.RELAY_ACCEPTED,
                             relayId = relayId ?: record.relayId
@@ -516,6 +519,69 @@ class MlsMessaging(
             newMessages = ledger,
         )
         return true
+    }
+
+    /**
+     * Records that a LoRa-route envelope was handed to the connected radio. The envelope
+     * stays in the outbox (state LORA_SENT) until a delivery receipt arrives or the policy
+     * falls back to the relay, so local radio hand-off is not reported as relay acceptance
+     * or delivery.
+     */
+    @Synchronized
+    fun markLoRaSent(envelopeId: String, atMs: Long = System.currentTimeMillis()): Boolean {
+        val ledger = messages.load(identityEpoch).toMutableList()
+        val index = ledger.indexOfFirst { it.envelopeId == envelopeId }
+        if (index < 0) return false
+        val record = ledger[index]
+        if (record.direction != MlsMessageDirection.OUTBOUND) return false
+        if (record.state == MlsDeliveryState.DELIVERED ||
+            record.state == MlsDeliveryState.READ ||
+            record.state == MlsDeliveryState.RELAY_ACCEPTED
+        ) {
+            return false
+        }
+        ledger[index] = record.copy(
+            state = MlsDeliveryState.LORA_SENT,
+            lastAttemptMs = atMs
+        )
+        commit(
+            newOutbox = outbox.load(identityEpoch),
+            newInbox = inbox.load(identityEpoch),
+            newMessages = ledger,
+        )
+        return true
+    }
+
+    /** Removes an outbox entry without changing its ledger state (e.g. already delivered). */
+    @Synchronized
+    fun discardOutbox(envelopeId: String): Boolean {
+        val queued = outbox.load(identityEpoch).toMutableList()
+        val removed = queued.removeAll { it.id == envelopeId }
+        if (!removed) return false
+        outbox.save(identityEpoch, queued)
+        return true
+    }
+
+    /** Last local LoRa hand-off attempt (ms) for retry backoff; 0 when never attempted. */
+    @Synchronized
+    fun messageAttemptMs(envelopeId: String): Long =
+        messages.load(identityEpoch).firstOrNull { it.envelopeId == envelopeId }?.lastAttemptMs ?: 0L
+
+    /**
+     * True when an outbound envelope is a one-to-one application text whose plaintext fits
+     * the LoRa bearer. Group messages never qualify for LoRa fallback.
+     */
+    @Synchronized
+    fun canDeliverOverLoRa(
+        envelopeId: String,
+        maxPlaintextBytes: Int = BearerRouter.MAX_LORA_TEXT_BYTES
+    ): Boolean {
+        val record = messages.load(identityEpoch)
+            .firstOrNull { it.envelopeId == envelopeId } ?: return false
+        if (record.direction != MlsMessageDirection.OUTBOUND) return false
+        if (record.groupId.isNotBlank()) return false
+        val plain = record.plaintext ?: return false
+        return plain.isNotEmpty() && plain.size <= maxPlaintextBytes
     }
 
     /**
@@ -762,7 +828,9 @@ class MlsMessaging(
             throw IllegalStateException("Only outbound messages can be marked delivered")
         }
         if (record.state == MlsDeliveryState.DELIVERED) return true
-        if (record.state != MlsDeliveryState.RELAY_ACCEPTED) {
+        if (record.state != MlsDeliveryState.RELAY_ACCEPTED &&
+            record.state != MlsDeliveryState.LORA_SENT
+        ) {
             throw IllegalStateException("Cannot mark ${record.state} message as DELIVERED")
         }
         ledger[index] = record.copy(state = MlsDeliveryState.DELIVERED)
