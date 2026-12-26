@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.AtomicFile
 import au.com.whiterabbit.secretsquirrels.mls.FfiException
 import au.com.whiterabbit.secretsquirrels.mls.FfiGroupSnapshot
+import au.com.whiterabbit.secretsquirrels.mls.FfiMembershipChange
 import au.com.whiterabbit.secretsquirrels.mls.FfiGroupStart
 import au.com.whiterabbit.secretsquirrels.mls.FfiPublicIdentity
 import au.com.whiterabbit.secretsquirrels.mls.MlsFfiClient
@@ -80,13 +81,14 @@ class MlsMessaging(
             inbox.deleteFiles()
             stateStore.deleteFiles()
             messages.deleteFiles()
+            SecureGroupStore(context, handle, keyAlias).deleteFiles()
             if (!keystore.deleteKey() || keystore.hasKey()) {
                 throw IllegalStateException("Keystore key deletion failed")
             }
 
             val remaining = listOf(
                 stateFileName, outboxFileName, inboxFileName, journalFileName, messagesFileName,
-                MlsStateStore.setupMarkerName(stateFileName)
+                SecureGroupStore.DEFAULT_FILE_NAME, MlsStateStore.setupMarkerName(stateFileName)
             ).flatMap { name ->
                 listOf(
                     File(appContext.filesDir, name),
@@ -114,12 +116,20 @@ class MlsMessaging(
 
     data class RejectedEnvelope(val envelopeId: String, val reason: String)
 
+    data class GroupEvent(
+        val groupId: String,
+        val kind: String,
+        val from: String,
+        val epoch: Long
+    )
+
     data class DrainResult(
         val joinedGroups: List<String>,
         val messages: List<DecryptedMessage>,
         val rejected: List<RejectedEnvelope>,
         val alreadyDelivered: List<String> = emptyList(),
-        val receipts: List<MlsReceiptEvent> = emptyList()
+        val receipts: List<MlsReceiptEvent> = emptyList(),
+        val groupEvents: List<GroupEvent> = emptyList()
     )
 
     private val appContext = context.applicationContext
@@ -130,6 +140,7 @@ class MlsMessaging(
     private val inbox = MlsQueueStore(context, handle, "inbox", inboxFileName, keystore )
     private val journal = MlsStateJournal(context, handle, journalFileName, keystore )
     private val messages = MlsMessageStore(context, handle, messagesFileName, keystore )
+    private val groupStore = SecureGroupStore(context, handle, keyAlias)
 
     private val client: MlsFfiClient = run {
         if (wipeMarker.exists()) {
@@ -248,6 +259,145 @@ class MlsMessaging(
 
     @Synchronized
     fun snapshot(): FfiGroupSnapshot = client.snapshot()
+
+    // ---- multi-person group chat (0.4.0 Stage A) ----
+
+    @Synchronized
+    fun groupRegistry(): List<SecureGroupInfo> = groupStore.load()
+
+    @Synchronized
+    fun saveGroupRegistry(groups: List<SecureGroupInfo>) = groupStore.save(groups)
+
+    @Synchronized
+    fun deleteGroupRegistry() = groupStore.deleteFiles()
+
+    @Synchronized
+    fun listGroups(): List<FfiGroupSnapshot> = client.listGroups()
+
+    @Synchronized
+    fun snapshotGroup(groupId: String): FfiGroupSnapshot = client.snapshotGroup(groupId)
+
+    @Synchronized
+    fun createGroupMulti(
+        peerKeyPackages: List<ByteArray>,
+        peerHandles: List<String>,
+        peerFingerprints: List<String>
+    ): FfiGroupStart {
+        val start = client.createGroupMulti(peerKeyPackages, peerHandles, peerFingerprints)
+        stateStore.save(client)
+        return start
+    }
+
+    @Synchronized
+    fun addGroupMembers(
+        groupId: String,
+        peerKeyPackages: List<ByteArray>,
+        peerHandles: List<String>,
+        peerFingerprints: List<String>
+    ): FfiMembershipChange {
+        val change = client.addMembers(groupId, peerKeyPackages, peerHandles, peerFingerprints)
+        stateStore.save(client)
+        return change
+    }
+
+    @Synchronized
+    fun removeGroupMember(groupId: String, fingerprint: String): FfiMembershipChange {
+        val change = client.removeMember(groupId, fingerprint)
+        stateStore.save(client)
+        return change
+    }
+
+    @Synchronized
+    fun leaveGroup(groupId: String): FfiMembershipChange {
+        val change = client.leaveGroup(groupId)
+        stateStore.save(client)
+        return change
+    }
+
+    @Synchronized
+    fun commitPendingGroup(groupId: String): FfiMembershipChange {
+        val change = client.commitPending(groupId)
+        stateStore.save(client)
+        return change
+    }
+
+    /**
+     * Encrypts one group message and fans it out as one envelope per recipient.
+     * One MLS ciphertext is shared by all envelopes (same group epoch).
+     */
+    @Synchronized
+    fun encryptForGroup(
+        groupId: String,
+        plaintext: ByteArray,
+        recipients: List<String>,
+        senderFingerprint: String = ""
+    ): List<MlsEnvelope> {
+        require(plaintext.isNotEmpty() && plaintext.size <= 4096) { "invalid secure text size" }
+        require(recipients.isNotEmpty()) { "no group recipients" }
+        val ciphertext = client.encryptFor(groupId, plaintext)
+        val queued = outbox.load(identityEpoch).toMutableList()
+        val ledger = messages.load(identityEpoch).toMutableList()
+        val created = ArrayList<MlsEnvelope>()
+        for (toHandle in recipients) {
+            val envelope = MlsEnvelope.create(
+                from = handle,
+                to = toHandle,
+                kind = MlsEnvelope.KIND_APPLICATION,
+                ciphertext = ciphertext,
+                identityEpoch = identityEpoch,
+                senderFingerprint = senderFingerprint
+            )
+            created.add(envelope)
+            if (queued.none { it.id == envelope.id }) queued.add(envelope)
+            if (ledger.none { it.envelopeId == envelope.id }) {
+                ledger.add(
+                    MlsMessageRecord(
+                        envelopeId = envelope.id,
+                        direction = MlsMessageDirection.OUTBOUND,
+                        peer = toHandle,
+                        route = "INTERNET",
+                        state = MlsDeliveryState.QUEUED,
+                        plaintext = plaintext.copyOf(),
+                        groupId = groupId
+                    )
+                )
+            }
+        }
+        commit(
+            stateSealed = stateStore.exportSealed(client),
+            newOutbox = queued,
+            newInbox = inbox.load(identityEpoch),
+            newMessages = ledger
+        )
+        return created
+    }
+
+    /** Queues one envelope per recipient (welcome, commit or proposal fan-out). */
+    @Synchronized
+    fun queueOutgoingMany(
+        recipients: List<String>,
+        kind: String,
+        ciphertext: ByteArray,
+        senderFingerprint: String = ""
+    ): List<MlsEnvelope> {
+        require(recipients.isNotEmpty()) { "no recipients" }
+        val queued = outbox.load(identityEpoch).toMutableList()
+        val created = ArrayList<MlsEnvelope>()
+        for (toHandle in recipients) {
+            val envelope = MlsEnvelope.create(
+                from = handle,
+                to = toHandle,
+                kind = kind,
+                ciphertext = ciphertext,
+                identityEpoch = identityEpoch,
+                senderFingerprint = senderFingerprint
+            )
+            created.add(envelope)
+            if (queued.none { it.id == envelope.id }) queued.add(envelope)
+        }
+        outbox.save(identityEpoch, queued)
+        return created
+    }
 
     fun safetyNumber(other: FfiPublicIdentity): String = client.safetyNumber(other)
 
@@ -405,6 +555,7 @@ class MlsMessaging(
         val rejected = ArrayList<RejectedEnvelope>()
         val alreadyDelivered = ArrayList<String>()
         val receiptEvents = ArrayList<MlsReceiptEvent>()
+        val groupEvents = ArrayList<GroupEvent>()
         var index = 0
         while (index < queued.size) {
             val envelope = queued[index]
@@ -433,100 +584,124 @@ class MlsMessaging(
                 continue
             }
             when (envelope.kind) {
-                MlsEnvelope.KIND_WELCOME -> {
-                    if (envelope.senderFingerprint.isBlank()) {
+                MlsEnvelope.KIND_WELCOME,
+                MlsEnvelope.KIND_APPLICATION,
+                MlsEnvelope.KIND_COMMIT,
+                MlsEnvelope.KIND_PROPOSAL -> {
+                    if (envelope.kind == MlsEnvelope.KIND_WELCOME && envelope.senderFingerprint.isBlank()) {
                         rejected.add(RejectedEnvelope(envelope.id, "missing sender fingerprint"))
                         queued.removeAt(index)
                         inbox.save(identityEpoch, queued)
                         continue
                     }
                     try {
-                        val snapshot = client.joinGroup(
-                            envelope.ciphertext,
-                            envelope.from,
-                            envelope.senderFingerprint
-                        )
-                        val remaining = queued.toMutableList().also { it.removeAt(index) }
-                        commit(
-                            stateSealed = stateStore.exportSealed(client),
-                            newOutbox = outbox.load(identityEpoch),
-                            newInbox = remaining,
-                            newMessages = ledger
-                        )
-                        queued.removeAt(index)
-                        joined.add(snapshot.groupId)
-                    } catch (error: FfiException) {
-                        rejected.add(
-                            RejectedEnvelope(envelope.id, "MLS rejected welcome: ${error.message}")
-                        )
-                        queued.removeAt(index)
-                        inbox.save(identityEpoch, queued)
-                    }
-                }
-                MlsEnvelope.KIND_APPLICATION -> {
-                    try {
-                        val plaintext = client.decrypt(envelope.ciphertext)
-                        val control = MlsReceipts.decode(plaintext)
-                        if (control != null) {
-                            plaintext.fill(0)
-                            val remaining = queued.toMutableList().also { it.removeAt(index) }
-                            val updatedLedger = applyReceipt(ledger, control)
-                            commit(
-                                stateSealed = stateStore.exportSealed(client),
-                                newOutbox = outbox.load(identityEpoch),
-                                newInbox = remaining,
-                                newMessages = updatedLedger
-                            )
-                            ledger.clear()
-                            ledger.addAll(updatedLedger)
-                            queued.removeAt(index)
-                            receiptEvents.add(
-                                MlsReceiptEvent(envelope.id, control.type, control.envelopeId)
-                            )
-                            continue
-                        }
-                        if (plaintext.isEmpty() || plaintext.size > 4096) {
-                            plaintext.fill(0)
-                            rejected.add(RejectedEnvelope(envelope.id, "invalid message size"))
-                            queued.removeAt(index)
-                            inbox.save(identityEpoch, queued)
-                            continue
-                        }
-                        val remaining = queued.toMutableList().also { it.removeAt(index) }
-                        val record = MlsMessageRecord(
-                            envelopeId = envelope.id,
-                            direction = MlsMessageDirection.INBOUND,
-                            peer = envelope.from,
-                            route = envelope.route,
-                            state = MlsDeliveryState.DELIVERED,
-                            plaintext = plaintext
-                        )
-                        val newLedger = ledger.toMutableList().also { it.add(record) }
-                        val newOutbox = outbox.load(identityEpoch).toMutableList()
-                        if (deliveryReceiptsEnabled) {
-                            // A receipt problem must never reject or drop the decrypted message.
-                            try {
-                                val receiptEnvelope = encryptControlEnvelope(
-                                    envelope.from,
-                                    MlsReceipt(MlsReceiptType.DELIVERY, envelope.id),
-                                    envelope.route
+                        val result = client.processIncoming(envelope.ciphertext)
+                        when (result.kind) {
+                            "welcome" -> {
+                                val remaining = queued.toMutableList().also { it.removeAt(index) }
+                                commit(
+                                    stateSealed = stateStore.exportSealed(client),
+                                    newOutbox = outbox.load(identityEpoch),
+                                    newInbox = remaining,
+                                    newMessages = ledger
                                 )
-                                if (newOutbox.none { it.id == receiptEnvelope.id }) {
-                                    newOutbox.add(receiptEnvelope)
+                                queued.removeAt(index)
+                                joined.add(result.groupId)
+                                groupEvents.add(GroupEvent(result.groupId, "welcome", envelope.from, result.epoch.toLong()))
+                            }
+                            "application" -> {
+                                val plaintext = result.plaintext
+                                val control = MlsReceipts.decode(plaintext)
+                                if (control != null) {
+                                    plaintext.fill(0)
+                                    val remaining = queued.toMutableList().also { it.removeAt(index) }
+                                    val updatedLedger = applyReceipt(ledger, control)
+                                    commit(
+                                        stateSealed = stateStore.exportSealed(client),
+                                        newOutbox = outbox.load(identityEpoch),
+                                        newInbox = remaining,
+                                        newMessages = updatedLedger
+                                    )
+                                    ledger.clear()
+                                    ledger.addAll(updatedLedger)
+                                    queued.removeAt(index)
+                                    receiptEvents.add(
+                                        MlsReceiptEvent(envelope.id, control.type, control.envelopeId)
+                                    )
+                                    continue
                                 }
-                            } catch (_: Exception) {
-                                // Message still commits as DELIVERED; receipt is simply not queued.
+                                if (plaintext.isEmpty() || plaintext.size > 4096) {
+                                    plaintext.fill(0)
+                                    rejected.add(RejectedEnvelope(envelope.id, "invalid message size"))
+                                    queued.removeAt(index)
+                                    inbox.save(identityEpoch, queued)
+                                    continue
+                                }
+                                val remaining = queued.toMutableList().also { it.removeAt(index) }
+                                val record = MlsMessageRecord(
+                                    envelopeId = envelope.id,
+                                    direction = MlsMessageDirection.INBOUND,
+                                    peer = envelope.from,
+                                    route = envelope.route,
+                                    state = MlsDeliveryState.DELIVERED,
+                                    plaintext = plaintext,
+                                    groupId = result.groupId
+                                )
+                                val newLedger = ledger.toMutableList().also { it.add(record) }
+                                val newOutbox = outbox.load(identityEpoch).toMutableList()
+                                if (deliveryReceiptsEnabled) {
+                                    // A receipt problem must never reject or drop the decrypted message.
+                                    try {
+                                        val receiptEnvelope = encryptControlEnvelope(
+                                            envelope.from,
+                                            MlsReceipt(MlsReceiptType.DELIVERY, envelope.id),
+                                            envelope.route
+                                        )
+                                        if (newOutbox.none { it.id == receiptEnvelope.id }) {
+                                            newOutbox.add(receiptEnvelope)
+                                        }
+                                    } catch (_: Exception) {
+                                        // Message still commits as DELIVERED; receipt is simply not queued.
+                                    }
+                                }
+                                commit(
+                                    stateSealed = stateStore.exportSealed(client),
+                                    newOutbox = newOutbox,
+                                    newInbox = remaining,
+                                    newMessages = newLedger,
+                                )
+                                ledger.add(record)
+                                queued.removeAt(index)
+                                delivered.add(DecryptedMessage(envelope.id, envelope.from, plaintext))
+                            }
+                            "commit", "proposal" -> {
+                                val remaining = queued.toMutableList().also { it.removeAt(index) }
+                                commit(
+                                    stateSealed = stateStore.exportSealed(client),
+                                    newOutbox = outbox.load(identityEpoch),
+                                    newInbox = remaining,
+                                    newMessages = ledger
+                                )
+                                queued.removeAt(index)
+                                groupEvents.add(GroupEvent(result.groupId, result.kind, envelope.from, result.epoch.toLong()))
+                            }
+                            "own" -> {
+                                val remaining = queued.toMutableList().also { it.removeAt(index) }
+                                commit(
+                                    stateSealed = stateStore.exportSealed(client),
+                                    newOutbox = outbox.load(identityEpoch),
+                                    newInbox = remaining,
+                                    newMessages = ledger
+                                )
+                                queued.removeAt(index)
+                                alreadyDelivered.add(envelope.id)
+                            }
+                            else -> {
+                                rejected.add(RejectedEnvelope(envelope.id, "unsupported MLS message"))
+                                queued.removeAt(index)
+                                inbox.save(identityEpoch, queued)
                             }
                         }
-                        commit(
-                            stateSealed = stateStore.exportSealed(client),
-                            newOutbox = newOutbox,
-                            newInbox = remaining,
-                            newMessages = newLedger,
-                        )
-                        ledger.add(record)
-                        queued.removeAt(index)
-                        delivered.add(DecryptedMessage(envelope.id, envelope.from, plaintext))
                     } catch (error: FfiException) {
                         rejected.add(
                             RejectedEnvelope(envelope.id, "MLS rejected message: ${error.message}")
@@ -544,7 +719,7 @@ class MlsMessaging(
                 }
             }
         }
-        return DrainResult(joined, delivered, rejected, alreadyDelivered, receiptEvents)
+        return DrainResult(joined, delivered, rejected, alreadyDelivered, receiptEvents, groupEvents)
     }
 
     /** Plaintext-free status views for explicit delivery-state tracking. */

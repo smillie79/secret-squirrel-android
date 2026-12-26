@@ -31,6 +31,8 @@ data class MlsEnvelope(
     companion object {
         const val KIND_WELCOME = "welcome"
         const val KIND_APPLICATION = "application"
+        const val KIND_COMMIT = "commit"
+        const val KIND_PROPOSAL = "proposal"
 
         fun create(
             from: String,
