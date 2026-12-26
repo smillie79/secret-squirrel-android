@@ -63,6 +63,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.exifinterface.media.ExifInterface
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
+import com.journeyapps.barcodescanner.ScanContract
 import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -245,6 +246,25 @@ class MainActivity : AppCompatActivity() {
         file?.delete()
         pendingChatId = null
         if (current is Dest.ChatScreen) render()
+    }
+
+    /** Contact whose code the open scanner is for; null accepts anyone's. */
+    internal var pendingScanHandle: String? = null
+    internal val scanCode = registerForActivityResult(ScanContract()) { result ->
+        suppressLockOnce = false
+        handleScanResult(result)
+    }
+
+    internal var pendingCameraPermissionChatId: String? = null
+    internal val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        suppressLockOnce = false
+        val chatId = pendingCameraPermissionChatId
+        pendingCameraPermissionChatId = null
+        if (granted && chatId != null) {
+            launchCamera(chatId)
+        } else if (!granted) {
+            Ui.toast(this, "Camera permission is needed to take a photo.")
+        }
     }
 
     internal val exportChats = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->

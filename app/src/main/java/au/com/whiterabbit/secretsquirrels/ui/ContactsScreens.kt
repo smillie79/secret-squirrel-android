@@ -183,6 +183,8 @@ internal fun MainActivity.renderInvite(): LinearLayout {
                 setPadding(0, dp(6), 0, dp(4))
             })
             shareCard.addView(Ui.muted(this, "This invite link works until $expiry. Anyone who accepts it can connect with you even while Friends only is on. Revoke it any time to cancel the link.", 12f))
+            shareCard.addView(qrView(link, "Your invite code"))
+            shareCard.addView(Ui.muted(this, "In person? Let them scan this code from their Invite screen.", 12f))
             shareCard.addView(Ui.primaryButton(this, "Share invite") { shareInvite() })
             shareCard.addView(Ui.secondaryButton(this, "Copy invite link") { copySensitive("Secret Squirrel invite", link) })
             shareCard.addView(Ui.textButton(this, "Copy #handle") { copySensitive("Secret Squirrel handle", data.identity.handle) })
@@ -194,7 +196,7 @@ internal fun MainActivity.renderInvite(): LinearLayout {
             addCard.addView(Ui.body(this, "Search by exact #handle, phone or email; try a name if they turned on name discovery; or paste an invite link.", 14f))
             addCard.addView(Ui.primaryButton(this, "Find someone") { navigate(Dest.Search) })
             addCard.addView(Ui.secondaryButton(this, "Paste invite link") { showPasteInviteDialog() })
-            addCard.addView(Ui.secondaryButton(this, "Scan a code") { Ui.toast(this, "QR scanning will arrive with the camera integration.") })
+            addCard.addView(Ui.secondaryButton(this, "Scan a code") { startCodeScan() })
             col.addView(addCard)
 
             col.addView(Ui.muted(this, "Your #handle is unique and permanent in v1. There is no account recovery. Your display name can be anything; people should verify your safety number before sharing anything private.", 12f))
@@ -363,7 +365,7 @@ internal fun MainActivity.renderFirstContact(contactId: String): LinearLayout {
                 if (!contact.isComsend()) {
                     col.addView(Ui.secondaryButton(this, "Verify safety number") { navigate(Dest.Verify(contact.id)) })
                     if (contact.fingerprint.isBlank()) {
-                        col.addView(Ui.secondaryButton(this, "Scan their code") { Ui.toast(this, "QR scanning will arrive with the camera integration.") })
+                        col.addView(Ui.secondaryButton(this, "Scan their code") { startCodeScan(contact.handle) })
                     }
                 }
             }
@@ -546,6 +548,9 @@ internal fun MainActivity.renderVerify(contactId: String): LinearLayout {
                 card.addView(Ui.muted(this, "Compare this number with ${contact.label()} in person or over a channel you already trust. A display name alone is not proof of who someone is.", 12f).apply {
                     setPadding(0, dp(8), 0, 0)
                 })
+                val code = SafetyCode(safety, contact.secureTextPaired)
+                card.addView(qrView(ScanCodes.encodeVerify(data.identity.handle, code), "Your verification code"))
+                card.addView(Ui.muted(this, "Together in person? Both open this screen, then scan each other's code.", 12f))
                 col.addView(card)
                 val status = Ui.card(this, 14)
                 val verifyState = when {
@@ -575,7 +580,9 @@ internal fun MainActivity.renderVerify(contactId: String): LinearLayout {
                 }
                 col.addView(status)
             }
-            col.addView(Ui.secondaryButton(this, "Scan their code") { Ui.toast(this, "QR scanning will arrive with the camera integration.") })
+            if (!contact.isComsend()) {
+                col.addView(Ui.secondaryButton(this, "Scan their code") { startCodeScan(contact.handle) })
+            }
         }
     }
 
