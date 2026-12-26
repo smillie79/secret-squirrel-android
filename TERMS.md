@@ -1,18 +1,31 @@
 # Secret Squirrel — Terms & conditions
 
-**Last updated:** 22 December 2026 (version 0.2.8)
+**Last updated:** 26 December 2026 (version 0.4.5 (27))
 **Canonical public version:** https://comsend.com.au/secret-squirrel/terms/
 
 By installing or using Secret Squirrel you agree to these terms.
 
-## 1. Licence and preview status
+## 1. Licence and release status
 
 - The Secret Squirrel Android client source is published under the Business Source License 1.1 licence in
   [LICENSE](LICENSE).
-- Secret Squirrel is a local-first preview. The Secret Squirrel directory is connected
-  for people search; the message relay, end-to-end transport protocol, Comsend bridge and
-  peer-to-peer calls are not connected yet. Reports prepared in this build remain on the
-  phone and are not transmitted.
+- Secret Squirrel is in production on Google Play as **0.4.5 (27)**. The Secret Squirrel
+  directory is live, and the Secret Squirrel relay at `secret.comsend.com.au` carries
+  end-to-end encrypted one-to-one and multi-person group text messages using OpenMLS
+  (RFC 9420), with automatic key exchange, content-free push wakes and a 15-minute
+  background-check fallback. An identity can hold up to 8 encrypted chats, with up to 16
+  members in a group chat.
+- Testing and experimental features in the same build: the embedded Tor client starts and
+  shows status only (onion-gateway message routing is **not connected**; messages still
+  use the standard internet route); LoRa radio text delivery is a testing slice; the HF
+  experimental transport is **withheld from release** because encrypted payload delivery
+  has not demonstrated sufficient reliability under test conditions.
+- Not connected in this release: the Comsend bridge, encrypted attachments, voice-note
+  sending over the relay, peer-to-peer calls, onion-gateway routing and abuse-report
+  transmission. Reports prepared in this build remain on the phone and are not
+  transmitted. Blocked accounts sync to the relay and are enforced there.
+- The older 0.2.8 build is a frozen local-only preview without a message relay; it is not
+  the current production release.
 
 ## 2. Acceptable use
 
@@ -24,36 +37,49 @@ By installing or using Secret Squirrel you agree to these terms.
 ## 3. Your account, identity and recovery
 
 - Your identity, keys, messages, media, contacts and settings stay encrypted on this
-  phone. There is no server-side account recovery, cloud backup or restore.
+  phone. There is no server-side account recovery, cloud backup or restore. Encrypted
+  text messages are sent through the relay as opaque ciphertext, and pending envelopes
+  expire after 7 days.
 - If you lose the phone, clear the app's storage, uninstall the app or forget your PIN
   (where app lock is on), your identity, handle and local history are gone.
 - Your `#handle` is a routing address, not proof of identity. Your display name and
   optional avatar are labels and do not prove who someone is. What you write or send can
   identify you.
 - **Friends only is on by default.** Only contacts you add as friends or people who
-  accept your active invite link can start a chat or call with you. Discovery switches
-  only make you findable and do not override Friends only. Invite links expire after
-  7 days and can be revoked and replaced.
+  accept your active invite link can start a chat with you (calls are not connected in
+  this release). Discovery switches only make you findable and do not override Friends
+  only. Invite links expire after 7 days and can be revoked and replaced. Friends only
+  and invite expiry are enforced in the app; synced block lists are enforced by the relay.
 - **Discovery is opt-in.** You control whether your display name, phone, email or
   nearby availability is searchable. Only the fields you turn on are shared with the
   directory; turning a switch off updates the directory (the app retries until the
   directory confirms it) and an inactive directory profile expires automatically after
-  90 days. Identity deletion wipes the local identity immediately, attempts directory
-  removal, and tells you whether directory removal was confirmed or is unconfirmed and
+  90 days. Identity deletion wipes the local identity immediately, attempts directory and
+  relay removal, and tells you whether removal was confirmed or is unconfirmed and
   awaiting automatic expiry. Nearby discovery returns only a one-time random ID until you
   approve a specific reveal request; the approved reveal is encrypted, authenticated and
   signed in v3, and Nearby is not an operational end-to-end encrypted chat transport.
 
 ## 4. End-to-end encryption and Comsend mixed chats
 
-- Secret Squirrel is designed to be end-to-end encrypted between Secret Squirrel users
-  once the message transport is connected. In this 0.2.8 preview messages stay on this
-  phone and no transport is connected, so the app must not be presented as providing
-  operational end-to-end encrypted messaging or Signal-equivalent security. Secret
-  Squirrel does not keep server-side chat history and never records calls.
+- Text messages between Secret Squirrel users are end-to-end encrypted using OpenMLS
+  (RFC 9420): message content is encrypted on the sender's phone and decrypted only on the
+  recipient's phone. The Secret Squirrel relay at `secret.comsend.com.au` stores only
+  opaque ciphertext envelopes, key packages, handles and MLS fingerprints, expires them
+  after 7 days (or on acknowledgement or unregister), and does not receive plaintext or
+  MLS keys. Secret Squirrel does not keep a server-side chat archive and never records
+  calls; calls are not connected in this release.
+- **Limits in this release:** encrypted messaging is text only (photos, files and voice
+  notes are not sent over encrypted messaging yet). One-to-one and group chats up to 16
+  members are supported, with a maximum of 8 encrypted chats per identity. Group
+  membership changes use MLS proposals and commits; removing a member rotates the group
+  epoch so the removed member cannot read later messages. Deleting a message or
+  conversation, or a disappearing message expiring, removes the local copy on this phone
+  only and does not delete the other person's copy. LoRa radio text delivery is a testing
+  slice and the HF experimental transport is withheld from release.
 - **Chats with Comsend users are not end-to-end encrypted. Comsend keeps a record of
   everything you send.** This includes messages, photos, files, voice notes and other
-  content sent in a mixed chat.
+  content sent in a mixed chat. The Comsend bridge is not connected in this release.
 - **What is not sent to Comsend:** Secret Squirrel does not send Comsend your own phone
   number, your email address or your other Secret Squirrel chats.
 - **Do not rely on anonymity in a mixed Comsend chat.** What you send can identify you
@@ -74,18 +100,24 @@ By installing or using Secret Squirrel you agree to these terms.
 
 ## 5. Reports and abuse
 
-- Chats are not recorded by Secret Squirrel. When the relay is connected, if you report
-  an abuse contact your app will collect the local conversation you have with that
-  account and send it for review, block the contact and record and restrict the reported
-  account's IP address as described in the Privacy policy and product specification.
+- Chats are not recorded by Secret Squirrel. In 0.4.5 an abuse report stays on the phone
+  and is not transmitted: it blocks the contact locally, and blocks sync to the relay so
+  new encrypted envelopes from that handle are discarded. Report transmission, server-side
+  report handling and reported-account IP recording/restriction are not connected yet.
   Comsend mixed-chat records are held separately by Comsend.
-- Blocking without a report stays on your phone.
+- Blocking without a report also syncs to the relay and is enforced there after the next
+  sync.
 
 ## 6. Privacy
 
 - Secret Squirrel does not require a phone number, email address or contact upload.
 - Optional profile phone/email and local contacts stay encrypted on the phone unless you
   turn on the matching discovery switch (see the Privacy policy, sections 4 and 4b).
+- On Android 10 and 11 only, the app requests the location permission because Android
+  requires it to scan Bluetooth for a LoRa radio; the app does not use it to derive or
+  share location and does not request background location. Android 12 and later use the
+  Bluetooth scan permission with `neverForLocation`. See the Privacy policy for the full
+  permission list.
 - See the [Privacy policy](https://comsend.com.au/secret-squirrel/privacy/),
   [Security policy](https://comsend.com.au/secret-squirrel/security/),
   [Threat model](https://comsend.com.au/secret-squirrel/threat-model/) and

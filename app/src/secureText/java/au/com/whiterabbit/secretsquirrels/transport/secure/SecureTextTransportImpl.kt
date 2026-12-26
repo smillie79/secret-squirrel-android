@@ -57,7 +57,8 @@ internal class SecureTextTransportImpl(
     private data class EnsuredGroup(
         val localFingerprint: String,
         val peerFingerprint: String,
-        val created: Boolean
+        val created: Boolean,
+        val groupId: String
     )
 
     private val lock = Any()
@@ -243,7 +244,12 @@ internal class SecureTextTransportImpl(
             }
             try {
                 val group = ensureGroup(session, normalized, normalizedPeer, expected)
-                val envelope = session.encryptAndQueue(normalizedPeer, plain, routeForText(context, plain))
+                val envelope = session.encryptAndQueue(
+                    normalizedPeer,
+                    plain,
+                    routeForText(context, plain),
+                    group.groupId
+                )
                 return SecureTextQueueResult(
                     ok = true,
                     envelopeId = envelope.id,
@@ -353,18 +359,17 @@ internal class SecureTextTransportImpl(
                         continue
                     }
                     val storedFingerprint = allowed[sender].orEmpty()
-                    var welcomeFingerprint = ""
-                    if (row.kind == MlsEnvelope.KIND_WELCOME) {
-                        val relayFingerprint = row.senderFingerprint.lowercase()
-                        if (!FINGERPRINT.matches(relayFingerprint)) {
-                            rejected++
-                            continue
-                        }
-                        if (storedFingerprint.isNotBlank() && storedFingerprint != relayFingerprint) {
-                            rejected++
-                            continue
-                        }
-                        welcomeFingerprint = relayFingerprint
+                    val relayFingerprint = row.senderFingerprint.trim().lowercase()
+                    if (!FINGERPRINT.matches(relayFingerprint)) {
+                        rejected++
+                        continue
+                    }
+                    if (row.kind != MlsEnvelope.KIND_WELCOME &&
+                        storedFingerprint.isNotBlank() &&
+                        storedFingerprint != relayFingerprint
+                    ) {
+                        rejected++
+                        continue
                     }
                     try {
                         val ciphertext = Base64.decode(row.ciphertextB64, Base64.NO_WRAP)
@@ -374,11 +379,11 @@ internal class SecureTextTransportImpl(
                             kind = row.kind,
                             ciphertext = ciphertext,
                             identityEpoch = IDENTITY_EPOCH,
-                            senderFingerprint = welcomeFingerprint
+                            senderFingerprint = relayFingerprint
                         )
                         incoming.add(row to envelope)
                         if (row.kind == MlsEnvelope.KIND_WELCOME) {
-                            fingerprintForWelcome[envelope.from] = welcomeFingerprint
+                            fingerprintForWelcome[envelope.from] = relayFingerprint
                         }
                     } catch (_: Exception) {
                         rejected++
@@ -397,28 +402,54 @@ internal class SecureTextTransportImpl(
                         rejected++
                         continue
                     }
+                    val stored = allowed[sender].orEmpty()
+                    val claimed = envelope.senderFingerprint.trim().lowercase()
+                    if (claimed.isNotBlank() && !FINGERPRINT.matches(claimed)) {
+                        rejected++
+                        continue
+                    }
+                    if (stored.isNotBlank() && claimed.isNotBlank() && stored != claimed) {
+                        rejected++
+                        continue
+                    }
                     loraIncoming.add(envelope)
                 }
                 if (incoming.isNotEmpty() || loraIncoming.isNotEmpty()) {
                     try {
                         session.receive(incoming.map { it.second } + loraIncoming)
                         val drained = session.drainInbox()
-                        try {
+                        val refresh = try {
                             refreshGroupRegistry(session, drained)
                         } catch (_: Exception) {
-                            // Registry refresh is best effort; MLS state is already committed.
+                            GroupRefresh(emptyList(), emptySet())
                         }
                         val rejectedIds = drained.rejected.map { it.envelopeId }.toSet()
                         rejected += drained.rejected.size
+                        val consumedIds = incoming
+                            .map { it.second.id }
+                            .filter { it !in rejectedIds }
                         acceptedIds.addAll(drained.messages.map { it.envelopeId })
                         acceptedIds.addAll(drained.alreadyDelivered)
                         acceptedIds.addAll(drained.receipts.map { it.envelopeId })
-                        for (event in drained.groupEvents) {
-                            groupEvents.add(SecureTextGroupEvent(event.groupId, event.kind, event.from, event.epoch))
+                        // Commit/Proposal/Welcome rows are consumed by drainInbox without a
+                        // ledger row; ACK every successfully processed envelope so control
+                        // notices cannot sit in the relay inbox forever.
+                        acceptedIds.addAll(consumedIds)
+                        for (event in refresh.events) {
+                            groupEvents.add(
+                                SecureTextGroupEvent(event.groupId, event.kind, event.from, event.epoch)
+                            )
                         }
                         val seen = HashSet<String>()
                         for (message in drained.messages) {
-                            if (message.from.lowercase() !in allowed) continue
+                            if (message.groupId in refresh.removedGroupIds) {
+                                message.plaintext.fill(0)
+                                continue
+                            }
+                            if (message.from.lowercase() !in allowed) {
+                                message.plaintext.fill(0)
+                                continue
+                            }
                             val id = message.envelopeId
                             val body = try {
                                 String(message.plaintext, Charsets.UTF_8)
@@ -426,7 +457,8 @@ internal class SecureTextTransportImpl(
                                 message.plaintext.fill(0)
                             }
                             if (seen.add(id)) {
-                                inbound.add(SecureTextInbound(id, message.from, body, message.groupId))
+                                val chatGroupId = if (message.isGroupChat) message.groupId else ""
+                                inbound.add(SecureTextInbound(id, message.from, body, chatGroupId))
                             }
                         }
                         val welcomeAccepted = incoming
@@ -438,7 +470,6 @@ internal class SecureTextTransportImpl(
                                 if (FINGERPRINT.matches(fingerprint)) {
                                     paired.add(SecureTextPeer(envelope.from, fingerprint))
                                 }
-                                acceptedIds.add(envelope.id)
                             }
                         }
                     } catch (_: Exception) {
@@ -460,15 +491,24 @@ internal class SecureTextTransportImpl(
                 try {
                     val seen = inbound.map { it.envelopeId }.toHashSet()
                     for (message in session.pendingInbound()) {
-                        if (message.from.lowercase() !in allowed) continue
-                        if (message.envelopeId in seen) continue
+                        if (message.from.lowercase() !in allowed) {
+                            message.plaintext.fill(0)
+                            continue
+                        }
+                        if (message.envelopeId in seen) {
+                            message.plaintext.fill(0)
+                            continue
+                        }
                         val body = try {
                             String(message.plaintext, Charsets.UTF_8)
                         } finally {
                             message.plaintext.fill(0)
                         }
                         if (seen.add(message.envelopeId)) {
-                            inbound.add(SecureTextInbound(message.envelopeId, message.from, body, message.groupId))
+                            val chatGroupId = if (message.isGroupChat) message.groupId else ""
+                            inbound.add(
+                                SecureTextInbound(message.envelopeId, message.from, body, chatGroupId)
+                            )
                         }
                     }
                 } catch (_: Exception) {
@@ -627,29 +667,120 @@ internal class SecureTextTransportImpl(
         publishedHandles.add(handle)
     }
 
-    private fun refreshGroupRegistry(session: MlsMessaging, drained: MlsMessaging.DrainResult) {
-        if (drained.groupEvents.isEmpty()) return
+    private data class GroupRefresh(
+        val events: List<MlsMessaging.GroupEvent>,
+        val removedGroupIds: Set<String>
+    )
+
+    private fun refreshGroupRegistry(
+        session: MlsMessaging,
+        drained: MlsMessaging.DrainResult
+    ): GroupRefresh {
+        if (drained.groupEvents.isEmpty()) return GroupRefresh(emptyList(), emptySet())
+        val identity = session.identity()
         val registry = session.groupRegistry().toMutableList()
+        val visible = ArrayList<MlsMessaging.GroupEvent>()
+        val removed = HashSet<String>()
+        var registryChanged = false
         for (event in drained.groupEvents) {
-            if (event.kind != "welcome" && event.kind != "commit") continue
-            val snapshot = runCatching { session.snapshotGroup(event.groupId) }.getOrNull() ?: continue
-            val members = snapshot.members.map { SecureGroupMember(it.handle, it.fingerprint) }
-            val index = registry.indexOfFirst { it.groupId == event.groupId }
-            if (index >= 0) {
-                registry[index] = registry[index].copy(members = members)
-            } else {
-                registry.add(
-                    SecureGroupInfo(
-                        groupId = event.groupId,
-                        name = "Group (${snapshot.members.size})",
-                        ownerFingerprint = "",
-                        createdAt = System.currentTimeMillis(),
-                        members = members
+            val snapshot = runCatching { session.snapshotGroup(event.groupId) }.getOrNull()
+            val existingIndex = registry.indexOfFirst { it.groupId == event.groupId }
+            val knownChat = existingIndex >= 0 && registry[existingIndex].isChat
+            if (event.kind == "welcome") {
+                // A two-member MLS group is a private 1:1 chat, never a "Group chat".
+                if (snapshot == null || snapshot.members.size <= 2) {
+                    if (existingIndex >= 0 && !registry[existingIndex].isChat) {
+                        registry.removeAt(existingIndex)
+                        registryChanged = true
+                    }
+                    continue
+                }
+                val members = snapshot.members.map { SecureGroupMember(it.handle, it.fingerprint) }
+                val ownerFp = members.firstOrNull {
+                    it.handle.equals(event.from, ignoreCase = true)
+                }?.fingerprint.orEmpty()
+                if (existingIndex >= 0) {
+                    registry[existingIndex] = registry[existingIndex].copy(
+                        members = members,
+                        isChat = true,
+                        ownerFingerprint = registry[existingIndex].ownerFingerprint.ifBlank { ownerFp }
                     )
-                )
+                } else {
+                    registry.add(
+                        SecureGroupInfo(
+                            groupId = event.groupId,
+                            name = "Group (${snapshot.members.size})",
+                            ownerFingerprint = ownerFp,
+                            createdAt = System.currentTimeMillis(),
+                            members = members,
+                            isChat = true
+                        )
+                    )
+                }
+                registryChanged = true
+                visible.add(event)
+                continue
             }
+            if (event.kind == "commit") {
+                val selfStillMember = snapshot?.members?.any {
+                    it.handle.equals(identity.handle, ignoreCase = true) ||
+                        it.fingerprint.equals(identity.fingerprint, ignoreCase = true)
+                } == true
+                if (!selfStillMember) {
+                    if (existingIndex >= 0) {
+                        registry.removeAt(existingIndex)
+                        registryChanged = true
+                    }
+                    // Removed from (or dropped from) the group: clear local group copies,
+                    // pending plaintext and MLS group keys so nothing can reappear.
+                    session.purgeConversation(groupId = event.groupId)
+                    session.dropGroupLocally(event.groupId)
+                    removed.add(event.groupId)
+                    visible.add(event.copy(kind = "removed"))
+                    continue
+                }
+                val isChat = knownChat || snapshot.members.size > 2
+                if (!isChat) {
+                    if (existingIndex >= 0 && !registry[existingIndex].isChat) {
+                        registry.removeAt(existingIndex)
+                        registryChanged = true
+                    }
+                    continue
+                }
+                val members = snapshot.members.map { SecureGroupMember(it.handle, it.fingerprint) }
+                val ownerFp = members.firstOrNull {
+                    it.handle.equals(event.from, ignoreCase = true)
+                }?.fingerprint.orEmpty()
+                if (existingIndex >= 0) {
+                    registry[existingIndex] = registry[existingIndex].copy(
+                        members = members,
+                        isChat = true
+                    )
+                } else {
+                    registry.add(
+                        SecureGroupInfo(
+                            groupId = event.groupId,
+                            name = "Group (${snapshot.members.size})",
+                            ownerFingerprint = ownerFp,
+                            createdAt = System.currentTimeMillis(),
+                            members = members,
+                            isChat = true
+                        )
+                    )
+                }
+                registryChanged = true
+                visible.add(event)
+                continue
+            }
+            if (event.kind == "proposal") {
+                val isChat = knownChat || (snapshot != null && snapshot.members.size > 2)
+                if (isChat) visible.add(event)
+                continue
+            }
+            visible.add(event)
         }
-        session.saveGroupRegistry(registry)
+        if (registryChanged) session.saveGroupRegistry(registry)
+        return GroupRefresh(visible, removed)
     }
 
     override fun groups(context: Context, handle: String): List<SecureGroupSummary> {
@@ -660,18 +791,22 @@ internal class SecureTextTransportImpl(
                 try {
                     val identity = session.identity().fingerprint
                     val registry = session.groupRegistry().associateBy { it.groupId }
-                    session.listGroups().map { snapshot ->
-                        val info = registry[snapshot.groupId]
-                        SecureGroupSummary(
-                            groupId = snapshot.groupId,
-                            name = info?.name?.ifBlank { null } ?: "Group (${snapshot.members.size})",
-                            ownerFingerprint = info?.ownerFingerprint ?: "",
-                            localFingerprint = identity,
-                            members = snapshot.members.map { SecureGroupMemberInfo(it.handle, it.fingerprint) },
-                            epoch = snapshot.epoch.toLong(),
-                            isOwner = (info?.ownerFingerprint ?: "") == identity
-                        )
-                    }
+                    session.listGroups()
+                        .filter { session.isGroupChatGroup(it.groupId) }
+                        .map { snapshot ->
+                            val info = registry[snapshot.groupId]
+                            SecureGroupSummary(
+                                groupId = snapshot.groupId,
+                                name = info?.name?.ifBlank { null } ?: "Group (${snapshot.members.size})",
+                                ownerFingerprint = info?.ownerFingerprint ?: "",
+                                localFingerprint = identity,
+                                members = snapshot.members.map {
+                                    SecureGroupMemberInfo(it.handle, it.fingerprint)
+                                },
+                                epoch = snapshot.epoch.toLong(),
+                                isOwner = (info?.ownerFingerprint ?: "") == identity
+                            )
+                        }
                 } finally {
                     session.close()
                 }
@@ -695,7 +830,9 @@ internal class SecureTextTransportImpl(
             }
             .filter { it.handle != normalized }
             .distinctBy { it.handle }
-        if (peers.isEmpty()) return SecureGroupResult(false, message = "Choose at least one contact.")
+        if (peers.size < 2) {
+            return SecureGroupResult(false, message = "Choose at least two contacts to start a group chat.")
+        }
         if (peers.size > 15) return SecureGroupResult(false, message = "A group can have at most 16 members.")
         for (peer in peers) {
             if (peer.fingerprint.isNotBlank() && !FINGERPRINT.matches(peer.fingerprint)) {
@@ -744,7 +881,7 @@ internal class SecureTextTransportImpl(
                     )
                 )
                 session.saveGroupRegistry(registry)
-                flushOutbox(session, normalized, context)
+                runCatching { flushOutbox(session, normalized, context) }
                 return SecureGroupResult(
                     true,
                     start.groupId,
@@ -821,7 +958,7 @@ internal class SecureTextTransportImpl(
                     members = registry[index].members + SecureGroupMember(peerHandle, row.fingerprint)
                 )
                 session.saveGroupRegistry(registry)
-                flushOutbox(session, normalized, context)
+                runCatching { flushOutbox(session, normalized, context) }
                 return SecureGroupResult(true, groupId, "Added $peerHandle.")
             } catch (error: SecurityException) {
                 return SecureGroupResult(false, message = error.message ?: "Security code mismatch.")
@@ -865,18 +1002,22 @@ internal class SecureTextTransportImpl(
                 val targetLeaf = before.members.firstOrNull { it.handle.equals(target, ignoreCase = true) }
                     ?: return SecureGroupResult(false, message = "That contact is not in the group.")
                 val change = session.removeGroupMember(groupId, targetLeaf.fingerprint)
-                val remainingOthers = before.members
+                // The Commit must reach every other member, including the removed
+                // member: existing members rotate the epoch and stop encrypting to
+                // them, while the removed member learns the removal and drops its copy.
+                val allOthers = before.members
                     .map { it.handle.lowercase() }
-                    .filter { it != normalized && it != target }
-                if (remainingOthers.isNotEmpty()) {
-                    session.queueOutgoingMany(remainingOthers, MlsEnvelope.KIND_COMMIT, change.commit, identity.fingerprint)
+                    .filter { it != normalized }
+                    .distinct()
+                if (allOthers.isNotEmpty()) {
+                    session.queueOutgoingMany(allOthers, MlsEnvelope.KIND_COMMIT, change.commit, identity.fingerprint)
                 }
                 registry[index] = registry[index].copy(
                     members = registry[index].members.filterNot { it.handle.equals(target, ignoreCase = true) }
                 )
                 session.saveGroupRegistry(registry)
-                flushOutbox(session, normalized, context)
-                return SecureGroupResult(true, groupId, "Removed $target.")
+                runCatching { flushOutbox(session, normalized, context) }
+                return SecureGroupResult(true, groupId, "Removed $target. Members update on their next sync.")
             } catch (error: IllegalStateException) {
                 return SecureGroupResult(false, message = error.message ?: "Could not remove the member.")
             } catch (_: Exception) {
@@ -911,7 +1052,10 @@ internal class SecureTextTransportImpl(
                 }
                 registry.removeAt(index)
                 session.saveGroupRegistry(registry)
-                flushOutbox(session, normalized, context)
+                // Drop every local copy of this group's messages and queue rows. The
+                // leave Proposal has no ledger row so it stays queued for delivery.
+                session.purgeConversation(groupId = groupId)
+                runCatching { flushOutbox(session, normalized, context) }
                 return SecureGroupResult(true, groupId, "Left the group. The remaining members confirm the removal on their next sync.")
             } catch (error: IllegalStateException) {
                 return SecureGroupResult(false, message = error.message ?: "Could not leave the group.")
@@ -950,7 +1094,7 @@ internal class SecureTextTransportImpl(
                     )
                     session.saveGroupRegistry(registry)
                 }
-                flushOutbox(session, normalized, context)
+                runCatching { flushOutbox(session, normalized, context) }
                 return SecureGroupResult(true, groupId, "Group updated.")
             } catch (error: IllegalStateException) {
                 return SecureGroupResult(false, message = error.message ?: "Could not update the group.")
@@ -992,7 +1136,7 @@ internal class SecureTextTransportImpl(
                     return SecureTextQueueResult(false, message = "This group has no other members.")
                 }
                 val envelopes = session.encryptForGroup(groupId, plain, recipients, identity.fingerprint)
-                flushOutbox(session, normalized, context)
+                runCatching { flushOutbox(session, normalized, context) }
                 return SecureTextQueueResult(
                     ok = true,
                     envelopeId = envelopes.firstOrNull()?.id ?: "",
@@ -1012,6 +1156,79 @@ internal class SecureTextTransportImpl(
         }
     }
 
+    override fun scrubInbound(
+        context: Context,
+        handle: String,
+        envelopeIds: List<String>
+    ): Boolean {
+        if (envelopeIds.isEmpty()) return true
+        val normalized = normalizedHandle(handle) ?: return false
+        synchronized(lock) {
+            val session = try {
+                open(context, normalized)
+            } catch (_: Exception) {
+                return false
+            }
+            return try {
+                session.scrubInboundPlaintext(envelopeIds)
+                true
+            } catch (_: Exception) {
+                false
+            } finally {
+                session.close()
+            }
+        }
+    }
+
+    override fun purgeMessages(
+        context: Context,
+        handle: String,
+        envelopeIds: List<String>
+    ): Boolean {
+        if (envelopeIds.isEmpty()) return true
+        val normalized = normalizedHandle(handle) ?: return false
+        synchronized(lock) {
+            val session = try {
+                open(context, normalized)
+            } catch (_: Exception) {
+                return false
+            }
+            return try {
+                session.purgeMessages(envelopeIds)
+                true
+            } catch (_: Exception) {
+                false
+            } finally {
+                session.close()
+            }
+        }
+    }
+
+    override fun purgeConversation(
+        context: Context,
+        handle: String,
+        peerHandle: String,
+        groupId: String
+    ): Boolean {
+        val normalized = normalizedHandle(handle) ?: return false
+        if (peerHandle.isBlank() && groupId.isBlank()) return false
+        synchronized(lock) {
+            val session = try {
+                open(context, normalized)
+            } catch (_: Exception) {
+                return false
+            }
+            return try {
+                session.purgeConversation(peerHandle, groupId)
+                true
+            } catch (_: Exception) {
+                false
+            } finally {
+                session.close()
+            }
+        }
+    }
+
     private fun ensureGroup(
         session: MlsMessaging,
         handle: String,
@@ -1019,17 +1236,26 @@ internal class SecureTextTransportImpl(
         expectedFingerprint: String
     ): EnsuredGroup {
         val identity = session.identity()
-        val snapshot = runCatching { session.snapshot() }.getOrNull()
-        if (snapshot != null) {
+        val expected = expectedFingerprint.trim().lowercase()
+        val peerKey = peerHandle.lowercase()
+        val groups = session.listGroups()
+        // Find the existing two-member direct group for this contact. A contact can
+        // have its own direct MLS group; multiple private chats share the identity.
+        for (snapshot in groups) {
+            if (snapshot.members.size != 2) continue
+            if (session.isGroupChatGroup(snapshot.groupId)) continue
             val peer = snapshot.members.firstOrNull {
-                it.handle.equals(peerHandle, ignoreCase = true)
-            } ?: throw IllegalStateException(
-                "This build supports one secure contact per identity. Use the paired contact or delete this identity to pair again."
-            )
-            if (expectedFingerprint.isNotBlank() && expectedFingerprint != peer.fingerprint) {
+                it.handle.equals(peerKey, ignoreCase = true)
+            } ?: continue
+            if (expected.isNotBlank() && expected != peer.fingerprint) {
                 throw SecurityException("Security code mismatch. Verify this contact before sending.")
             }
-            return EnsuredGroup(identity.fingerprint, peer.fingerprint, false)
+            return EnsuredGroup(identity.fingerprint, peer.fingerprint, false, snapshot.groupId)
+        }
+        if (groups.size >= SecureGroupStore.MAX_GROUPS) {
+            throw IllegalStateException(
+                "This identity already has the maximum of ${SecureGroupStore.MAX_GROUPS} encrypted chats."
+            )
         }
         if (handle !in publishedHandles) {
             // Register this identity's MLS fingerprint and key package before sending a welcome.
@@ -1047,23 +1273,28 @@ internal class SecureTextTransportImpl(
         ) {
             throw IOException("Relay returned an invalid key package")
         }
-        if (expectedFingerprint.isNotBlank() && packageRow.fingerprint != expectedFingerprint) {
+        if (expected.isNotBlank() && packageRow.fingerprint != expected) {
             throw SecurityException("Security code mismatch. Verify this contact before sending.")
         }
         val peerKeyPackage = Base64.decode(packageRow.keyPackageB64, Base64.NO_WRAP)
         val groupStart = session.createGroup(
             peerKeyPackage,
-            peerHandle.lowercase(),
+            peerKey,
             packageRow.fingerprint
         )
         session.queueOutgoing(
-            peerHandle.lowercase(),
+            peerKey,
             MlsEnvelope.KIND_WELCOME,
             groupStart.welcome,
             identity.fingerprint,
             "INTERNET"
         )
-        return EnsuredGroup(identity.fingerprint, packageRow.fingerprint, true)
+        return EnsuredGroup(
+            identity.fingerprint,
+            packageRow.fingerprint,
+            true,
+            groupStart.groupId
+        )
     }
 
     private fun relayMessage(error: RelayHttpException, peerHandle: String): String = when {
@@ -1080,63 +1311,72 @@ internal class SecureTextTransportImpl(
 
     private fun flushOutbox(session: MlsMessaging, handle: String, context: Context): Int {
         var sent = 0
+        var firstError: Exception? = null
+        // Migrate older ledger rows that still carried outbound plaintext.
+        runCatching { session.scrubOutboundPlaintext() }
         for (envelope in session.outboxEnvelopes()) {
-            // Re-read the preference for every envelope: a queued route is only a
-            // hint and must not keep using the radio after the user changes policy.
-            val policy = SecureRouteStore.get(context)
-            val state = session.messageState(envelope.id)
-            if (state == MlsDeliveryState.DELIVERED || state == MlsDeliveryState.READ) {
-                // A delivery receipt already confirmed this message; release the outbox entry.
-                session.discardOutbox(envelope.id)
-                continue
-            }
-            val isControlReceipt = state == null
-            val loraEligible = !isControlReceipt &&
-                envelope.kind == MlsEnvelope.KIND_APPLICATION &&
-                session.canDeliverOverLoRa(envelope.id)
-            val dispatch = BearerRouter.outboxDispatch(
-                policy = policy,
-                loraConnected = loraConnected(),
-                loraEligible = loraEligible,
-                isControlReceipt = isControlReceipt,
-                queuedOnLoRa = envelope.route == MlsEnvelope.ROUTE_LORA
-            )
-            when (dispatch) {
-                OutboxDispatch.LORA_THEN_RELAY -> {
-                    // Back off retransmission of an application text already handed to the
-                    // radio; a control receipt has no ledger state and is not retried here.
-                    if (state == MlsDeliveryState.LORA_SENT && loraBackoffActive(session, envelope)) {
-                        continue
-                    }
-                    if (sendViaLoRa(session, envelope, context)) {
-                        sent++
-                        continue
-                    }
-                    sendViaRelay(session, handle, envelope)
-                    sent++
+            try {
+                // Re-read the preference for every envelope: a queued route is only a
+                // hint and must not keep using the radio after the user changes policy.
+                val policy = SecureRouteStore.get(context)
+                val state = session.messageState(envelope.id)
+                if (state == MlsDeliveryState.DELIVERED || state == MlsDeliveryState.READ) {
+                    // A delivery receipt already confirmed this message; release the outbox entry.
+                    session.discardOutbox(envelope.id)
+                    continue
                 }
-                OutboxDispatch.RELAY_THEN_LORA -> {
-                    try {
+                val isControlReceipt = state == null
+                val loraEligible = !isControlReceipt &&
+                    envelope.kind == MlsEnvelope.KIND_APPLICATION &&
+                    session.canDeliverOverLoRa(envelope.id)
+                val dispatch = BearerRouter.outboxDispatch(
+                    policy = policy,
+                    loraConnected = loraConnected(),
+                    loraEligible = loraEligible,
+                    isControlReceipt = isControlReceipt,
+                    queuedOnLoRa = envelope.route == MlsEnvelope.ROUTE_LORA
+                )
+                when (dispatch) {
+                    OutboxDispatch.LORA_THEN_RELAY -> {
+                        // Back off retransmission of an application text already handed to the
+                        // radio; a control receipt has no ledger state and is not retried here.
+                        if (state == MlsDeliveryState.LORA_SENT && loraBackoffActive(session, envelope)) {
+                            continue
+                        }
+                        if (sendViaLoRa(session, envelope, context)) {
+                            sent++
+                            continue
+                        }
                         sendViaRelay(session, handle, envelope)
                         sent++
-                    } catch (error: Exception) {
-                        if (policy == SecureRoutePolicy.AUTO &&
-                            loraConnected() &&
-                            !loraBackoffActive(session, envelope) &&
-                            sendViaLoRa(session, envelope, context)
-                        ) {
+                    }
+                    OutboxDispatch.RELAY_THEN_LORA -> {
+                        try {
+                            sendViaRelay(session, handle, envelope)
                             sent++
-                        } else {
-                            throw error
+                        } catch (error: Exception) {
+                            if (policy == SecureRoutePolicy.AUTO &&
+                                loraConnected() &&
+                                !loraBackoffActive(session, envelope) &&
+                                sendViaLoRa(session, envelope, context)
+                            ) {
+                                sent++
+                            } else {
+                                throw error
+                            }
                         }
                     }
+                    OutboxDispatch.RELAY_ONLY -> {
+                        sendViaRelay(session, handle, envelope)
+                        sent++
+                    }
                 }
-                OutboxDispatch.RELAY_ONLY -> {
-                    sendViaRelay(session, handle, envelope)
-                    sent++
-                }
+            } catch (error: Exception) {
+                // One stuck envelope must not block every message queued behind it.
+                if (firstError == null) firstError = error
             }
         }
+        if (firstError != null) throw firstError
         return sent
     }
 

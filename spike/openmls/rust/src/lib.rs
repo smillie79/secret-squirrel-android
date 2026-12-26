@@ -247,6 +247,10 @@ pub struct ProcessResult {
     /// "application" | "commit" | "proposal" | "welcome" | "own" | "other"
     pub kind: String,
     pub plaintext: Vec<u8>,
+    /// Handle authenticated by the MLS leaf credential for this message.
+    pub sender_handle: String,
+    /// MLS signature-key fingerprint of the authenticated sender leaf.
+    pub sender_fingerprint: String,
 }
 
 fn group_id_bytes(group_id_hex: &str) -> Result<Vec<u8>, SpikeError> {
@@ -813,6 +817,11 @@ impl MlsClient {
         if 1 + 1 > MAX_MEMBERS {
             return Err(SpikeError::Input("group too large".into()));
         }
+        if self.groups.len() >= MAX_GROUPS {
+            return Err(SpikeError::State(format!(
+                "at most {MAX_GROUPS} encrypted chats per identity"
+            )));
+        }
         let provider = SqliteProvider::new(&self.conn, &self.crypto);
         let peer_key_package = parse_key_package(&provider, peer_key_package)?;
         let peer = leaf_identity(peer_key_package.leaf_node());
@@ -937,6 +946,11 @@ impl MlsClient {
         welcome_bytes: &[u8],
         expected_peer: Option<&PublicIdentity>,
     ) -> Result<MlsGroup, SpikeError> {
+        if self.groups.len() >= MAX_GROUPS {
+            return Err(SpikeError::State(format!(
+                "at most {MAX_GROUPS} encrypted chats per identity"
+            )));
+        }
         check_input_size(welcome_bytes)?;
         let provider = SqliteProvider::new(&self.conn, &self.crypto);
         let message = MlsMessageIn::tls_deserialize_exact(welcome_bytes).map_err(codec_err)?;
@@ -1227,6 +1241,8 @@ impl MlsClient {
             let staged = StagedWelcome::new_from_welcome(&provider, &join_config(), welcome, None)
                 .map_err(mls_err)?;
             let sender = leaf_identity(staged.welcome_sender().map_err(mls_err)?);
+            let sender_handle = sender.handle.clone();
+            let sender_fingerprint = sender.fingerprint.clone();
             let group = staged.into_group(&provider).map_err(mls_err)?;
             if group.members().count() > MAX_MEMBERS {
                 return Err(SpikeError::Input(format!(
@@ -1254,6 +1270,8 @@ impl MlsClient {
                 epoch: snapshot.epoch,
                 kind: "welcome".into(),
                 plaintext: Vec::new(),
+                sender_handle,
+                sender_fingerprint,
             });
         }
         let protocol_message = message.try_into_protocol_message().map_err(mls_err)?;
@@ -1265,6 +1283,19 @@ impl MlsClient {
         let processed = group
             .process_message(&provider, protocol_message)
             .map_err(mls_err)?;
+        // The MLS layer authenticates the sender leaf; return that identity so callers
+        // can reject envelope headers that claim a different sender.
+        let sender_identity = match processed.sender() {
+            Sender::Member(leaf) => group
+                .members()
+                .find(|member| member.index == *leaf)
+                .map(|member| leaf_identity_from_member(&member)),
+            _ => None,
+        };
+        let (sender_handle, sender_fingerprint) = match sender_identity {
+            Some(identity) => (identity.handle, identity.fingerprint),
+            None => (String::new(), String::new()),
+        };
         let epoch = processed.epoch().as_u64();
         let content = processed.into_content();
         let result = match content {
@@ -1273,6 +1304,8 @@ impl MlsClient {
                 epoch,
                 kind: "application".into(),
                 plaintext: application.into_bytes(),
+                sender_handle,
+                sender_fingerprint,
             },
             ProcessedMessageContent::StagedCommitMessage(staged_commit) => {
                 group
@@ -1283,6 +1316,8 @@ impl MlsClient {
                     epoch: group.epoch().as_u64(),
                     kind: "commit".into(),
                     plaintext: Vec::new(),
+                    sender_handle,
+                    sender_fingerprint,
                 }
             }
             ProcessedMessageContent::ProposalMessage(proposal) => {
@@ -1294,6 +1329,8 @@ impl MlsClient {
                     epoch,
                     kind: "proposal".into(),
                     plaintext: Vec::new(),
+                    sender_handle,
+                    sender_fingerprint,
                 }
             }
             ProcessedMessageContent::ExternalJoinProposalMessage(_) => ProcessResult {
@@ -1301,21 +1338,51 @@ impl MlsClient {
                 epoch,
                 kind: "proposal".into(),
                 plaintext: Vec::new(),
+                sender_handle,
+                sender_fingerprint,
             },
             ProcessedMessageContent::OwnPrivateMessage => ProcessResult {
                 group_id: hex::encode(&gid),
                 epoch,
                 kind: "own".into(),
                 plaintext: Vec::new(),
+                sender_handle,
+                sender_fingerprint,
             },
             _ => ProcessResult {
                 group_id: hex::encode(&gid),
                 epoch,
                 kind: "other".into(),
                 plaintext: Vec::new(),
+                sender_handle,
+                sender_fingerprint,
             },
         };
         Ok(result)
+    }
+
+    /// Removes a local group's MLS state without sending anything (for example
+    /// after processing a Commit that removed this member, or when clearing a
+    /// conversation on this phone only).
+    pub fn drop_group(&mut self, group_id_hex: &str) -> Result<(), SpikeError> {
+        self.with_mutation(|client| client.drop_group_inner(group_id_hex))
+    }
+
+    fn drop_group_inner(&mut self, group_id_hex: &str) -> Result<(), SpikeError> {
+        let gid = group_id_bytes(group_id_hex)?;
+        let provider = SqliteProvider::new(&self.conn, &self.crypto);
+        let mut group = self
+            .groups
+            .remove(&gid)
+            .ok_or_else(|| SpikeError::State("unknown group".into()))?;
+        group.delete(provider.storage()).map_err(mls_err)?;
+        drop(provider);
+        if self.primary.as_deref() == Some(gid.as_slice()) {
+            self.primary = self.groups.keys().next().cloned();
+        }
+        self.contact_to_group.retain(|_, value| value != &gid);
+        self.group_owners.remove(&gid);
+        Ok(())
     }
 
     /// Legacy single-group API: snapshot of the primary group.

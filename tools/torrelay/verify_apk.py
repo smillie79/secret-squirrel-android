@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the built 0.3.2 failover/push/block-sync candidate APK identity and included native libraries."""
+"""Verify the built 0.4.5 production messaging APK identity and included native libraries."""
 from __future__ import annotations
 
 import argparse
@@ -61,10 +61,10 @@ def main() -> int:
             if args.mode == "candidate"
             else "au.com.whiterabbit.secretsquirrels"
         )
-        expected_version = "0.4.4-candidate" if args.mode == "candidate" else "0.4.4"
+        expected_version = "0.4.5-candidate" if args.mode == "candidate" else "0.4.5"
         if package != expected_package:
             failures.append("unexpected candidate package id")
-        if version_code != 26 or version_name != expected_version:
+        if version_code != 27 or version_name != expected_version:
             failures.append("unexpected candidate version identity")
         for required in (
             "lib/arm64-v8a/libss_mls.so",

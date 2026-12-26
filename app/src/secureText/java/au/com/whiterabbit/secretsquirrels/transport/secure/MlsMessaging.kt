@@ -117,7 +117,8 @@ class MlsMessaging(
         val envelopeId: String,
         val from: String,
         val plaintext: ByteArray,
-        val groupId: String = ""
+        val groupId: String = "",
+        val isGroupChat: Boolean = false
     )
 
     data class RejectedEnvelope(val envelopeId: String, val reason: String)
@@ -126,7 +127,8 @@ class MlsMessaging(
         val groupId: String,
         val kind: String,
         val from: String,
-        val epoch: Long
+        val epoch: Long,
+        val envelopeId: String = ""
     )
 
     data class DrainResult(
@@ -188,11 +190,16 @@ class MlsMessaging(
     private fun encryptControlEnvelope(
         toHandle: String,
         receipt: MlsReceipt,
-        route: String
+        route: String,
+        groupId: String = ""
     ): MlsEnvelope {
+        val targetGroup = groupId.ifBlank {
+            directGroupIdFor(toHandle) ?: primaryGroupId()
+                ?: throw IllegalStateException("No encrypted chat with $toHandle")
+        }
         val control = MlsReceipts.encode(receipt.type, receipt.envelopeId)
         val ciphertext = try {
-            client.encrypt(control)
+            client.encryptFor(targetGroup, control)
         } finally {
             control.fill(0)
         }
@@ -201,8 +208,56 @@ class MlsMessaging(
             to = toHandle,
             kind = MlsEnvelope.KIND_APPLICATION,
             ciphertext = ciphertext,
-            identityEpoch = identityEpoch
+            identityEpoch = identityEpoch,
+            senderFingerprint = client.identity().fingerprint
         ).copy(route = route)
+    }
+
+    /** Finds the two-member direct MLS group for [peerHandle] (and optional fingerprint). */
+    @Synchronized
+    fun directGroupIdFor(peerHandle: String, expectedFingerprint: String = ""): String? {
+        val wanted = peerHandle.trim().lowercase()
+        val expected = expectedFingerprint.trim().lowercase()
+        if (wanted.isBlank()) return null
+        val groups = runCatching { client.listGroups() }.getOrNull() ?: return null
+        val chatGroups = runCatching { groupStore.load() }.getOrElse { emptyList() }
+            .filter { it.isChat }
+            .map { it.groupId }
+            .toSet()
+        for (group in groups) {
+            if (group.members.size != 2) continue
+            if (group.groupId in chatGroups) continue
+            val own = group.members.firstOrNull { it.handle.equals(handle, ignoreCase = true) }
+                ?: continue
+            val other = group.members.firstOrNull { !it.handle.equals(own.handle, ignoreCase = true) }
+                ?: continue
+            if (!other.handle.equals(wanted, ignoreCase = true)) continue
+            if (expected.isNotBlank() && !other.fingerprint.equals(expected, ignoreCase = true)) continue
+            return group.groupId
+        }
+        return null
+    }
+
+    @Synchronized
+    fun primaryGroupId(): String? =
+        runCatching { client.snapshot().groupId }.getOrNull()
+
+    /** Drops a local MLS group without sending a protocol message (e.g. after being removed). */
+    @Synchronized
+    fun dropGroupLocally(groupId: String): Boolean =
+        runCatching {
+            client.dropGroup(groupId)
+            true
+        }.getOrDefault(false)
+
+    /** True when [groupId] is a registered multi-person group chat (or has >2 members). */
+    @Synchronized
+    fun isGroupChatGroup(groupId: String): Boolean {
+        if (groupId.isBlank()) return false
+        val registry = runCatching { groupStore.load() }.getOrElse { emptyList() }
+        registry.firstOrNull { it.groupId == groupId }?.let { return it.isChat }
+        val snapshot = runCatching { client.snapshotGroup(groupId) }.getOrNull() ?: return false
+        return snapshot.members.size > 2
     }
 
     private fun applyReceipt(
@@ -360,8 +415,9 @@ class MlsMessaging(
                         peer = toHandle,
                         route = "INTERNET",
                         state = MlsDeliveryState.QUEUED,
-                        plaintext = plaintext.copyOf(),
-                        groupId = groupId
+                        groupId = groupId,
+                        isGroupChat = true,
+                        payloadBytes = plaintext.size
                     )
                 )
             }
@@ -434,7 +490,8 @@ class MlsMessaging(
     fun encryptAndQueue(
         toHandle: String,
         plaintext: ByteArray,
-        route: String = MlsEnvelope.ROUTE_INTERNET
+        route: String = MlsEnvelope.ROUTE_INTERNET,
+        groupId: String = ""
     ): MlsEnvelope {
         require(route in MlsEnvelope.ROUTES) { "unsupported secure-text route: $route" }
         require(plaintext.isNotEmpty() && plaintext.size <= 4096) { "invalid secure text size" }
@@ -443,13 +500,19 @@ class MlsMessaging(
                 "LoRa text is limited to ${BearerRouter.MAX_LORA_TEXT_BYTES} bytes"
             }
         }
-        val ciphertext = client.encrypt(plaintext)
+        val targetGroup = groupId.ifBlank {
+            directGroupIdFor(toHandle) ?: primaryGroupId()
+                ?: throw IllegalStateException("No encrypted chat with $toHandle")
+        }
+        val fingerprint = client.identity().fingerprint
+        val ciphertext = client.encryptFor(targetGroup, plaintext)
         val envelope = MlsEnvelope.create(
             from = handle,
             to = toHandle,
             kind = MlsEnvelope.KIND_APPLICATION,
             ciphertext = ciphertext,
-            identityEpoch = identityEpoch
+            identityEpoch = identityEpoch,
+            senderFingerprint = fingerprint
         ).copy(route = route)
         val queued = outbox.load(identityEpoch).toMutableList()
         val existing = queued.firstOrNull { it.id == envelope.id }
@@ -467,7 +530,9 @@ class MlsMessaging(
                     peer = toHandle,
                     route = route,
                     state = MlsDeliveryState.QUEUED,
-                    plaintext = plaintext.copyOf()
+                    groupId = targetGroup,
+                    isGroupChat = false,
+                    payloadBytes = plaintext.size
                 )
             )
         }
@@ -579,9 +644,15 @@ class MlsMessaging(
         val record = messages.load(identityEpoch)
             .firstOrNull { it.envelopeId == envelopeId } ?: return false
         if (record.direction != MlsMessageDirection.OUTBOUND) return false
-        if (record.groupId.isNotBlank()) return false
-        val plain = record.plaintext ?: return false
-        return plain.isNotEmpty() && plain.size <= maxPlaintextBytes
+        if (record.isGroupChat) return false
+        // Legacy group-chat rows had plaintext + non-blank groupId and no flag.
+        if (record.payloadBytes == 0 && record.groupId.isNotBlank()) return false
+        val bytes = if (record.payloadBytes > 0) {
+            record.payloadBytes
+        } else {
+            record.plaintext?.size ?: return false
+        }
+        return bytes in 1..maxPlaintextBytes
     }
 
     /**
@@ -592,10 +663,17 @@ class MlsMessaging(
     fun receive(envelopes: List<MlsEnvelope>): Int {
         val queued = inbox.load(identityEpoch).toMutableList()
         var added = 0
+        val allowedKinds = setOf(
+            MlsEnvelope.KIND_WELCOME,
+            MlsEnvelope.KIND_APPLICATION,
+            MlsEnvelope.KIND_COMMIT,
+            MlsEnvelope.KIND_PROPOSAL
+        )
         for (envelope in envelopes) {
             require(envelope.to == handle) {
                 "envelope for ${envelope.to} cannot enter $handle inbox"
             }
+            require(envelope.kind in allowedKinds) { "unsupported envelope kind" }
             if (envelope.identityEpoch != identityEpoch) {
                 throw StaleIdentityEpochException(
                     "envelope epoch ${envelope.identityEpoch} does not match identity epoch $identityEpoch"
@@ -666,6 +744,26 @@ class MlsMessaging(
                     }
                     try {
                         val result = client.processIncoming(envelope.ciphertext)
+                        val authHandle = result.senderHandle.trim().lowercase()
+                        val authFingerprint = result.senderFingerprint.trim().lowercase()
+                        val headerFrom = envelope.from.trim().lowercase()
+                        val headerFingerprint = envelope.senderFingerprint.trim().lowercase()
+                        val fingerprintMatches = headerFingerprint.isBlank() ||
+                            (authFingerprint.isNotBlank() && headerFingerprint == authFingerprint)
+                        val welcomeHasFingerprint = result.kind != "welcome" ||
+                            (headerFingerprint.isNotBlank() && headerFingerprint == authFingerprint)
+                        if (authHandle.isBlank() || authHandle != headerFrom ||
+                            !fingerprintMatches || !welcomeHasFingerprint
+                        ) {
+                            // The MLS sender leaf is authenticated; never attribute a message
+                            // to a different handle/fingerprint supplied in a plaintext header.
+                            rejected.add(
+                                RejectedEnvelope(envelope.id, "authenticated sender mismatch")
+                            )
+                            queued.removeAt(index)
+                            inbox.save(identityEpoch, queued)
+                            continue
+                        }
                         when (result.kind) {
                             "welcome" -> {
                                 val remaining = queued.toMutableList().also { it.removeAt(index) }
@@ -676,7 +774,15 @@ class MlsMessaging(
                                 )
                                 queued.removeAt(index)
                                 joined.add(result.groupId)
-                                groupEvents.add(GroupEvent(result.groupId, "welcome", envelope.from, result.epoch.toLong()))
+                                groupEvents.add(
+                                    GroupEvent(
+                                        result.groupId,
+                                        "welcome",
+                                        authHandle,
+                                        result.epoch.toLong(),
+                                        envelope.id
+                                    )
+                                )
                             }
                             "application" -> {
                                 val plaintext = result.plaintext
@@ -705,15 +811,18 @@ class MlsMessaging(
                                     inbox.save(identityEpoch, queued)
                                     continue
                                 }
+                                val groupChat = isGroupChatGroup(result.groupId)
                                 val remaining = queued.toMutableList().also { it.removeAt(index) }
                                 val record = MlsMessageRecord(
                                     envelopeId = envelope.id,
                                     direction = MlsMessageDirection.INBOUND,
-                                    peer = envelope.from,
+                                    peer = authHandle,
                                     route = envelope.route,
                                     state = MlsDeliveryState.DELIVERED,
                                     plaintext = plaintext,
-                                    groupId = result.groupId
+                                    groupId = result.groupId,
+                                    isGroupChat = groupChat,
+                                    payloadBytes = plaintext.size
                                 )
                                 val newLedger = ledger.toMutableList().also { it.add(record) }
                                 val newOutbox = outbox.load(identityEpoch).toMutableList()
@@ -721,9 +830,10 @@ class MlsMessaging(
                                     // A receipt problem must never reject or drop the decrypted message.
                                     try {
                                         val receiptEnvelope = encryptControlEnvelope(
-                                            envelope.from,
+                                            authHandle,
                                             MlsReceipt(MlsReceiptType.DELIVERY, envelope.id),
-                                            envelope.route
+                                            envelope.route,
+                                            result.groupId
                                         )
                                         if (newOutbox.none { it.id == receiptEnvelope.id }) {
                                             newOutbox.add(receiptEnvelope)
@@ -739,7 +849,15 @@ class MlsMessaging(
                                 )
                                 ledger.add(record)
                                 queued.removeAt(index)
-                                delivered.add(DecryptedMessage(envelope.id, envelope.from, plaintext, result.groupId))
+                                delivered.add(
+                                    DecryptedMessage(
+                                        envelope.id,
+                                        authHandle,
+                                        plaintext,
+                                        result.groupId,
+                                        groupChat
+                                    )
+                                )
                             }
                             "commit", "proposal" -> {
                                 val remaining = queued.toMutableList().also { it.removeAt(index) }
@@ -749,7 +867,15 @@ class MlsMessaging(
                                     newMessages = ledger
                                 )
                                 queued.removeAt(index)
-                                groupEvents.add(GroupEvent(result.groupId, result.kind, envelope.from, result.epoch.toLong()))
+                                groupEvents.add(
+                                    GroupEvent(
+                                        result.groupId,
+                                        result.kind,
+                                        authHandle,
+                                        result.epoch.toLong(),
+                                        envelope.id
+                                    )
+                                )
                             }
                             "own" -> {
                                 val remaining = queued.toMutableList().also { it.removeAt(index) }
@@ -811,12 +937,179 @@ class MlsMessaging(
         messages.load(identityEpoch)
             .filter {
                 it.direction == MlsMessageDirection.INBOUND &&
-                    it.state == MlsDeliveryState.DELIVERED
+                    it.state == MlsDeliveryState.DELIVERED &&
+                    (it.groupId.isBlank() ||
+                        runCatching { client.snapshotGroup(it.groupId) }.isSuccess)
             }
             .mapNotNull { record ->
                 val plaintext = record.plaintext ?: return@mapNotNull null
-                DecryptedMessage(record.envelopeId, record.peer, plaintext.copyOf(), record.groupId)
+                DecryptedMessage(
+                    record.envelopeId,
+                    record.peer,
+                    plaintext.copyOf(),
+                    record.groupId,
+                    record.isGroupChat || isGroupChatGroup(record.groupId)
+                )
             }
+
+    /**
+     * Removes the redundant plaintext copy from the MLS ledger once the UI vault
+     * has durably imported the message. Status metadata stays for delivery tracking.
+     */
+    @Synchronized
+    fun scrubInboundPlaintext(envelopeIds: Collection<String>): Int {
+        val ids = envelopeIds.toSet()
+        if (ids.isEmpty()) return 0
+        val ledger = messages.load(identityEpoch)
+        var changed = 0
+        val updated = ledger.map { record ->
+            val plain = record.plaintext
+            if (record.direction == MlsMessageDirection.INBOUND &&
+                record.envelopeId in ids &&
+                plain != null
+            ) {
+                changed++
+                val groupChat = record.isGroupChat ||
+                    (record.groupId.isNotBlank() && isGroupChatGroup(record.groupId))
+                record.copy(
+                    plaintext = null,
+                    payloadBytes = maxOf(record.payloadBytes, plain.size),
+                    isGroupChat = groupChat
+                )
+            } else {
+                record
+            }
+        }
+        if (changed > 0) {
+            commit(
+                newOutbox = outbox.load(identityEpoch),
+                newInbox = inbox.load(identityEpoch),
+                newMessages = updated
+            )
+        }
+        return changed
+    }
+
+    /**
+     * Drops legacy outbound plaintext and already-read inbound plaintext from the
+     * ledger while retaining delivery metadata. Also removes pending inbound rows
+     * whose MLS group no longer exists (for example an older left-removed group).
+     */
+    @Synchronized
+    fun scrubOutboundPlaintext(): Int {
+        val ledger = messages.load(identityEpoch)
+        var changed = 0
+        val orphanIds = HashSet<String>()
+        val updated = ArrayList<MlsMessageRecord>(ledger.size)
+        for (record in ledger) {
+            val plain = record.plaintext
+            val orphanedPendingGroup = record.direction == MlsMessageDirection.INBOUND &&
+                record.state == MlsDeliveryState.DELIVERED &&
+                record.groupId.isNotBlank() &&
+                runCatching { client.snapshotGroup(record.groupId) }.isFailure
+            if (orphanedPendingGroup) {
+                orphanIds.add(record.envelopeId)
+                changed++
+                continue
+            }
+            if (plain != null &&
+                (record.direction == MlsMessageDirection.OUTBOUND ||
+                    record.state == MlsDeliveryState.READ)
+            ) {
+                changed++
+                val groupChat = record.isGroupChat ||
+                    (record.groupId.isNotBlank() && isGroupChatGroup(record.groupId))
+                updated.add(
+                    record.copy(
+                        plaintext = null,
+                        payloadBytes = maxOf(record.payloadBytes, plain.size),
+                        isGroupChat = groupChat
+                    )
+                )
+            } else {
+                updated.add(record)
+            }
+        }
+        if (changed > 0) {
+            commit(
+                newOutbox = outbox.load(identityEpoch).filterNot { it.id in orphanIds },
+                newInbox = inbox.load(identityEpoch).filterNot { it.id in orphanIds },
+                newMessages = updated
+            )
+        }
+        return changed
+    }
+
+    /** Deletes specific messages from the ledger, outbox and encrypted inbox. */
+    @Synchronized
+    fun purgeMessages(envelopeIds: Collection<String>): Int {
+        val ids = envelopeIds.toSet()
+        if (ids.isEmpty()) return 0
+        val ledger = messages.load(identityEpoch)
+        val kept = ledger.filterNot { it.envelopeId in ids }
+        val removed = ledger.size - kept.size
+        val newOutbox = outbox.load(identityEpoch).filterNot { it.id in ids }
+        val newInbox = inbox.load(identityEpoch).filterNot { it.id in ids }
+        if (removed > 0 || newOutbox.size != outbox.load(identityEpoch).size ||
+            newInbox.size != inbox.load(identityEpoch).size
+        ) {
+            commit(newOutbox, newInbox, kept)
+        }
+        return removed
+    }
+
+    /**
+     * Purges a direct conversation (by peer handle) or a group chat (by MLS group id)
+     * from the local ledger and queues so deleted/left messages cannot reappear.
+     */
+    @Synchronized
+    fun purgeConversation(peerHandle: String? = null, groupId: String? = null): Int {
+        val peer = peerHandle?.trim()?.lowercase().orEmpty()
+        val group = groupId?.trim().orEmpty()
+        if (peer.isBlank() && group.isBlank()) return 0
+        val chatGroups = runCatching { groupStore.load() }.getOrElse { emptyList() }
+            .filter { it.isChat }
+            .map { it.groupId }
+            .toSet()
+        val directGroups = if (peer.isNotBlank()) {
+            runCatching { client.listGroups() }.getOrNull().orEmpty()
+                .filter { snapshot ->
+                    snapshot.groupId !in chatGroups &&
+                        snapshot.members.size == 2 &&
+                        snapshot.members.any { it.handle.equals(peer, ignoreCase = true) }
+                }
+                .map { it.groupId }
+                .toSet()
+        } else {
+            emptySet()
+        }
+        val ledger = messages.load(identityEpoch)
+        val dropIds = HashSet<String>()
+        val kept = ledger.filterNot { record ->
+            val byGroup = group.isNotBlank() && record.groupId == group
+            val byPeer = peer.isNotBlank() &&
+                !record.isGroupChat &&
+                record.peer.equals(peer, ignoreCase = true) &&
+                (record.groupId.isBlank() || record.groupId in directGroups)
+            if (byGroup || byPeer) {
+                dropIds.add(record.envelopeId)
+                true
+            } else {
+                false
+            }
+        }
+        val oldOutbox = outbox.load(identityEpoch)
+        val oldInbox = inbox.load(identityEpoch)
+        val newOutbox = oldOutbox.filterNot { it.id in dropIds }
+        val newInbox = oldInbox.filterNot { it.id in dropIds }
+        if (kept.size == ledger.size && newOutbox.size == oldOutbox.size &&
+            newInbox.size == oldInbox.size
+        ) {
+            return 0
+        }
+        commit(newOutbox, newInbox, kept)
+        return ledger.size - kept.size
+    }
 
     @Synchronized
     fun markDelivered(envelopeId: String): Boolean {
@@ -848,11 +1141,40 @@ class MlsMessaging(
         val index = ledger.indexOfFirst { it.envelopeId == envelopeId }
         if (index < 0) return false
         val record = ledger[index]
-        if (record.state == MlsDeliveryState.READ) return true
+        if (record.state == MlsDeliveryState.READ) {
+            val oldReadPlain = record.plaintext
+            if (record.direction == MlsMessageDirection.INBOUND && oldReadPlain != null) {
+                ledger[index] = record.copy(
+                    plaintext = null,
+                    payloadBytes = maxOf(record.payloadBytes, oldReadPlain.size),
+                    isGroupChat = record.isGroupChat ||
+                        (record.groupId.isNotBlank() && isGroupChatGroup(record.groupId))
+                )
+                commit(
+                    newOutbox = outbox.load(identityEpoch),
+                    newInbox = inbox.load(identityEpoch),
+                    newMessages = ledger
+                )
+            }
+            return true
+        }
         if (record.state != MlsDeliveryState.DELIVERED) {
             throw IllegalStateException("Cannot mark ${record.state} message as READ")
         }
-        ledger[index] = record.copy(state = MlsDeliveryState.READ)
+        val oldPlain = record.plaintext
+        val inbound = record.direction == MlsMessageDirection.INBOUND
+        val groupChat = record.isGroupChat ||
+            (record.groupId.isNotBlank() && inbound && isGroupChatGroup(record.groupId))
+        ledger[index] = record.copy(
+            state = MlsDeliveryState.READ,
+            plaintext = if (inbound) null else oldPlain,
+            payloadBytes = if (inbound && oldPlain != null) {
+                maxOf(record.payloadBytes, oldPlain.size)
+            } else {
+                record.payloadBytes
+            },
+            isGroupChat = groupChat
+        )
         val newOutbox = outbox.load(identityEpoch).toMutableList()
         if (readReceiptsEnabled && record.direction == MlsMessageDirection.INBOUND) {
             // A failed read-receipt encryption must not block marking the message READ.
@@ -860,7 +1182,8 @@ class MlsMessaging(
                 encryptControlEnvelope(
                     record.peer,
                     MlsReceipt(MlsReceiptType.READ, record.envelopeId),
-                    record.route
+                    record.route,
+                    record.groupId
                 )
             } catch (_: Exception) {
                 null

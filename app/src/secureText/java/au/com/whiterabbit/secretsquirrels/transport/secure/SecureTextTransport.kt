@@ -120,4 +120,23 @@ object SecureTextTransport : SecureTextTransportContract {
         text: String
     ): au.com.whiterabbit.secretsquirrels.transport.SecureTextQueueResult =
         implementation.queueGroupText(context, handle, groupId, text)
+
+    override fun scrubInbound(
+        context: Context,
+        handle: String,
+        envelopeIds: List<String>
+    ): Boolean = implementation.scrubInbound(context, handle, envelopeIds)
+
+    override fun purgeMessages(
+        context: Context,
+        handle: String,
+        envelopeIds: List<String>
+    ): Boolean = implementation.purgeMessages(context, handle, envelopeIds)
+
+    override fun purgeConversation(
+        context: Context,
+        handle: String,
+        peerHandle: String,
+        groupId: String
+    ): Boolean = implementation.purgeConversation(context, handle, peerHandle, groupId)
 }

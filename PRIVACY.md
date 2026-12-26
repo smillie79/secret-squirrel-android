@@ -1,6 +1,6 @@
 # Secret Squirrel — Privacy policy
 
-**Last updated:** 26 December 2026 (version 0.4.4)
+**Last updated:** 26 December 2026 (version 0.4.5 (27))
 **Canonical public version:** https://comsend.com.au/secret-squirrel/privacy/
 
 Secret Squirrel is a separate, local-first private messaging app from White Rabbit
@@ -15,6 +15,10 @@ Squirrel's end-to-end protection: optional mixed chats with Comsend users.
   upload or account registration is required to use Secret Squirrel.
 - **On-device storage.** Your identity, keys, messages, media, contacts and settings are
   encrypted on this phone. There is no cloud backup, server-side chat archive or restore.
+  Encrypted one-to-one and multi-person group texts use OpenMLS over the Secret Squirrel
+  relay; imported messages leave only delivery metadata in the MLS ledger, and deleted
+  conversations, expired disappearing messages and left/removed groups purge their ledger
+  and queue copies.
 - **No ads, analytics or third-party tracking SDKs.** The app uses the internet for the
   Secret Squirrel directory, the encrypted message relay at `secret.comsend.com.au`, Google
   Firebase Cloud Messaging content-free wake signals (`{"wake":"1"}` only; a 15-minute
@@ -35,7 +39,10 @@ Squirrel's end-to-end protection: optional mixed chats with Comsend users.
   held by Android Keystore.
 - Messages and media: chats, photos, files, voice notes, call events, disappearing-message
   timers, and local reports are stored encrypted in the app's private files directory
-  using AES-256-GCM and a random per-vault data key sealed by Android Keystore.
+  using AES-256-GCM and a random per-vault data key sealed by Android Keystore (and wrapped
+  by the PIN when app lock is on). The MLS outbox/inbox and message ledger persist only
+  sealed envelope/status records; outbound plaintext is not retained, and inbound plaintext
+  is scrubbed after import into the vault or when read/deleted/expired.
 - Contacts: local contacts you add, including optional local phone/email and contact
   photos, stay encrypted on the phone.
 - Settings: app lock state (PIN derived with PBKDF2-HMAC-SHA256; only a wrapped key and
@@ -125,14 +132,21 @@ ephemeral P-256 ECDH, HKDF-SHA256 and AES-256-GCM, and signed with your identity
 transcript that binds the approval to the requester's one-time key and nonce; tampered,
 replayed or redirected responses are rejected. Pending requests expire after 45 seconds,
 challenges are single-use, replies are rate-limited, and no persistent identifier is
-broadcast. No server is involved and no location permission is requested; nothing leaves
-the local network. The responder stops when the app is closed, backgrounded or the switch
-is turned off.
+broadcast. No server is involved and Nearby itself does not request location permission;
+nothing leaves the local network. The responder stops when the app is closed, backgrounded or
+the switch is turned off.
 
 **Permissions.** The app requests `INTERNET` for the directory, encrypted relay and
-local-network search, Wi-Fi state/multicast permissions for nearby discovery, notification
-permission for new-message alerts, and Bluetooth permissions only when pairing a LoRa radio.
-It does not request location, contacts or background location access.
+local-network search; `ACCESS_WIFI_STATE` and `CHANGE_WIFI_MULTICAST_STATE` for nearby
+discovery; `POST_NOTIFICATIONS` on Android 13+ for content-free new-message alerts;
+`RECEIVE_BOOT_COMPLETED` to reschedule periodic sync after a restart; `RECORD_AUDIO` only
+when recording a local voice note; and Bluetooth permissions only when scanning or
+connecting a LoRa radio. **On Android 10 and 11 (API 29–30) only, `ACCESS_FINE_LOCATION`
+(maxSdkVersion 30) is declared and requested when you use the LoRa radio**, because those
+Android versions require location permission for Bluetooth device scanning. The app does
+not use that permission to derive, store or share your location, never requests background
+location, and on Android 12+ uses `BLUETOOTH_SCAN` with `neverForLocation` instead. The app
+does not request contacts permission.
 
 ## 5. Comsend mixed chats (not end-to-end encrypted)
 

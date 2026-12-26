@@ -17,10 +17,10 @@ profile.
 ## Build and verify
 
 ```bash
-# Side-by-side debug build (separate .candidate package, 0.4.4-candidate, code 26)
+# Side-by-side debug build (separate .candidate package, 0.4.5-candidate, code 27)
 ./gradlew -PssTorCandidate=true :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 
-# Production-profile build under the production application id (0.4.4, code 26)
+# Production-profile build under the production application id (0.4.5, code 27)
 SS_KEYSTORE=/root/wr-upload.jks \
 SS_KS_ALIAS=key0 \
 SS_KS_PASS="$(cat /root/.wr-upload-keystore-pass)" \

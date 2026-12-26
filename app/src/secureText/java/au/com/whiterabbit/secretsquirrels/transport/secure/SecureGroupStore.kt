@@ -22,13 +22,16 @@ data class SecureGroupInfo(
     val name: String,
     val ownerFingerprint: String,
     val createdAt: Long,
-    val members: List<SecureGroupMember>
+    val members: List<SecureGroupMember>,
+    /** False for legacy two-person direct-chat entries; true for group chats. */
+    val isChat: Boolean = true
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("group_id", groupId)
         put("name", name)
         put("owner_fingerprint", ownerFingerprint)
         put("created_at", createdAt)
+        put("is_chat", isChat)
         put(
             "members",
             JSONArray().apply {
@@ -56,12 +59,16 @@ data class SecureGroupInfo(
                     )
                 )
             }
+            val name = obj.optString("name", "")
+            val legacyChat = members.size > 2 ||
+                (name.isNotBlank() && name != "Group (2)" && name != "Group")
             return SecureGroupInfo(
                 groupId = obj.getString("group_id"),
-                name = obj.optString("name", ""),
+                name = name,
                 ownerFingerprint = obj.optString("owner_fingerprint", ""),
                 createdAt = obj.optLong("created_at", 0L),
-                members = members
+                members = members,
+                isChat = obj.optBoolean("is_chat", legacyChat)
             )
         }
     }

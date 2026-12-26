@@ -119,6 +119,8 @@ pub struct FfiProcessResult {
     pub epoch: u64,
     pub kind: String,
     pub plaintext: Vec<u8>,
+    pub sender_handle: String,
+    pub sender_fingerprint: String,
 }
 
 impl From<ProcessResult> for FfiProcessResult {
@@ -128,6 +130,8 @@ impl From<ProcessResult> for FfiProcessResult {
             epoch: result.epoch,
             kind: result.kind,
             plaintext: result.plaintext,
+            sender_handle: result.sender_handle,
+            sender_fingerprint: result.sender_fingerprint,
         }
     }
 }
@@ -264,6 +268,12 @@ impl MlsFfiClient {
     pub fn leave_group(&self, group_id: String) -> Result<FfiMembershipChange, FfiError> {
         let mut client = lock(self.inner.lock())?;
         Ok(client.leave_group(&group_id)?.into())
+    }
+
+    pub fn drop_group(&self, group_id: String) -> Result<(), FfiError> {
+        let mut client = lock(self.inner.lock())?;
+        client.drop_group(&group_id)?;
+        Ok(())
     }
 
     pub fn commit_pending(&self, group_id: String) -> Result<FfiMembershipChange, FfiError> {

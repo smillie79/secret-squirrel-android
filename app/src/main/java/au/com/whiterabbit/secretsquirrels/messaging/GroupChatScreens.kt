@@ -63,8 +63,8 @@ internal fun MainActivity.showNewGroupDialog() {
         .setMultiChoiceItems(labels, checked) { _, which, isChecked -> checked[which] = isChecked }
         .setPositiveButton("Next") { _, _ ->
             val selected = candidates.filterIndexed { index, _ -> checked[index] }
-            if (selected.isEmpty()) {
-                Ui.toast(this, "Choose at least one contact.")
+            if (selected.size < 2) {
+                Ui.toast(this, "Choose at least two contacts to start a group chat.")
             } else if (selected.size > 15) {
                 Ui.toast(this, "A group can have at most 16 members.")
             } else {

@@ -163,10 +163,10 @@ class ModelsTest {
     fun disappearingPurgeRemovesExpiredMessagesAcrossChatsAndReturnsMedia() {
         val now = 10_000_000L
         val timed = Chat(id = "c1", disappearingSeconds = 3600, messages = mutableListOf(
-            Message(id = "old", text = "old", timestamp = now - 3_601_000L),
-            Message(id = "oldPhoto", kind = MsgKind.PHOTO, mediaId = "m1", timestamp = now - 4_000_000L),
+            Message(id = "old", text = "old", timestamp = now - 3_601_000L, secureRef = "ref-old"),
+            Message(id = "oldPhoto", kind = MsgKind.PHOTO, mediaId = "m1", timestamp = now - 4_000_000L, secureRef = "ref-photo"),
             Message(id = "sys", kind = MsgKind.SYSTEM, text = "timer on", timestamp = now - 9_000_000L),
-            Message(id = "new", text = "new", timestamp = now - 60_000L)
+            Message(id = "new", text = "new", timestamp = now - 60_000L, secureRef = "ref-new")
         ))
         val untimed = Chat(id = "c2", messages = mutableListOf(Message(id = "keep", timestamp = 0L)))
         val data = VaultData(chats = mutableListOf(timed, untimed))
@@ -174,6 +174,7 @@ class ModelsTest {
         assertEquals(2, purge.removed)
         assertEquals(listOf("m1"), purge.mediaIds)
         assertEquals(setOf("c1"), purge.chatIds)
+        assertEquals(listOf("ref-old", "ref-photo"), purge.secureRefs)
         assertEquals(listOf("sys", "new"), timed.messages.map { it.id })
         assertEquals(listOf("keep"), untimed.messages.map { it.id })
         assertEquals(0, Disappearing.purgeExpired(data, now).removed)

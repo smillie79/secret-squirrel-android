@@ -2,6 +2,7 @@ package au.com.whiterabbit.secretsquirrels.messaging
 
 import au.com.whiterabbit.secretsquirrels.Chat
 import au.com.whiterabbit.secretsquirrels.MainActivity
+import au.com.whiterabbit.secretsquirrels.contacts.ContactPolicy
 import au.com.whiterabbit.secretsquirrels.MainActivity.Dest
 import au.com.whiterabbit.secretsquirrels.Message
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextBridge
@@ -159,8 +160,7 @@ internal fun MainActivity.handleSecureSend(chatId: String, contactId: String, te
             if (queued.paired && SECURE_FINGERPRINT.matches(queued.peerFingerprint)) {
                 val target = data.contactById(contactIdLocal)
                 if (target != null) {
-                    target.secureTextPaired = true
-                    target.secureTextFingerprint = queued.peerFingerprint
+                    ContactPolicy.applySecureTextFingerprint(target, queued.peerFingerprint)
                     save()
                 }
             }
@@ -190,11 +190,16 @@ private fun MainActivity.applySecureSyncResult(result: SecureTextSyncResult, sho
         val contact = data.contacts.firstOrNull {
             it.handle.equals(peer.handle, ignoreCase = true)
         } ?: continue
-        if (SECURE_FINGERPRINT.matches(peer.fingerprint) &&
-            (!contact.secureTextPaired || contact.secureTextFingerprint != peer.fingerprint)
+        val beforePaired = contact.secureTextPaired
+        val beforeFp = contact.secureTextFingerprint
+        val beforeVerified = contact.verified
+        val beforeKeyChanged = contact.keyChanged
+        ContactPolicy.applySecureTextFingerprint(contact, peer.fingerprint)
+        if (contact.secureTextPaired != beforePaired ||
+            contact.secureTextFingerprint != beforeFp ||
+            contact.verified != beforeVerified ||
+            contact.keyChanged != beforeKeyChanged
         ) {
-            contact.secureTextPaired = true
-            contact.secureTextFingerprint = peer.fingerprint
             changed = true
         }
     }
@@ -212,6 +217,15 @@ private fun MainActivity.applySecureSyncResult(result: SecureTextSyncResult, sho
     }
     val activeChatId = (current as? Dest.ChatScreen)?.chatId
     for (event in result.groupEvents) {
+        if (event.kind == "removed") {
+            val before = data.chats.size
+            data.chats.removeAll { it.kind == "group" && it.groupId == event.groupId }
+            if (data.chats.size != before) {
+                changed = true
+                Ui.toast(this, "You were removed from the group.")
+            }
+            continue
+        }
         if (event.kind == "welcome" || event.kind == "commit") {
             if (data.chats.none { it.kind == "group" && it.groupId == event.groupId }) {
                 data.chats.add(Chat(kind = "group", groupId = event.groupId, groupName = "Group chat"))
@@ -234,11 +248,15 @@ private fun MainActivity.applySecureSyncResult(result: SecureTextSyncResult, sho
             }
         }
     }
+    val importedIds = LinkedHashSet<String>()
     for (message in result.inbound) {
         if (message.groupId.isNotBlank()) {
             val groupChat = data.chats.firstOrNull { it.kind == "group" && it.groupId == message.groupId }
                 ?: Chat(kind = "group", groupId = message.groupId, groupName = "Group chat").also { data.chats.add(it) }
-            if (groupChat.messages.any { it.secureRef == message.envelopeId }) continue
+            if (groupChat.messages.any { it.secureRef == message.envelopeId }) {
+                importedIds.add(message.envelopeId)
+                continue
+            }
             val inbound = Message(
                 kind = MsgKind.TEXT,
                 text = message.text,
@@ -251,6 +269,7 @@ private fun MainActivity.applySecureSyncResult(result: SecureTextSyncResult, sho
             groupChat.messages.add(inbound)
             groupChat.updatedAt = inbound.timestamp
             if (groupChat.id != activeChatId) groupChat.unread += 1
+            importedIds.add(message.envelopeId)
             changed = true
             continue
         }
@@ -261,7 +280,10 @@ private fun MainActivity.applySecureSyncResult(result: SecureTextSyncResult, sho
             contactId = contact.id,
             disappearingSeconds = data.settings.defaultDisappearing
         ).also { data.chats.add(it) }
-        if (chat.messages.any { it.secureRef == message.envelopeId }) continue
+        if (chat.messages.any { it.secureRef == message.envelopeId }) {
+            importedIds.add(message.envelopeId)
+            continue
+        }
         val inbound = Message(
             kind = MsgKind.TEXT,
             text = message.text,
@@ -273,13 +295,22 @@ private fun MainActivity.applySecureSyncResult(result: SecureTextSyncResult, sho
         chat.messages.add(inbound)
         chat.updatedAt = inbound.timestamp
         if (chat.id != activeChatId) chat.unread += 1
+        importedIds.add(message.envelopeId)
         changed = true
         if (chat.id == activeChatId && SECURE_FINGERPRINT.matches(contact.secureTextFingerprint)) {
             markReadAfterRender(chat.id)
         }
     }
+    // Persist the PIN-protected vault before removing the redundant MLS-ledger
+    // plaintext copy, so a crash cannot lose the message.
+    if (changed) save()
+    if (importedIds.isNotEmpty() && SecureTextBridge.available && data.identity.handle.isNotBlank()) {
+        val handle = data.identity.handle
+        val appContext = applicationContext
+        val ids = importedIds.toList()
+        io.execute { SecureTextBridge.scrubInbound(appContext, handle, ids) }
+    }
     if (changed) {
-        save()
         val canRender = current is Dest.Chats || current is Dest.Verify ||
             (current is Dest.ChatScreen && (!userIsTyping() || result.inbound.isNotEmpty()))
         if (canRender) render()
