@@ -2,6 +2,9 @@ package au.com.whiterabbit.secretsquirrels.transport.secure
 
 import android.content.Context
 import android.util.Base64
+import au.com.whiterabbit.secretsquirrels.lora.LoraProtocol
+import au.com.whiterabbit.secretsquirrels.lora.LoraRadio
+import au.com.whiterabbit.secretsquirrels.lora.SecureRouteStore
 import au.com.whiterabbit.secretsquirrels.transport.SecureGroupMemberInfo
 import au.com.whiterabbit.secretsquirrels.transport.SecureGroupResult
 import au.com.whiterabbit.secretsquirrels.transport.SecureGroupSummary
@@ -13,6 +16,8 @@ import au.com.whiterabbit.secretsquirrels.transport.SecureTextQueueResult
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextStatus
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextSyncResult
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextTransport
+import au.com.whiterabbit.secretsquirrels.transport.secure.hopping.Bearer
+import au.com.whiterabbit.secretsquirrels.transport.secure.hopping.BearerRouter
 import java.io.IOException
 
 /**
@@ -54,8 +59,27 @@ internal class SecureTextTransportImpl(
     private val fingerprintCache = HashMap<String, String>()
     private val publishedHandles = HashSet<String>()
 
+    init {
+        SecureTextLoRaBridge.install()
+    }
+
     private fun normalizedHandle(handle: String): String? =
         handle.trim().lowercase().takeIf { HANDLE.matches(it) }
+
+    private fun routeForText(context: Context, plain: ByteArray): String {
+        val policy = SecureRouteStore.get(context)
+        val bearer = BearerRouter.routeForText(
+            policy = policy,
+            loraConnected = LoraRadio.phase == LoraRadio.Phase.CONNECTED,
+            plaintextBytes = plain.size,
+            kind = MlsEnvelope.KIND_APPLICATION,
+            isGroup = false
+        )
+        return when (bearer) {
+            Bearer.LORA -> MlsEnvelope.ROUTE_LORA
+            else -> MlsEnvelope.ROUTE_INTERNET
+        }
+    }
 
     private fun open(
         context: Context,
@@ -214,7 +238,7 @@ internal class SecureTextTransportImpl(
             }
             try {
                 val group = ensureGroup(session, normalized, normalizedPeer, expected)
-                val envelope = session.encryptAndQueue(normalizedPeer, plain, "INTERNET")
+                val envelope = session.encryptAndQueue(normalizedPeer, plain, routeForText(context, plain))
                 return SecureTextQueueResult(
                     ok = true,
                     envelopeId = envelope.id,
@@ -255,6 +279,7 @@ internal class SecureTextTransportImpl(
     ): SecureTextSyncResult {
         val normalized = normalizedHandle(handle)
             ?: return SecureTextSyncResult(false, message = "Invalid Secret Squirrel handle.")
+        SecureTextLoRaBridge.install()
         synchronized(lock) {
             val allowed = HashMap<String, String>()
             for (peer in peers) {
@@ -314,49 +339,64 @@ internal class SecureTextTransportImpl(
                     syncError = "Could not check the secure messaging service. Queued messages stay on this phone."
                     emptyList()
                 }
-                if (relayRows.isNotEmpty()) {
-                    val incoming = ArrayList<Pair<RelayEnvelopeRow, MlsEnvelope>>()
-                    val fingerprintForWelcome = HashMap<String, String>()
-                    for (row in relayRows) {
-                        val sender = row.sender.lowercase()
-                        if (sender !in allowed) {
+                val incoming = ArrayList<Pair<RelayEnvelopeRow, MlsEnvelope>>()
+                val fingerprintForWelcome = HashMap<String, String>()
+                for (row in relayRows) {
+                    val sender = row.sender.lowercase()
+                    if (sender !in allowed) {
+                        rejected++
+                        continue
+                    }
+                    val storedFingerprint = allowed[sender].orEmpty()
+                    var welcomeFingerprint = ""
+                    if (row.kind == MlsEnvelope.KIND_WELCOME) {
+                        val relayFingerprint = row.senderFingerprint.lowercase()
+                        if (!FINGERPRINT.matches(relayFingerprint)) {
                             rejected++
                             continue
                         }
-                        val storedFingerprint = allowed[sender].orEmpty()
-                        var welcomeFingerprint = ""
-                        if (row.kind == MlsEnvelope.KIND_WELCOME) {
-                            val relayFingerprint = row.senderFingerprint.lowercase()
-                            if (!FINGERPRINT.matches(relayFingerprint)) {
-                                rejected++
-                                continue
-                            }
-                            if (storedFingerprint.isNotBlank() && storedFingerprint != relayFingerprint) {
-                                rejected++
-                                continue
-                            }
-                            welcomeFingerprint = relayFingerprint
-                        }
-                        try {
-                            val ciphertext = Base64.decode(row.ciphertextB64, Base64.NO_WRAP)
-                            val envelope = MlsEnvelope.create(
-                                from = sender,
-                                to = normalized,
-                                kind = row.kind,
-                                ciphertext = ciphertext,
-                                identityEpoch = IDENTITY_EPOCH,
-                                senderFingerprint = welcomeFingerprint
-                            )
-                            incoming.add(row to envelope)
-                            if (row.kind == MlsEnvelope.KIND_WELCOME) {
-                                fingerprintForWelcome[envelope.from] = welcomeFingerprint
-                            }
-                        } catch (_: Exception) {
+                        if (storedFingerprint.isNotBlank() && storedFingerprint != relayFingerprint) {
                             rejected++
+                            continue
                         }
+                        welcomeFingerprint = relayFingerprint
                     }
                     try {
-                        session.receive(incoming.map { it.second })
+                        val ciphertext = Base64.decode(row.ciphertextB64, Base64.NO_WRAP)
+                        val envelope = MlsEnvelope.create(
+                            from = sender,
+                            to = normalized,
+                            kind = row.kind,
+                            ciphertext = ciphertext,
+                            identityEpoch = IDENTITY_EPOCH,
+                            senderFingerprint = welcomeFingerprint
+                        )
+                        incoming.add(row to envelope)
+                        if (row.kind == MlsEnvelope.KIND_WELCOME) {
+                            fingerprintForWelcome[envelope.from] = welcomeFingerprint
+                        }
+                    } catch (_: Exception) {
+                        rejected++
+                    }
+                }
+                val loraIncoming = ArrayList<MlsEnvelope>()
+                for (envelope in SecureTextLoRaBridge.drain()) {
+                    val sender = envelope.from.lowercase()
+                    if (!envelope.to.equals(normalized, ignoreCase = true)) continue
+                    if (envelope.kind != MlsEnvelope.KIND_APPLICATION) continue
+                    if (sender !in allowed) {
+                        rejected++
+                        continue
+                    }
+                    if (envelope.identityEpoch != IDENTITY_EPOCH) {
+                        rejected++
+                        continue
+                    }
+                    loraIncoming.add(envelope)
+                }
+                if (incoming.isNotEmpty() || loraIncoming.isNotEmpty()) {
+                    try {
+                        session.receive(incoming.map { it.second } + loraIncoming)
                         val drained = session.drainInbox()
                         try {
                             refreshGroupRegistry(session, drained)
@@ -397,6 +437,7 @@ internal class SecureTextTransportImpl(
                             }
                         }
                     } catch (_: Exception) {
+                        if (loraIncoming.isNotEmpty()) SecureTextLoRaBridge.requeue(loraIncoming)
                         syncError = "Could not decrypt messages from the secure messaging service."
                     }
                     try {
@@ -554,6 +595,7 @@ internal class SecureTextTransportImpl(
             runCatching { relay.cancel() }
             fingerprintCache.clear()
             publishedHandles.clear()
+            SecureTextLoRaBridge.clear()
             appContext.filesDir.listFiles()?.forEach { file ->
                 if (file.name.startsWith(FILE_PREFIX)) {
                     runCatching { file.delete() }
@@ -1034,19 +1076,60 @@ internal class SecureTextTransportImpl(
     private fun flushOutbox(session: MlsMessaging, handle: String): Int {
         var sent = 0
         for (envelope in session.outboxEnvelopes()) {
-            require(envelope.route == "INTERNET") { "Secure text is internet-only" }
-            val relayId = relay.send(
-                handle,
-                envelope.to,
-                envelope.kind,
-                Base64.encodeToString(envelope.ciphertext, Base64.NO_WRAP)
-            )
-            check(session.ackOutbox(envelope.id, relayId)) {
-                "Could not confirm queued envelope locally"
+            when (envelope.route) {
+                MlsEnvelope.ROUTE_LORA -> {
+                    if (sendViaLoRa(session, envelope)) {
+                        sent++
+                        continue
+                    }
+                    sendViaRelay(session, handle, envelope)
+                    sent++
+                }
+                MlsEnvelope.ROUTE_INTERNET, MlsEnvelope.ROUTE_HF -> {
+                    try {
+                        sendViaRelay(session, handle, envelope)
+                        sent++
+                    } catch (error: Exception) {
+                        if (envelope.kind == MlsEnvelope.KIND_APPLICATION &&
+                            sendViaLoRa(session, envelope)
+                        ) {
+                            sent++
+                        } else {
+                            throw error
+                        }
+                    }
+                }
+                else -> throw IllegalStateException("Unsupported secure-text route: ${envelope.route}")
             }
-            sent++
         }
         return sent
+    }
+
+    private fun sendViaRelay(session: MlsMessaging, handle: String, envelope: MlsEnvelope) {
+        val relayId = relay.send(
+            handle,
+            envelope.to,
+            envelope.kind,
+            Base64.encodeToString(envelope.ciphertext, Base64.NO_WRAP)
+        )
+        check(session.ackOutbox(envelope.id, relayId)) {
+            "Could not confirm queued envelope locally"
+        }
+    }
+
+    private fun sendViaLoRa(session: MlsMessaging, envelope: MlsEnvelope): Boolean {
+        if (envelope.kind != MlsEnvelope.KIND_APPLICATION) return false
+        val wire = try {
+            envelope.copy(route = MlsEnvelope.ROUTE_LORA)
+                .toJson()
+                .toString()
+                .toByteArray(Charsets.UTF_8)
+        } catch (_: Exception) {
+            return false
+        }
+        if (wire.size > LoraProtocol.MAX_PAYLOAD) return false
+        if (!LoraRadio.sendRawPayload(wire)) return false
+        return session.ackOutbox(envelope.id, "lora:${System.currentTimeMillis()}")
     }
 
     private fun stateName(state: MlsDeliveryState): String = when (state) {

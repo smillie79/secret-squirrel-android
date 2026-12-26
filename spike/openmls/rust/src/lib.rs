@@ -1359,6 +1359,44 @@ impl MlsClient {
             .ok_or_else(|| SpikeError::State("no active group".into()))
     }
 
+    /// Derive a purpose-bound key from a group's current MLS epoch exporter.
+    ///
+    /// Used for radio channel/hopping schedules: both members of the same MLS
+    /// group derive the same bytes without sending anything over the air. The
+    /// raw exporter secret never leaves the engine; only this purpose-bound
+    /// output is returned. Supported purposes are `channel` and `offset`.
+    pub fn group_hop_key(
+        &self,
+        group_id_hex: &str,
+        purpose: &str,
+        length: usize,
+    ) -> Result<Vec<u8>, SpikeError> {
+        self.ensure_healthy()?;
+        let gid = group_id_bytes(group_id_hex)?;
+        let group = self
+            .groups
+            .get(&gid)
+            .ok_or_else(|| SpikeError::State("unknown group".into()))?;
+        let purpose = match purpose.trim() {
+            "channel" => "channel",
+            "offset" => "offset",
+            other => {
+                return Err(SpikeError::Input(format!(
+                    "unsupported hop key purpose {other:?}"
+                )))
+            }
+        };
+        if !(16..=64).contains(&length) {
+            return Err(SpikeError::Input(
+                "hop key length must be 16..=64 bytes".into(),
+            ));
+        }
+        let context = format!("ss-hop-v1:{purpose}");
+        group
+            .export_secret(&self.crypto, "ss-hop-v1", context.as_bytes(), length)
+            .map_err(mls_err)
+    }
+
     /// Drop the in-memory handle and reload the primary group from the provider's
     /// storage.
     pub fn reload_group_from_storage(&mut self) -> Result<GroupSnapshot, SpikeError> {
