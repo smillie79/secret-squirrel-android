@@ -10,11 +10,11 @@ if (project.findProperty("ssMlsSpike")?.toString() == "true") {
     throw new GradleException("Use either -PssTorCandidate=true or -PssMlsSpike=true, not both")
 }
 // -PssTorPlayInternal=true builds under the production application id and
-// normal 0.4.6 version for Play; otherwise the side-by-side .candidate package
+// normal 0.4.7 version for Play; otherwise the side-by-side .candidate package
 // and -candidate version suffix are used for local testing.
 def playInternal = project.findProperty("ssTorPlayInternal")?.toString() == "true"
-android.defaultConfig.versionCode = 28
-android.defaultConfig.versionName = "0.4.6"
+android.defaultConfig.versionCode = 29
+android.defaultConfig.versionName = "0.4.7"
 if (!playInternal) {
     android.defaultConfig.applicationIdSuffix = ".candidate"
     android.defaultConfig.versionNameSuffix = "-candidate"

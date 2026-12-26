@@ -1233,17 +1233,12 @@ impl MlsClient {
         let provider = SqliteProvider::new(&self.conn, &self.crypto);
         let message = MlsMessageIn::tls_deserialize_exact(ciphertext).map_err(codec_err)?;
         if let MlsMessageBodyIn::Welcome(welcome) = message.clone().extract() {
-            if self.groups.len() >= MAX_GROUPS {
-                return Err(SpikeError::State(format!(
-                    "at most {MAX_GROUPS} encrypted chats per identity"
-                )));
-            }
             let staged = StagedWelcome::new_from_welcome(&provider, &join_config(), welcome, None)
                 .map_err(mls_err)?;
             let sender = leaf_identity(staged.welcome_sender().map_err(mls_err)?);
             let sender_handle = sender.handle.clone();
             let sender_fingerprint = sender.fingerprint.clone();
-            let group = staged.into_group(&provider).map_err(mls_err)?;
+            let mut group = staged.into_group(&provider).map_err(mls_err)?;
             if group.members().count() > MAX_MEMBERS {
                 return Err(SpikeError::Input(format!(
                     "a group can have at most {MAX_MEMBERS} members"
@@ -1257,8 +1252,28 @@ impl MlsClient {
                     .iter()
                     .find(|member| member.fingerprint != self.identity.fingerprint)
                 {
-                    self.contact_to_group.insert(other.handle.to_lowercase(), gid.clone());
+                    let peer_handle = other.handle.to_lowercase();
+                    // A new private chat from the same person replaces the old direct
+                    // group so both phones always use the newest keys (and a slot at the
+                    // 8-chat limit is released before the cap check).
+                    if let Some(old_gid) = self.contact_to_group.get(&peer_handle).cloned() {
+                        if let Some(mut old_group) = self.groups.remove(&old_gid) {
+                            old_group.delete(provider.storage()).map_err(mls_err)?;
+                        }
+                        if self.primary.as_deref() == Some(old_gid.as_slice()) {
+                            self.primary = self.groups.keys().next().cloned();
+                        }
+                        self.contact_to_group.retain(|_, value| value != &old_gid);
+                        self.group_owners.remove(&old_gid);
+                    }
+                    self.contact_to_group.insert(peer_handle, gid.clone());
                 }
+            }
+            if self.groups.len() >= MAX_GROUPS {
+                let _ = group.delete(provider.storage());
+                return Err(SpikeError::State(format!(
+                    "at most {MAX_GROUPS} encrypted chats per identity"
+                )));
             }
             self.groups.insert(gid.clone(), group);
             if self.primary.is_none() {

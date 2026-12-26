@@ -798,13 +798,133 @@ class SecureTextTransportInstrumentedTest {
     }
 
     @Test
-    fun deletingChatFreesEncryptedChatSlotForNewGroup() {
+    fun deletingPrivateChatKeepsKeysSoPeerMessageStillArrives() {
+        val fpA = transportA.localFingerprint(contextA, handleA)!!
+        val fpB = transportB.localFingerprint(contextB, handleB)!!
+        assertTrue(transportB.publishPairing(contextB, handleB).ok)
+        val first = transportA.queueText(contextA, handleA, handleB, "", "before delete")
+        assertTrue(first.message, first.ok)
+        assertTrue(
+            transportA.sync(
+                contextA, handleA, readReceiptsEnabled = false,
+                peers = listOf(SecureTextPeer(handleB, fpB))
+            ).ok
+        )
+        assertTrue(
+            transportB.sync(
+                contextB, handleB, readReceiptsEnabled = false,
+                peers = listOf(SecureTextPeer(handleA, fpA))
+            ).ok
+        )
+        val before = MlsMessaging(contextB, handleB, SecureTextTransportImpl.IDENTITY_EPOCH, keyAliasB)
+        val directGroupId = try {
+            before.listGroups().single { it.members.size == 2 }.groupId
+        } finally {
+            before.close()
+        }
+
+        // Delete conversation wipes ledger/queues but keeps the MLS keys.
+        assertTrue(transportA.purgeConversation(contextA, handleA, handleB, ""))
+        val afterDelete = MlsMessaging(contextA, handleA, SecureTextTransportImpl.IDENTITY_EPOCH, keyAliasA)
+        try {
+            assertTrue(afterDelete.messageStatuses().isEmpty())
+            assertTrue(afterDelete.listGroups().any { it.groupId == directGroupId })
+        } finally {
+            afterDelete.close()
+        }
+
+        // B keeps messaging with the existing keys; A still receives and decrypts it.
+        val reply = transportB.queueText(contextB, handleB, handleA, fpA, "after delete")
+        assertTrue(reply.message, reply.ok)
+        assertTrue(
+            transportB.sync(
+                contextB, handleB, readReceiptsEnabled = false,
+                peers = listOf(SecureTextPeer(handleA, fpA))
+            ).ok
+        )
+        val delivered = transportA.sync(
+            contextA, handleA, readReceiptsEnabled = false,
+            peers = listOf(SecureTextPeer(handleB, fpB))
+        )
+        assertTrue(delivered.message, delivered.ok)
+        assertTrue(delivered.inbound.any { it.text == "after delete" })
+    }
+
+    @Test
+    fun newPrivateChatFromSamePeerReplacesOldDirectGroup() {
+        val fpA = transportA.localFingerprint(contextA, handleA)!!
+        val fpB = transportB.localFingerprint(contextB, handleB)!!
+        assertTrue(transportB.publishPairing(contextB, handleB).ok)
+        val first = transportA.queueText(contextA, handleA, handleB, "", "first chat")
+        assertTrue(first.message, first.ok)
+        assertTrue(
+            transportA.sync(
+                contextA, handleA, readReceiptsEnabled = false,
+                peers = listOf(SecureTextPeer(handleB, fpB))
+            ).ok
+        )
+        assertTrue(
+            transportB.sync(
+                contextB, handleB, readReceiptsEnabled = false,
+                peers = listOf(SecureTextPeer(handleA, fpA))
+            ).ok
+        )
+
+        // Contact deletion drops A's direct keys; messaging again creates a new private
+        // chat, and B must drop the old direct group so replies use the newest keys.
+        assertTrue(transportA.dropConversationKeys(contextA, handleA, handleB, ""))
+        assertTrue(transportB.publishPairing(contextB, handleB).ok)
+        val fresh = transportA.queueText(contextA, handleA, handleB, fpB, "fresh chat")
+        assertTrue(fresh.message, fresh.ok)
+        assertTrue(
+            transportA.sync(
+                contextA, handleA, readReceiptsEnabled = false,
+                peers = listOf(SecureTextPeer(handleB, fpB))
+            ).ok
+        )
+        val aState = MlsMessaging(contextA, handleA, SecureTextTransportImpl.IDENTITY_EPOCH, keyAliasA)
+        val newGroupId = try {
+            aState.listGroups().single { it.members.size == 2 }.groupId
+        } finally {
+            aState.close()
+        }
+        val joined = transportB.sync(
+            contextB, handleB, readReceiptsEnabled = false,
+            peers = listOf(SecureTextPeer(handleA, fpA))
+        )
+        assertTrue(joined.message, joined.ok)
+        assertTrue(joined.inbound.any { it.text == "fresh chat" })
+        val bState = MlsMessaging(contextB, handleB, SecureTextTransportImpl.IDENTITY_EPOCH, keyAliasB)
+        try {
+            val directs = bState.listGroups().filter { it.members.size == 2 }
+            assertEquals(1, directs.size)
+            assertEquals(newGroupId, directs.single().groupId)
+        } finally {
+            bState.close()
+        }
+
+        val reply = transportB.queueText(contextB, handleB, handleA, fpA, "newest reply")
+        assertTrue(reply.message, reply.ok)
+        assertTrue(
+            transportB.sync(
+                contextB, handleB, readReceiptsEnabled = false,
+                peers = listOf(SecureTextPeer(handleA, fpA))
+            ).ok
+        )
+        val got = transportA.sync(
+            contextA, handleA, readReceiptsEnabled = false,
+            peers = listOf(SecureTextPeer(handleB, fpB))
+        )
+        assertTrue(got.message, got.ok)
+        assertTrue(got.inbound.any { it.text == "newest reply" })
+    }
+
+    @Test
+    fun chatLimitEvictsKeysWhenNewChatNeeded() {
         assertTrue(transportA.publishPairing(contextA, handleA).ok)
         assertTrue(transportB.publishPairing(contextB, handleB).ok)
         val direct = transportA.queueText(contextA, handleA, handleB, "", "private for slot")
         assertTrue(direct.message, direct.ok)
-
-        val groupIds = ArrayList<String>()
         repeat(7) { index ->
             assertTrue(transportB.publishPairing(contextB, handleB).ok)
             assertTrue(transportC.publishPairing(contextC, handleC).ok)
@@ -815,39 +935,32 @@ class SecureTextTransportInstrumentedTest {
                 listOf(SecureTextPeer(handleB), SecureTextPeer(handleC))
             )
             assertTrue("create group $index: ${created.message}", created.ok)
-            groupIds.add(created.groupId)
         }
-        val blocked = transportA.createGroup(
+
+        // Delete conversation keeps keys, so the chat limit is still full.
+        assertTrue(transportA.purgeConversation(contextA, handleA, handleB, ""))
+        val afterDelete = MlsMessaging(contextA, handleA, SecureTextTransportImpl.IDENTITY_EPOCH, keyAliasA)
+        try {
+            assertEquals(8, afterDelete.listGroups().size)
+        } finally {
+            afterDelete.close()
+        }
+
+        // Starting a new chat at the limit evicts an idle/deleted conversation key.
+        assertTrue(transportB.publishPairing(contextB, handleB).ok)
+        assertTrue(transportC.publishPairing(contextC, handleC).ok)
+        val ninth = transportA.createGroup(
             contextA,
             handleA,
             "Ninth",
             listOf(SecureTextPeer(handleB), SecureTextPeer(handleC))
         )
-        assertFalse(blocked.ok)
-        assertTrue(blocked.message.contains("maximum"))
-
-        // Deleting the private chat drops its local MLS group and frees the slot.
-        assertTrue(transportA.purgeConversation(contextA, handleA, handleB, ""))
-        assertTrue(transportB.publishPairing(contextB, handleB).ok)
-        assertTrue(transportC.publishPairing(contextC, handleC).ok)
-        val afterDirectDelete = transportA.createGroup(
-            contextA,
-            handleA,
-            "After delete direct",
-            listOf(SecureTextPeer(handleB), SecureTextPeer(handleC))
-        )
-        assertTrue(afterDirectDelete.message, afterDirectDelete.ok)
-
-        // Deleting a group chat drops its local MLS group and frees a slot too.
-        assertTrue(transportA.purgeConversation(contextA, handleA, "", groupIds.first()))
-        assertTrue(transportB.publishPairing(contextB, handleB).ok)
-        assertTrue(transportC.publishPairing(contextC, handleC).ok)
-        val afterGroupDelete = transportA.createGroup(
-            contextA,
-            handleA,
-            "After delete group",
-            listOf(SecureTextPeer(handleB), SecureTextPeer(handleC))
-        )
-        assertTrue(afterGroupDelete.message, afterGroupDelete.ok)
+        assertTrue(ninth.message, ninth.ok)
+        val afterEvict = MlsMessaging(contextA, handleA, SecureTextTransportImpl.IDENTITY_EPOCH, keyAliasA)
+        try {
+            assertEquals(8, afterEvict.listGroups().size)
+        } finally {
+            afterEvict.close()
+        }
     }
 }

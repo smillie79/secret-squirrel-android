@@ -1,6 +1,6 @@
 # Secret Squirrel — Terms & conditions
 
-**Last updated:** 26 December 2026 (version 0.4.6 (28))
+**Last updated:** 26 December 2026 (version 0.4.7 (29))
 **Canonical public version:** https://comsend.com.au/secret-squirrel/terms/
 
 By installing or using Secret Squirrel you agree to these terms.
@@ -9,7 +9,7 @@ By installing or using Secret Squirrel you agree to these terms.
 
 - The Secret Squirrel Android client source is published under the Business Source License 1.1 licence in
   [LICENSE](LICENSE).
-- Secret Squirrel is in production on Google Play as **0.4.6 (28)**. The Secret Squirrel
+- Secret Squirrel is in production on Google Play as **0.4.7 (29)**. The Secret Squirrel
   directory is live, and the Secret Squirrel relay at `secret.comsend.com.au` carries
   end-to-end encrypted one-to-one and multi-person group text messages using OpenMLS
   (RFC 9420), with automatic key exchange, content-free push wakes and a 15-minute
@@ -100,7 +100,7 @@ By installing or using Secret Squirrel you agree to these terms.
 
 ## 5. Reports and abuse
 
-- Chats are not recorded by Secret Squirrel. In 0.4.6 an abuse report stays on the phone
+- Chats are not recorded by Secret Squirrel. In 0.4.7 an abuse report stays on the phone
   and is not transmitted: it blocks the contact locally, and blocks sync to the relay so
   new encrypted envelopes from that handle are discarded. Report transmission, server-side
   report handling and reported-account IP recording/restriction are not connected yet.

@@ -132,6 +132,7 @@ interface SecureTextTransport {
     fun scrubInbound(context: Context, handle: String, envelopeIds: List<String>): Boolean
     fun purgeMessages(context: Context, handle: String, envelopeIds: List<String>): Boolean
     fun purgeConversation(context: Context, handle: String, peerHandle: String, groupId: String): Boolean
+    fun dropConversationKeys(context: Context, handle: String, peerHandle: String, groupId: String): Boolean
 }
 
 object SecureTextBridge {
@@ -300,7 +301,7 @@ object SecureTextBridge {
             implementation?.purgeMessages(context, handle, envelopeIds) == true
         }.getOrDefault(false)
 
-    /** Deletes a direct conversation (peerHandle) or group chat (groupId) from the ledger. */
+    /** Wipes a direct conversation (peerHandle) or group chat (groupId) from ledger/queues, keeping keys. */
     fun purgeConversation(
         context: Context,
         handle: String,
@@ -309,5 +310,16 @@ object SecureTextBridge {
     ): Boolean =
         runCatching {
             implementation?.purgeConversation(context, handle, peerHandle, groupId) == true
+        }.getOrDefault(false)
+
+    /** Drops local MLS keys for a deleted contact or an evicted slot (contact deletion / limit). */
+    fun dropConversationKeys(
+        context: Context,
+        handle: String,
+        peerHandle: String,
+        groupId: String
+    ): Boolean =
+        runCatching {
+            implementation?.dropConversationKeys(context, handle, peerHandle, groupId) == true
         }.getOrDefault(false)
 }
