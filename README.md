@@ -83,7 +83,7 @@ It has its own identity, keys, contact list and local vault, separate from Comse
 - **LoRa fallback is policy-correct.** Auto falls back to LoRa only for short one-to-one application texts when the relay send fails and a radio is connected. `Internet only` never uses or falls back to LoRa, and group chats/welcomes/commits never use LoRa (ledger `groupId` and plaintext size are checked before fallback).
 - **No premature LoRa acknowledgement.** A successful LoRa hand-off records the new `LORA_SENT` state ("Sent via LoRa"), keeps the envelope in the outbox and retries after 60 seconds until a delivery receipt arrives; it is no longer marked `RELAY_ACCEPTED` or displayed as delivered on local radio hand-off. Receipts with no ledger row are removed from the outbox after hand-off.
 - **Top Secret disclosure fixed.** App UI, website and Play copy now state that the switch starts the embedded Tor client and shows status only; onion-gateway routing is not connected yet, messages still use the standard internet route, and the IP is not hidden from the relay yet. The Settings row and status card show "not routing yet".
-- **CI lint fixed.** 17 `MissingPermission`/`WrongConstant` errors in `MeshtasticBle`/`MeshCoreBle` fixed with explicit `BLUETOOTH_CONNECT` callback checks, permission-gated callback suppressions and `BluetoothStatusCodes.SUCCESS`; `docs/LINT.md` updated to 0 errors, 49 reviewed warnings. Local CI quality loop passes.
+- **CI fixed.** 17 `MissingPermission`/`WrongConstant` errors in `MeshtasticBle`/`MeshCoreBle` fixed with explicit `BLUETOOTH_CONNECT` callback checks, permission-gated callback suppressions and `BluetoothStatusCodes.SUCCESS`; `docs/LINT.md` updated to 0 errors, 49 reviewed warnings. The Google Services plugin is now applied only when the gitignored `app/google-services.json` exists, so clean public checkouts and GitHub CI build and pass without the unpublished Firebase config (runtime FCM registration is already guarded and falls back to periodic sync).
 
 ## Implemented in 0.4.2
 
@@ -109,6 +109,8 @@ See [docs/SPEC.md](docs/SPEC.md) and [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md
 ## Build and checks
 
 Requirements: JDK 17 or newer, Android SDK platform 36 and build-tools 36, and the included Gradle wrapper (Gradle 8.11.1).
+
+`app/google-services.json` is **not** committed (it carries project-specific Firebase configuration). A clean public checkout and CI build without it: the Google Services plugin is applied only when that file is present, Firebase messaging registration is guarded, and the app falls back to periodic background sync. Release builds that need Play FCM push wakes supply `app/google-services.json` locally before building.
 
 ```bash
 ./gradlew testDebugUnitTest lintDebug assembleDebug
