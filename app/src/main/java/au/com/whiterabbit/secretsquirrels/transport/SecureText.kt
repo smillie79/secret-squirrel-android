@@ -45,6 +45,28 @@ data class SecureTextSyncResult(
     val message: String = ""
 )
 
+
+data class SecureGroupMemberInfo(
+    val handle: String,
+    val fingerprint: String
+)
+
+data class SecureGroupSummary(
+    val groupId: String,
+    val name: String,
+    val ownerFingerprint: String,
+    val localFingerprint: String,
+    val members: List<SecureGroupMemberInfo>,
+    val epoch: Long,
+    val isOwner: Boolean
+)
+
+data class SecureGroupResult(
+    val ok: Boolean,
+    val groupId: String = "",
+    val message: String = ""
+)
+
 /**
  * Production seam for the minimal 0.3.0 encrypted internet messaging transport.
  *
@@ -89,6 +111,15 @@ interface SecureTextTransport {
     fun registerPushToken(context: Context, handle: String, pushToken: String): Boolean
     fun syncBlocks(context: Context, handle: String, blockedHandles: List<String>): Boolean
     fun wipeAll(context: Context): Boolean
+
+    // ---- multi-person group chats (0.4.0) ----
+    fun groups(context: Context, handle: String): List<SecureGroupSummary>
+    fun createGroup(context: Context, handle: String, name: String, members: List<SecureTextPeer>): SecureGroupResult
+    fun addGroupMember(context: Context, handle: String, groupId: String, member: SecureTextPeer): SecureGroupResult
+    fun removeGroupMember(context: Context, handle: String, groupId: String, memberHandle: String): SecureGroupResult
+    fun leaveGroup(context: Context, handle: String, groupId: String): SecureGroupResult
+    fun commitGroupPending(context: Context, handle: String, groupId: String): SecureGroupResult
+    fun queueGroupText(context: Context, handle: String, groupId: String, text: String): SecureTextQueueResult
 }
 
 object SecureTextBridge {
@@ -185,4 +216,63 @@ object SecureTextBridge {
             val impl = implementation ?: return@runCatching true
             impl.wipeAll(context)
         }.getOrDefault(false)
+
+    fun groups(context: Context, handle: String): List<SecureGroupSummary> =
+        runCatching { implementation?.groups(context, handle).orEmpty() }.getOrDefault(emptyList())
+
+    fun createGroup(
+        context: Context,
+        handle: String,
+        name: String,
+        members: List<SecureTextPeer>
+    ): SecureGroupResult =
+        runCatching {
+            implementation?.createGroup(context, handle, name, members)
+                ?: SecureGroupResult(false, message = UNAVAILABLE)
+        }.getOrElse { SecureGroupResult(false, message = "Could not create the group.") }
+
+    fun addGroupMember(
+        context: Context,
+        handle: String,
+        groupId: String,
+        member: SecureTextPeer
+    ): SecureGroupResult =
+        runCatching {
+            implementation?.addGroupMember(context, handle, groupId, member)
+                ?: SecureGroupResult(false, message = UNAVAILABLE)
+        }.getOrElse { SecureGroupResult(false, message = "Could not add the member.") }
+
+    fun removeGroupMember(
+        context: Context,
+        handle: String,
+        groupId: String,
+        memberHandle: String
+    ): SecureGroupResult =
+        runCatching {
+            implementation?.removeGroupMember(context, handle, groupId, memberHandle)
+                ?: SecureGroupResult(false, message = UNAVAILABLE)
+        }.getOrElse { SecureGroupResult(false, message = "Could not remove the member.") }
+
+    fun leaveGroup(context: Context, handle: String, groupId: String): SecureGroupResult =
+        runCatching {
+            implementation?.leaveGroup(context, handle, groupId)
+                ?: SecureGroupResult(false, message = UNAVAILABLE)
+        }.getOrElse { SecureGroupResult(false, message = "Could not leave the group.") }
+
+    fun commitGroupPending(context: Context, handle: String, groupId: String): SecureGroupResult =
+        runCatching {
+            implementation?.commitGroupPending(context, handle, groupId)
+                ?: SecureGroupResult(false, message = UNAVAILABLE)
+        }.getOrElse { SecureGroupResult(false, message = "Could not update the group.") }
+
+    fun queueGroupText(
+        context: Context,
+        handle: String,
+        groupId: String,
+        text: String
+    ): SecureTextQueueResult =
+        runCatching {
+            implementation?.queueGroupText(context, handle, groupId, text)
+                ?: SecureTextQueueResult(false, message = UNAVAILABLE)
+        }.getOrElse { SecureTextQueueResult(false, message = "Could not queue the group message.") }
 }

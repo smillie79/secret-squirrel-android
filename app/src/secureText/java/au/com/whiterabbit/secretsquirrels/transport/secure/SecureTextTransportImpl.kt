@@ -2,6 +2,9 @@ package au.com.whiterabbit.secretsquirrels.transport.secure
 
 import android.content.Context
 import android.util.Base64
+import au.com.whiterabbit.secretsquirrels.transport.SecureGroupMemberInfo
+import au.com.whiterabbit.secretsquirrels.transport.SecureGroupResult
+import au.com.whiterabbit.secretsquirrels.transport.SecureGroupSummary
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextInbound
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextPairResult
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextPeer
@@ -345,6 +348,11 @@ internal class SecureTextTransportImpl(
                     try {
                         session.receive(incoming.map { it.second })
                         val drained = session.drainInbox()
+                        try {
+                            refreshGroupRegistry(session, drained)
+                        } catch (_: Exception) {
+                            // Registry refresh is best effort; MLS state is already committed.
+                        }
                         val rejectedIds = drained.rejected.map { it.envelopeId }.toSet()
                         rejected += drained.rejected.size
                         acceptedIds.addAll(drained.messages.map { it.envelopeId })
@@ -545,6 +553,401 @@ internal class SecureTextTransportImpl(
                 store.deleteKey() || !store.hasKey()
             }
             return filesGone && keysGone
+        }
+    }
+
+    // ---- multi-person group chats (0.4.0 Stage A) ----
+
+    private fun ensurePublished(session: MlsMessaging, handle: String) {
+        if (handle in publishedHandles) return
+        val identity = session.identity()
+        val ownPackage = session.createKeyPackage()
+        relay.publish(handle, identity.fingerprint, Base64.encodeToString(ownPackage, Base64.NO_WRAP))
+        publishedHandles.add(handle)
+    }
+
+    private fun refreshGroupRegistry(session: MlsMessaging, drained: MlsMessaging.DrainResult) {
+        if (drained.groupEvents.isEmpty()) return
+        val registry = session.groupRegistry().toMutableList()
+        for (event in drained.groupEvents) {
+            if (event.kind != "welcome" && event.kind != "commit") continue
+            val snapshot = runCatching { session.snapshotGroup(event.groupId) }.getOrNull() ?: continue
+            val members = snapshot.members.map { SecureGroupMember(it.handle, it.fingerprint) }
+            val index = registry.indexOfFirst { it.groupId == event.groupId }
+            if (index >= 0) {
+                registry[index] = registry[index].copy(members = members)
+            } else {
+                registry.add(
+                    SecureGroupInfo(
+                        groupId = event.groupId,
+                        name = "Group (${snapshot.members.size})",
+                        ownerFingerprint = "",
+                        createdAt = System.currentTimeMillis(),
+                        members = members
+                    )
+                )
+            }
+        }
+        session.saveGroupRegistry(registry)
+    }
+
+    override fun groups(context: Context, handle: String): List<SecureGroupSummary> {
+        val normalized = normalizedHandle(handle) ?: return emptyList()
+        synchronized(lock) {
+            return try {
+                val session = open(context, normalized)
+                try {
+                    val identity = session.identity().fingerprint
+                    val registry = session.groupRegistry().associateBy { it.groupId }
+                    session.listGroups().map { snapshot ->
+                        val info = registry[snapshot.groupId]
+                        SecureGroupSummary(
+                            groupId = snapshot.groupId,
+                            name = info?.name?.ifBlank { null } ?: "Group (${snapshot.members.size})",
+                            ownerFingerprint = info?.ownerFingerprint ?: "",
+                            localFingerprint = identity,
+                            members = snapshot.members.map { SecureGroupMemberInfo(it.handle, it.fingerprint) },
+                            epoch = snapshot.epoch.toLong(),
+                            isOwner = (info?.ownerFingerprint ?: "") == identity
+                        )
+                    }
+                } finally {
+                    session.close()
+                }
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+    }
+
+    override fun createGroup(
+        context: Context,
+        handle: String,
+        name: String,
+        members: List<SecureTextPeer>
+    ): SecureGroupResult {
+        val normalized = normalizedHandle(handle)
+            ?: return SecureGroupResult(false, message = "Invalid Secret Squirrel handle.")
+        val peers = members
+            .mapNotNull { peer ->
+                normalizedHandle(peer.handle)?.let { SecureTextPeer(it, peer.fingerprint.trim().lowercase()) }
+            }
+            .filter { it.handle != normalized }
+            .distinctBy { it.handle }
+        if (peers.isEmpty()) return SecureGroupResult(false, message = "Choose at least one contact.")
+        if (peers.size > 15) return SecureGroupResult(false, message = "A group can have at most 16 members.")
+        for (peer in peers) {
+            if (peer.fingerprint.isNotBlank() && !FINGERPRINT.matches(peer.fingerprint)) {
+                return SecureGroupResult(false, message = "Security code mismatch. Verify this contact before adding them.")
+            }
+        }
+        synchronized(lock) {
+            val session = try {
+                open(context, normalized)
+            } catch (_: Exception) {
+                return SecureGroupResult(false, message = "Secure messaging storage is unavailable.")
+            }
+            try {
+                val identity = session.identity()
+                if (session.listGroups().size >= SecureGroupStore.MAX_GROUPS) {
+                    return SecureGroupResult(false, message = "This identity already has the maximum of ${SecureGroupStore.MAX_GROUPS} encrypted chats.")
+                }
+                ensurePublished(session, normalized)
+                val packages = ArrayList<ByteArray>()
+                val handles = ArrayList<String>()
+                val fingerprints = ArrayList<String>()
+                for (peer in peers) {
+                    val row = relay.take(normalized, peer.handle)
+                    if (!row.handle.equals(peer.handle, ignoreCase = true) || !FINGERPRINT.matches(row.fingerprint)) {
+                        throw IOException("Relay returned an invalid key package")
+                    }
+                    if (peer.fingerprint.isNotBlank() && row.fingerprint != peer.fingerprint) {
+                        throw SecurityException("Security code mismatch. Verify this contact before adding them.")
+                    }
+                    packages.add(Base64.decode(row.keyPackageB64, Base64.NO_WRAP))
+                    handles.add(peer.handle)
+                    fingerprints.add(row.fingerprint)
+                }
+                val start = session.createGroupMulti(packages, handles, fingerprints)
+                session.queueOutgoingMany(handles, MlsEnvelope.KIND_WELCOME, start.welcome, identity.fingerprint)
+                val registry = session.groupRegistry().toMutableList()
+                registry.add(
+                    SecureGroupInfo(
+                        groupId = start.groupId,
+                        name = name.trim().take(64).ifBlank { "Group" },
+                        ownerFingerprint = identity.fingerprint,
+                        createdAt = System.currentTimeMillis(),
+                        members = (listOf(SecureGroupMember(identity.handle, identity.fingerprint)) +
+                            peers.mapIndexed { i, peer -> SecureGroupMember(peer.handle, fingerprints[i]) })
+                            .distinctBy { it.handle.lowercase() }
+                    )
+                )
+                session.saveGroupRegistry(registry)
+                flushOutbox(session, normalized)
+                return SecureGroupResult(
+                    true,
+                    start.groupId,
+                    "Group chat created — invitations queued for ${handles.size} contact${if (handles.size == 1) "" else "s"}."
+                )
+            } catch (error: SecurityException) {
+                return SecureGroupResult(false, message = error.message ?: "Security code mismatch.")
+            } catch (error: RelayHttpException) {
+                return SecureGroupResult(false, message = relayMessage(error, ""))
+            } catch (error: IllegalStateException) {
+                return SecureGroupResult(false, message = error.message ?: "Could not create the group.")
+            } catch (_: Exception) {
+                return SecureGroupResult(false, message = "Could not create the group.")
+            } finally {
+                session.close()
+            }
+        }
+    }
+
+    override fun addGroupMember(
+        context: Context,
+        handle: String,
+        groupId: String,
+        member: SecureTextPeer
+    ): SecureGroupResult {
+        val normalized = normalizedHandle(handle)
+            ?: return SecureGroupResult(false, message = "Invalid Secret Squirrel handle.")
+        val peerHandle = normalizedHandle(member.handle)
+            ?: return SecureGroupResult(false, message = "Choose a contact with a Secret Squirrel handle.")
+        if (peerHandle == normalized) return SecureGroupResult(false, message = "That is your own handle.")
+        val expected = member.fingerprint.trim().lowercase()
+        if (expected.isNotBlank() && !FINGERPRINT.matches(expected)) {
+            return SecureGroupResult(false, message = "Security code mismatch. Verify this contact before adding them.")
+        }
+        synchronized(lock) {
+            val session = try {
+                open(context, normalized)
+            } catch (_: Exception) {
+                return SecureGroupResult(false, message = "Secure messaging storage is unavailable.")
+            }
+            try {
+                val identity = session.identity()
+                val registry = session.groupRegistry().toMutableList()
+                val index = registry.indexOfFirst { it.groupId == groupId }
+                if (index < 0) return SecureGroupResult(false, message = "Unknown group.")
+                if (registry[index].ownerFingerprint != identity.fingerprint) {
+                    return SecureGroupResult(false, message = "Only the group creator can add members in this version.")
+                }
+                val before = session.snapshotGroup(groupId)
+                if (before.members.any { it.handle.equals(peerHandle, ignoreCase = true) }) {
+                    return SecureGroupResult(false, message = "That contact is already in the group.")
+                }
+                if (before.members.size >= SecureGroupStore.MAX_MEMBERS) {
+                    return SecureGroupResult(false, message = "A group can have at most ${SecureGroupStore.MAX_MEMBERS} members.")
+                }
+                ensurePublished(session, normalized)
+                val row = relay.take(normalized, peerHandle)
+                if (!row.handle.equals(peerHandle, ignoreCase = true) || !FINGERPRINT.matches(row.fingerprint)) {
+                    throw IOException("Relay returned an invalid key package")
+                }
+                if (expected.isNotBlank() && row.fingerprint != expected) {
+                    throw SecurityException("Security code mismatch. Verify this contact before adding them.")
+                }
+                val keyPackage = Base64.decode(row.keyPackageB64, Base64.NO_WRAP)
+                val change = session.addGroupMembers(groupId, listOf(keyPackage), listOf(peerHandle), listOf(row.fingerprint))
+                val existingOthers = before.members
+                    .map { it.handle.lowercase() }
+                    .filter { it != normalized }
+                if (existingOthers.isNotEmpty()) {
+                    session.queueOutgoingMany(existingOthers, MlsEnvelope.KIND_COMMIT, change.commit, identity.fingerprint)
+                }
+                session.queueOutgoingMany(listOf(peerHandle), MlsEnvelope.KIND_WELCOME, change.welcome, identity.fingerprint)
+                registry[index] = registry[index].copy(
+                    members = registry[index].members + SecureGroupMember(peerHandle, row.fingerprint)
+                )
+                session.saveGroupRegistry(registry)
+                flushOutbox(session, normalized)
+                return SecureGroupResult(true, groupId, "Added $peerHandle.")
+            } catch (error: SecurityException) {
+                return SecureGroupResult(false, message = error.message ?: "Security code mismatch.")
+            } catch (error: RelayHttpException) {
+                return SecureGroupResult(false, message = relayMessage(error, peerHandle))
+            } catch (error: IllegalStateException) {
+                return SecureGroupResult(false, message = error.message ?: "Could not add the member.")
+            } catch (_: Exception) {
+                return SecureGroupResult(false, message = "Could not add the member.")
+            } finally {
+                session.close()
+            }
+        }
+    }
+
+    override fun removeGroupMember(
+        context: Context,
+        handle: String,
+        groupId: String,
+        memberHandle: String
+    ): SecureGroupResult {
+        val normalized = normalizedHandle(handle)
+            ?: return SecureGroupResult(false, message = "Invalid Secret Squirrel handle.")
+        val target = normalizedHandle(memberHandle)
+            ?: return SecureGroupResult(false, message = "Invalid member handle.")
+        synchronized(lock) {
+            val session = try {
+                open(context, normalized)
+            } catch (_: Exception) {
+                return SecureGroupResult(false, message = "Secure messaging storage is unavailable.")
+            }
+            try {
+                val identity = session.identity()
+                val registry = session.groupRegistry().toMutableList()
+                val index = registry.indexOfFirst { it.groupId == groupId }
+                if (index < 0) return SecureGroupResult(false, message = "Unknown group.")
+                if (registry[index].ownerFingerprint != identity.fingerprint) {
+                    return SecureGroupResult(false, message = "Only the group creator can remove members in this version.")
+                }
+                val before = session.snapshotGroup(groupId)
+                val targetLeaf = before.members.firstOrNull { it.handle.equals(target, ignoreCase = true) }
+                    ?: return SecureGroupResult(false, message = "That contact is not in the group.")
+                val change = session.removeGroupMember(groupId, targetLeaf.fingerprint)
+                val remainingOthers = before.members
+                    .map { it.handle.lowercase() }
+                    .filter { it != normalized && it != target }
+                if (remainingOthers.isNotEmpty()) {
+                    session.queueOutgoingMany(remainingOthers, MlsEnvelope.KIND_COMMIT, change.commit, identity.fingerprint)
+                }
+                registry[index] = registry[index].copy(
+                    members = registry[index].members.filterNot { it.handle.equals(target, ignoreCase = true) }
+                )
+                session.saveGroupRegistry(registry)
+                flushOutbox(session, normalized)
+                return SecureGroupResult(true, groupId, "Removed $target.")
+            } catch (error: IllegalStateException) {
+                return SecureGroupResult(false, message = error.message ?: "Could not remove the member.")
+            } catch (_: Exception) {
+                return SecureGroupResult(false, message = "Could not remove the member.")
+            } finally {
+                session.close()
+            }
+        }
+    }
+
+    override fun leaveGroup(context: Context, handle: String, groupId: String): SecureGroupResult {
+        val normalized = normalizedHandle(handle)
+            ?: return SecureGroupResult(false, message = "Invalid Secret Squirrel handle.")
+        synchronized(lock) {
+            val session = try {
+                open(context, normalized)
+            } catch (_: Exception) {
+                return SecureGroupResult(false, message = "Secure messaging storage is unavailable.")
+            }
+            try {
+                val identity = session.identity()
+                val registry = session.groupRegistry().toMutableList()
+                val index = registry.indexOfFirst { it.groupId == groupId }
+                if (index < 0) return SecureGroupResult(false, message = "Unknown group.")
+                val before = session.snapshotGroup(groupId)
+                val others = before.members
+                    .map { it.handle.lowercase() }
+                    .filter { it != normalized }
+                val proposal = session.leaveGroup(groupId)
+                if (others.isNotEmpty()) {
+                    session.queueOutgoingMany(others, MlsEnvelope.KIND_PROPOSAL, proposal.commit, identity.fingerprint)
+                }
+                registry.removeAt(index)
+                session.saveGroupRegistry(registry)
+                flushOutbox(session, normalized)
+                return SecureGroupResult(true, groupId, "Left the group. The remaining members confirm the removal on their next sync.")
+            } catch (error: IllegalStateException) {
+                return SecureGroupResult(false, message = error.message ?: "Could not leave the group.")
+            } catch (_: Exception) {
+                return SecureGroupResult(false, message = "Could not leave the group.")
+            } finally {
+                session.close()
+            }
+        }
+    }
+
+    override fun commitGroupPending(context: Context, handle: String, groupId: String): SecureGroupResult {
+        val normalized = normalizedHandle(handle)
+            ?: return SecureGroupResult(false, message = "Invalid Secret Squirrel handle.")
+        synchronized(lock) {
+            val session = try {
+                open(context, normalized)
+            } catch (_: Exception) {
+                return SecureGroupResult(false, message = "Secure messaging storage is unavailable.")
+            }
+            try {
+                val identity = session.identity()
+                val change = session.commitPendingGroup(groupId)
+                val after = session.snapshotGroup(groupId)
+                val others = after.members
+                    .map { it.handle.lowercase() }
+                    .filter { it != normalized }
+                if (others.isNotEmpty()) {
+                    session.queueOutgoingMany(others, MlsEnvelope.KIND_COMMIT, change.commit, identity.fingerprint)
+                }
+                val registry = session.groupRegistry().toMutableList()
+                val index = registry.indexOfFirst { it.groupId == groupId }
+                if (index >= 0) {
+                    registry[index] = registry[index].copy(
+                        members = after.members.map { SecureGroupMember(it.handle, it.fingerprint) }
+                    )
+                    session.saveGroupRegistry(registry)
+                }
+                flushOutbox(session, normalized)
+                return SecureGroupResult(true, groupId, "Group updated.")
+            } catch (error: IllegalStateException) {
+                return SecureGroupResult(false, message = error.message ?: "Could not update the group.")
+            } catch (_: Exception) {
+                return SecureGroupResult(false, message = "Could not update the group.")
+            } finally {
+                session.close()
+            }
+        }
+    }
+
+    override fun queueGroupText(
+        context: Context,
+        handle: String,
+        groupId: String,
+        text: String
+    ): SecureTextQueueResult {
+        val normalized = normalizedHandle(handle)
+            ?: return SecureTextQueueResult(false, message = "Invalid Secret Squirrel handle.")
+        val plain = text.toByteArray(Charsets.UTF_8)
+        if (plain.isEmpty() || plain.size > MAX_TEXT_BYTES) {
+            plain.fill(0)
+            return SecureTextQueueResult(false, message = "Text must be 1–$MAX_TEXT_BYTES bytes.")
+        }
+        synchronized(lock) {
+            val session = try {
+                open(context, normalized)
+            } catch (_: Exception) {
+                plain.fill(0)
+                return SecureTextQueueResult(false, message = "Secure messaging storage is unavailable.")
+            }
+            try {
+                val identity = session.identity()
+                val snapshot = session.snapshotGroup(groupId)
+                val recipients = snapshot.members
+                    .map { it.handle.lowercase() }
+                    .filter { it != normalized }
+                if (recipients.isEmpty()) {
+                    return SecureTextQueueResult(false, message = "This group has no other members.")
+                }
+                val envelopes = session.encryptForGroup(groupId, plain, recipients, identity.fingerprint)
+                flushOutbox(session, normalized)
+                return SecureTextQueueResult(
+                    ok = true,
+                    envelopeId = envelopes.firstOrNull()?.id ?: "",
+                    state = "queued",
+                    message = "Encrypted to ${recipients.size} member${if (recipients.size == 1) "" else "s"} and queued.",
+                    paired = true,
+                    peerFingerprint = ""
+                )
+            } catch (error: IllegalStateException) {
+                return SecureTextQueueResult(false, message = error.message ?: "Secure messaging is not ready yet.")
+            } catch (_: Exception) {
+                return SecureTextQueueResult(false, message = "Could not encrypt that group message.")
+            } finally {
+                plain.fill(0)
+                session.close()
+            }
         }
     }
 
