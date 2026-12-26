@@ -1,7 +1,14 @@
 plugins {
     id 'com.android.application'
     id 'org.jetbrains.kotlin.android'
-    id 'com.google.gms.google-services'
+}
+
+// google-services.json is not committed to the public repository (it carries
+// project-specific Firebase config). Release builds supply it locally; clean
+// checkouts and CI build without Firebase config and fall back to periodic sync
+// (FirebaseMessaging use is guarded in SecurePushMessaging.kt).
+if (file("google-services.json").exists()) {
+    apply plugin: 'com.google.gms.google-services'
 }
 
 // Development-only OpenMLS integration. Off by default so production/release builds
