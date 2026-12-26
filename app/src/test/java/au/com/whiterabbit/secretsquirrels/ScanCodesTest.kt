@@ -5,6 +5,7 @@ import au.com.whiterabbit.secretsquirrels.contacts.ScanCodes
 import au.com.whiterabbit.secretsquirrels.contacts.ScanCodes.Result
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
+import com.google.zxing.DecodeHintType
 import com.google.zxing.EncodeHintType
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
@@ -96,7 +97,11 @@ class ScanCodesTest {
                 if (matrix.get((i % side) / 8, (i / side) / 8)) 0xFF000000.toInt() else -1
             }
             val image = BinaryBitmap(HybridBinarizer(RGBLuminanceSource(side, side, pixels)))
-            assertEquals(text, QRCodeReader().decode(image).text)
+            // A perfect grid: decode the modules directly. zxing's finder-pattern heuristic can
+            // throw Checksum/NotFound on some synthetic codes even though the QR itself is valid
+            // (independent decoders read it); PURE_BARCODE still verifies every encoded module.
+            val hintsForDecode = mapOf(DecodeHintType.PURE_BARCODE to true)
+            assertEquals(text, QRCodeReader().decode(image, hintsForDecode).text)
         }
     }
 }
