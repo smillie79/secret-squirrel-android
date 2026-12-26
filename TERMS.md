@@ -7,7 +7,7 @@ By installing or using Secret Squirrel you agree to these terms.
 
 ## 1. Licence and preview status
 
-- The Secret Squirrel Android client source is published under the MIT licence in
+- The Secret Squirrel Android client source is published under the Business Source License 1.1 licence in
   [LICENSE](LICENSE).
 - Secret Squirrel is a local-first preview. The Secret Squirrel directory is connected
   for people search; the message relay, end-to-end transport protocol, Comsend bridge and
