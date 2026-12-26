@@ -75,8 +75,16 @@ It has its own identity, keys, contact list and local vault, separate from Comse
 - Opt-in Comsend contact groundwork: add a Comsend contact by email/phone, a plain one-time warning before adding or accepting, a Comsend discovery switch (off by default) that repeats the warning, a **"Not private · recorded by Comsend"** label in the chat header and contact screens, and accurate Terms & conditions, privacy, security and threat-model text. The Comsend bridge and transport are not connected yet.
 - Report abuse flow that builds the local conversation snapshot, records the report on this phone for relay submission and blocks the contact locally (no relay is connected yet, so nothing is transmitted).
 - Save a copy: export chats as text, contacts as vCard and stored media as a ZIP through the Android system file picker; no restore or import.
-- Settings: profile (optional phone/email), screen-capture protection, discovery switches, read receipts, notification previews, auto-download, app lock, blocked contacts, storage information, security explainer, policy links to comsend.com.au and delete identity.
-- Calls tab and call screen are local UI shells; peer-to-peer calling is not connected yet and calls are never recorded.
+- Settings: profile (optional phone/email), screen-capture protection, discovery switches, read receipts, app lock, blocked contacts, storage information, security explainer, policy links to secret.comsend.com.au and delete identity.
+- Calls are not connected; the call buttons and Calls tab are hidden in 0.4.9, and calls are never recorded.
+
+## Implemented in 0.4.9
+
+- **QR codes for invites and safety numbers.** The Invite screen shows the invite link as a QR code, and Verify shows this phone's safety number as one. Scanning an invite follows the same path as pasting the link, including the key-change warning. Scanning a matching safety number sets Verified; a mismatch clears it. A code from a different person, a non-contact, or made from a different type of key changes nothing. Codes are made and read on the phone, without Google Play services.
+- **Camera permission.** `CAMERA` is requested only when the user scans a code or takes a photo.
+- **Mute now suppresses background notifications.** Muted direct and group chats are stored in the sealed background-sync config so a content-free wake skips the notification for them; the messages still sync and appear unread inside the app.
+- **Dead controls removed or hidden.** The non-functional "Notification previews" and "Auto-download media" settings are removed (notifications remain content-free), and the call buttons and Calls tab are hidden until calling is connected.
+- **Group owners can delete their own group.** `Delete group` in Group info removes the other members and drops the local MLS group, messages and registry entry, freeing the encrypted-chat slot; the other members learn they were removed on their next sync. Non-owners keep `Leave group`, and group chats can be muted.
 
 ## Implemented in 0.4.8
 
@@ -157,11 +165,10 @@ See [docs/SPEC.md](docs/SPEC.md) and [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md
 - Top Secret onion-gateway message routing (only the embedded Tor client start/status slice exists; messages still use the standard internet route).
 - HF experimental transport remains withheld from release pending reliability validation, correct frequency/bandwidth selection for encrypted payloads and TEK/KEK separation and rotation; no live HF radio stack exists. See [HF experimental transport (withheld from release)](#hf-experimental-transport-withheld-from-release).
 - LoRa RF channel hopping, offline LoRa rendezvous and group chat over LoRa.
-- Abuse-report transmission, IP recording/restriction and server-side reports (reports stay on the phone in 0.4.8; blocked accounts sync to the relay and relay-enforced block lists are live).
+- Abuse-report transmission, IP recording/restriction and server-side reports (reports stay on the phone in 0.4.9; blocked accounts sync to the relay and relay-enforced block lists are live).
 - Server-side enforcement of Friends only and invite expiry at the relay (currently enforced in the app; synced blocks are enforced at the relay).
 - Comsend bridge and Comsend-side opt-in discovery, with enforced Comsend-side recording of mixed chats and only the documented data withheld.
-- Encrypted attachments and voice-note sending over the relay; peer-to-peer WebRTC voice/video calls with authenticated signalling (no recording anywhere).
-- QR code generation/scanning for invites and safety numbers.
+- Encrypted attachments and voice-note sending over the relay; peer-to-peer WebRTC voice/video calls with authenticated signalling (no recording anywhere). Call buttons and the Calls tab remain hidden until calling is connected.
 
 ## Build and checks
 

@@ -649,7 +649,6 @@ class MainActivity : AppCompatActivity() {
         }
         val items = listOf(
             Triple("chats", "Chats", R.drawable.ss_chats),
-            Triple("calls", "Calls", R.drawable.ss_call),
             Triple("settings", "Settings", R.drawable.ss_settings)
         )
         for ((key, label, iconRes) in items) {
@@ -664,7 +663,6 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener {
                     when (key) {
                         "chats" -> navigateRoot(Dest.Chats)
-                        "calls" -> navigateRoot(Dest.Calls)
                         else -> navigateRoot(Dest.Settings)
                     }
                 }

@@ -243,13 +243,6 @@ internal fun MainActivity.renderSettings(): LinearLayout {
                 render()
             }
         })
-        privacy.addView(settingRow("Notification previews", Formatting.previewLabel(data.settings.previews), null) {
-            choosePreview(data.settings.previews) { value ->
-                data.settings.previews = value
-                save()
-                render()
-            }
-        })
         privacy.addView(settingRow("Blocked contacts", data.contacts.count { it.blocked }.toString(), null) {
             navigate(Dest.Blocked)
         })
@@ -268,13 +261,6 @@ internal fun MainActivity.renderSettings(): LinearLayout {
 
         col.addView(Ui.sectionLabel(this, "Chats & media"))
         val chatsMedia = Ui.card(this, 8)
-        chatsMedia.addView(settingRow("Auto-download media", Formatting.autoDownloadLabel(data.settings.autoDownload), null) {
-            chooseAutoDownload(data.settings.autoDownload) { value ->
-                data.settings.autoDownload = value
-                save()
-                render()
-            }
-        })
         chatsMedia.addView(settingRow("Voice note length", "Up to 5 minutes per note", null) {
             Ui.alert(this, "Voice notes", "Voice notes can be up to 5 minutes long. They are encrypted on this phone before they are stored, and there is no transcription or archive.")
         })

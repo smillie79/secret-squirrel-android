@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import androidx.core.content.edit
+import au.com.whiterabbit.secretsquirrels.notifications.NotificationMutePolicy
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -20,7 +21,9 @@ data class SecureSyncConfig(
     val handle: String,
     val readReceipts: Boolean,
     val peers: List<Pair<String, String>>,
-    val blocked: List<String> = emptyList()
+    val blocked: List<String> = emptyList(),
+    /** Muted chat keys: lowercase #handle for direct chats, "group:<id>" for groups. */
+    val muted: List<String> = emptyList()
 )
 
 /**
@@ -112,12 +115,15 @@ object SecureSyncConfigStore {
         }
         val blocked = JSONArray()
         config.blocked.forEach { blocked.put(it) }
+        val muted = JSONArray()
+        config.muted.forEach { muted.put(it) }
         val plain = JSONObject()
             .put("schema", SCHEMA)
             .put("handle", config.handle)
             .put("read_receipts", config.readReceipts)
             .put("peers", peers)
             .put("blocked", blocked)
+            .put("muted", muted)
             .toString()
             .toByteArray(Charsets.UTF_8)
         return try {
@@ -192,7 +198,18 @@ object SecureSyncConfigStore {
                     blocked.add(peer)
                 }
             }
-            SecureSyncConfig(handle, root.optBoolean("read_receipts", false), peers, blocked)
+            val muted = ArrayList<String>()
+            val mutedArray = root.optJSONArray("muted") ?: JSONArray()
+            for (index in 0 until mutedArray.length()) {
+                muted.add(mutedArray.optString(index, ""))
+            }
+            SecureSyncConfig(
+                handle,
+                root.optBoolean("read_receipts", false),
+                peers,
+                blocked,
+                NotificationMutePolicy.normalise(muted)
+            )
         } catch (_: FileNotFoundException) {
             null
         } catch (_: Exception) {

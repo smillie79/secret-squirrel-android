@@ -389,6 +389,7 @@ internal fun MainActivity.showChatListMenu(chat: Chat, contact: Contact) {
                     1 -> {
                         chat.muted = !chat.muted
                         save()
+                        updateSecureSync()
                         render()
                     }
                     2 -> Ui.confirm(this, "Delete conversation?", "This deletes the local copy of this conversation on this phone. Nothing is deleted on the other person's phone, if they have one.", "Delete") {
@@ -482,12 +483,6 @@ internal fun MainActivity.renderChat(chatId: String): LinearLayout {
             info.addView(Ui.muted(this, subtitle, 11f))
         }
         bar.addView(info)
-        bar.addView(Ui.iconButton(this, R.drawable.ss_call, "Voice call") {
-            startCall(contact, video = false)
-        })
-        bar.addView(Ui.iconButton(this, R.drawable.ss_video, "Video call") {
-            startCall(contact, video = true)
-        })
         bar.addView(Ui.iconButton(this, R.drawable.ss_next, "More options") {
             showChatMenu(chat, contact)
         })
@@ -1104,6 +1099,7 @@ internal fun MainActivity.showChatMenu(chat: Chat, contact: Contact) {
                     2 -> {
                         chat.muted = !chat.muted
                         save()
+                        updateSecureSync()
                         render()
                     }
                     3 -> navigate(Dest.Report(contact.id))
@@ -1128,36 +1124,6 @@ internal fun MainActivity.chooseDisappearing(currentSeconds: Int, onPick: (Int) 
         val checked = values.indexOf(currentSeconds).coerceAtLeast(0)
         val dialog = AlertDialog.Builder(this)
             .setTitle("Disappearing messages")
-            .setSingleChoiceItems(labels, checked) { d, which ->
-                d.dismiss()
-                onPick(values[which])
-            }
-            .setNegativeButton("Cancel", null)
-            .create()
-        Ui.secureDialog(this, dialog)
-    }
-
-internal fun MainActivity.choosePreview(currentValue: String, onPick: (String) -> Unit) {
-        val values = arrayOf("sender", "full", "hidden")
-        val labels = arrayOf("Sender only", "Full preview", "Hidden")
-        val checked = values.indexOf(currentValue).coerceAtLeast(0)
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Notification previews")
-            .setSingleChoiceItems(labels, checked) { d, which ->
-                d.dismiss()
-                onPick(values[which])
-            }
-            .setNegativeButton("Cancel", null)
-            .create()
-        Ui.secureDialog(this, dialog)
-    }
-
-internal fun MainActivity.chooseAutoDownload(currentValue: String, onPick: (String) -> Unit) {
-        val values = arrayOf("wifi", "always", "never")
-        val labels = arrayOf("Wi-Fi only", "Always", "Never")
-        val checked = values.indexOf(currentValue).coerceAtLeast(0)
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Auto-download media")
             .setSingleChoiceItems(labels, checked) { d, which ->
                 d.dismiss()
                 onPick(values[which])

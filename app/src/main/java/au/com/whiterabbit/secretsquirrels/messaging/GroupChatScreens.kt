@@ -33,6 +33,11 @@ internal fun MainActivity.groupChatRow(chat: Chat): LinearLayout {
     if (chat.unread > 0) {
         nameRow.addView(Ui.text(this, "  ${chat.unread}", 13f, Ui.color(this, R.color.ss_action), bold = true))
     }
+    if (chat.muted) {
+        nameRow.addView(Ui.icon(this, R.drawable.ss_bell, "Muted", 14, Ui.color(this, R.color.ss_secondary)).apply {
+            setPadding(dp(6), 0, 0, 0)
+        })
+    }
     row.addView(nameRow)
     val last = chat.messages.lastOrNull()
     val preview = when {
@@ -218,9 +223,10 @@ internal fun MainActivity.showGroupInfoDialog(chat: Chat) {
                 .setMessage(text.toString())
                 .setPositiveButton("Close", null)
             if (summary.isOwner) {
-                builder.setNeutralButton("Add member") { _, _ -> promptAddGroupMember(chat) }
-                builder.setNegativeButton("Remove member") { _, _ -> promptRemoveGroupMember(chat, summary) }
+                builder.setNeutralButton("Manage") { _, _ -> showGroupManageDialog(chat, summary) }
+                builder.setNegativeButton("Delete group") { _, _ -> confirmDeleteGroup(chat) }
             } else {
+                builder.setNeutralButton(if (chat.muted) "Unmute" else "Mute") { _, _ -> toggleGroupMute(chat) }
                 builder.setNegativeButton("Leave group") { _, _ -> confirmLeaveGroup(chat) }
             }
             builder.create().also { Ui.secureDialog(this, it) }
@@ -302,6 +308,64 @@ private fun MainActivity.confirmLeaveGroup(chat: Chat) {
                     }
                     data.chats.removeAll { it.id == chat.id }
                     save()
+                    updateSecureSync()
+                    scheduleSecureSync()
+                    navigateRoot(Dest.Chats)
+                }
+            }
+        }
+        .setNegativeButton("Cancel", null)
+        .create()
+        .also { Ui.secureDialog(this, it) }
+}
+
+private fun MainActivity.toggleGroupMute(chat: Chat) {
+    chat.muted = !chat.muted
+    save()
+    updateSecureSync()
+    render()
+}
+
+private fun MainActivity.showGroupManageDialog(chat: Chat, summary: SecureGroupSummary) {
+    val options = arrayOf(
+        "Add member",
+        "Remove member",
+        if (chat.muted) "Unmute notifications" else "Mute notifications",
+        "Delete group"
+    )
+    AlertDialog.Builder(this)
+        .setTitle("Manage group")
+        .setItems(options) { _, which ->
+            when (which) {
+                0 -> promptAddGroupMember(chat)
+                1 -> promptRemoveGroupMember(chat, summary)
+                2 -> toggleGroupMute(chat)
+                3 -> confirmDeleteGroup(chat)
+            }
+        }
+        .setNegativeButton("Cancel", null)
+        .create()
+        .also { Ui.secureDialog(this, it) }
+}
+
+private fun MainActivity.confirmDeleteGroup(chat: Chat) {
+    AlertDialog.Builder(this)
+        .setTitle("Delete group")
+        .setMessage("Delete ${chat.groupName.ifBlank { "this group" }} for everyone? The other members are removed on their next sync, and the chat and its encrypted keys are removed from this phone, freeing the chat slot.")
+        .setPositiveButton("Delete") { _, _ ->
+            val handle = data.identity.handle
+            val appContext = applicationContext
+            io.execute {
+                val result = SecureTextBridge.deleteGroup(appContext, handle, chat.groupId)
+                uiHandler.post {
+                    if (isFinishing || isDestroyed) return@post
+                    if (!result.ok) {
+                        Ui.toast(this, result.message.ifBlank { "Could not delete the group." })
+                        return@post
+                    }
+                    data.chats.removeAll { it.id == chat.id }
+                    save()
+                    updateSecureSync()
                     scheduleSecureSync()
                     navigateRoot(Dest.Chats)
                 }

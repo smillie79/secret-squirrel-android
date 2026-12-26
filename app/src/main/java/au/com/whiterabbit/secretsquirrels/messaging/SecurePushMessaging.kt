@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import au.com.whiterabbit.secretsquirrels.MainActivity
 import au.com.whiterabbit.secretsquirrels.R
+import au.com.whiterabbit.secretsquirrels.notifications.NotificationMutePolicy
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextBridge
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextPeer
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextSyncResult
@@ -91,13 +92,18 @@ internal object SecureBackgroundSync {
                 }
                 syncBlocks(appContext, config.handle, config.blocked)
                 val already = SecureSyncConfigStore.notifiedIds(appContext)
-                val fresh = result.inbound
+                val unseen = result.inbound
                     .map { it.envelopeId }
                     .filter { it !in already }
                     .distinct()
-                if (fresh.isNotEmpty()) {
-                    SecureSyncConfigStore.markNotified(appContext, fresh)
-                    notifyNewMessages(appContext, fresh.size)
+                if (unseen.isNotEmpty()) {
+                    SecureSyncConfigStore.markNotified(appContext, unseen)
+                    val muted = config.muted.toSet()
+                    val audible = result.inbound
+                        .filter { it.envelopeId in unseen && !NotificationMutePolicy.isMuted(it, muted) }
+                        .map { it.envelopeId }
+                        .distinct()
+                    if (audible.isNotEmpty()) notifyNewMessages(appContext, audible.size)
                 }
                 if (result.pairedPeers.isNotEmpty() || result.groupEvents.isNotEmpty()) {
                     SecureSyncWake.notifyUi()

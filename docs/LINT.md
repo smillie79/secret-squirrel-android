@@ -7,7 +7,10 @@ Commands:
 ./gradlew -PssTorCandidate=true -PssTorPlayInternal=true --console=plain lintDebug   # 0.4.x production messaging profile
 ```
 
-Result at review time: **0 errors, 48 warnings** in both profiles (updated 2026-12-26 for
+Result at review time: **0 errors, 50 warnings** in both profiles (updated 2026-12-26 for
+0.4.9: the call buttons were hidden, leaving `ss_call` and `ss_video` as reviewed
+`UnusedResources`, and the QR scanner's `fullSensor` orientation suppresses the generic
+`DiscouragedApi` fixed-orientation warning with a comment; earlier updated for
 0.4.3 after the LoRa/BLE, Top Secret and secure-text additions; 17
 `MissingPermission`/`WrongConstant` errors in the BLE clients were fixed by adding explicit
 `BLUETOOTH_CONNECT` callback checks, `@SuppressLint("MissingPermission")` on
@@ -16,7 +19,7 @@ writes. The production profile adds the OpenMLS bindings; regenerating them with
 `[bindings.kotlin] android = true` in `spike/openmls/rust/uniffi.toml` fixed three
 `NewApi` errors from `java.lang.ref.Cleaner`, and the remaining profile-specific
 `Recycle`/`ImplicitSamInstance`/`UseKtx`/`SetTextI18n` warnings were fixed in code so both
-profiles now report the same 48 reviewed warnings).
+profiles now report the same 50 reviewed warnings).
 
 This file records the review of every lint warning and the disposition of each
 outstanding exception. Re-run lint before release; new warnings should be fixed or
@@ -56,17 +59,17 @@ warning count and issue-id set.
 | `UseKtx` (2) | `MainActivity.kt` | Replaced `Uri.parse(url)` with `url.toUri()` and `Bitmap.createScaledBitmap(...)` with `cropped.scale(...)`. |
 | `SetTextI18n` (6) | `res/values/strings.xml`, `MainActivity.kt` | Moved the six literal `setText` strings into string resources (`pin_enter_six`, `pin_checking`, `call_relay_not_configured`, `report_ack`, `delete_ack`, `delete_identity_button`). |
 
-## Outstanding exceptions (48 warnings)
+## Outstanding exceptions (50 warnings)
 
-### UnusedResources — 23 warnings
+### UnusedResources — 25 warnings
 
 **Decision: accepted for 0.2.8; remove or use in the 0.3.0 UI build.**
 
 Resources flagged:
 
 - `values/ss.xml`: `ss_honey` colour, `ss_message` and `ss_time` dimens;
-- `drawable/`: `ss_camera`, `ss_incoming`, `ss_mono`, `ss_moon`,
-  `ss_outgoing`, `ss_people`, `ss_plus`, `ss_smile`, `ss_type`;
+- `drawable/`: `ss_call`, `ss_camera`, `ss_incoming`, `ss_mono`, `ss_moon`,
+  `ss_outgoing`, `ss_people`, `ss_plus`, `ss_smile`, `ss_type`, `ss_video`;
 - `mipmap-hdpi/`: `ss_chatter`, `ss_chatter_fg`, `ss_dash`, `ss_dash_fg`, `ss_pip`,
   `ss_pip_fg`, `ss_professor`, `ss_professor_fg`, `ss_vix`, `ss_vix_fg`;
 - `values/strings.xml`: `skeleton_subtitle`.

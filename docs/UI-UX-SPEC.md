@@ -950,12 +950,13 @@ the network allows, with a clear privacy indicator.
     default. Your email is never shown in results."
   - **Default disappearing messages** — current value; taps to a selector like S21
     (applies to new conversations only).
-  - **Notification previews** — "Sender only" (default) / "Full preview" / "Hidden".
+  - Notifications are content-free and never show message previews (the old preview
+    selector was removed in 0.4.9).
   - **Blocked contacts** — count and chevron to S24.
   - **Read receipts** — switch (default off; explanation: turning on lets contacts know
     when you read their messages).
 - Section **Chats & media**:
-  - **Auto-download media** — "Wi-Fi only" (default) / "Always" / "Never".
+  - Auto-download media was removed in 0.4.9 until attachment download is connected.
   - **Voice note length** — informational only ("Up to 5 minutes per note").
   - **Contacts** — "Saved contacts · N" chevron to S34 (local address book).
   - **Save a copy** — opens S26. Subtitle: "Save chats, media or contacts yourself".
