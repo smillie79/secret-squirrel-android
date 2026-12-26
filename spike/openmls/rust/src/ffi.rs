@@ -6,7 +6,7 @@
 
 use crate::{
     inspect_key_package, protocol_info, safety_number, verify_key_package_identity, GroupSnapshot,
-    GroupStart, MlsClient, PublicIdentity, SpikeError,
+    GroupStart, MembershipChange, MlsClient, ProcessResult, PublicIdentity, SpikeError,
 };
 use std::sync::{Arc, LockResult, Mutex};
 use thiserror::Error;
@@ -94,6 +94,69 @@ impl From<GroupSnapshot> for FfiGroupSnapshot {
     }
 }
 
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct FfiMembershipChange {
+    pub group_id: String,
+    pub epoch: u64,
+    pub commit: Vec<u8>,
+    pub welcome: Vec<u8>,
+}
+
+impl From<MembershipChange> for FfiMembershipChange {
+    fn from(change: MembershipChange) -> Self {
+        Self {
+            group_id: change.group_id,
+            epoch: change.epoch,
+            commit: change.commit,
+            welcome: change.welcome,
+        }
+    }
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct FfiProcessResult {
+    pub group_id: String,
+    pub epoch: u64,
+    pub kind: String,
+    pub plaintext: Vec<u8>,
+}
+
+impl From<ProcessResult> for FfiProcessResult {
+    fn from(result: ProcessResult) -> Self {
+        Self {
+            group_id: result.group_id,
+            epoch: result.epoch,
+            kind: result.kind,
+            plaintext: result.plaintext,
+        }
+    }
+}
+
+fn verify_peer_packages(
+    packages: &[Vec<u8>],
+    handles: &[String],
+    fingerprints: &[String],
+) -> Result<(), FfiError> {
+    if packages.len() != handles.len() || packages.len() != fingerprints.len() {
+        return Err(FfiError::Mls {
+            detail: "peer key package list lengths must match".into(),
+        });
+    }
+    for ((key_package, handle), fingerprint) in packages
+        .iter()
+        .zip(handles.iter())
+        .zip(fingerprints.iter())
+    {
+        let expected = PublicIdentity {
+            handle: handle.clone(),
+            fingerprint: fingerprint.clone(),
+            signature_public_key: Vec::new(),
+        };
+        verify_key_package_identity(key_package, &expected)?;
+    }
+    Ok(())
+}
+
 /// One synthetic OpenMLS client exposed to Kotlin through UniFFI.
 #[derive(uniffi::Object)]
 pub struct MlsFfiClient {
@@ -163,6 +226,69 @@ impl MlsFfiClient {
     pub fn snapshot(&self) -> Result<FfiGroupSnapshot, FfiError> {
         let client = lock(self.inner.lock())?;
         Ok(client.snapshot()?.into())
+    }
+
+    /// Multi-party group creation (peer key packages, handles and fingerprints).
+    pub fn create_group_multi(
+        &self,
+        peer_key_packages: Vec<Vec<u8>>,
+        peer_handles: Vec<String>,
+        peer_fingerprints: Vec<String>,
+    ) -> Result<FfiGroupStart, FfiError> {
+        verify_peer_packages(&peer_key_packages, &peer_handles, &peer_fingerprints)?;
+        let mut client = lock(self.inner.lock())?;
+        Ok(client.create_group_multi(&peer_key_packages)?.into())
+    }
+
+    pub fn add_members(
+        &self,
+        group_id: String,
+        peer_key_packages: Vec<Vec<u8>>,
+        peer_handles: Vec<String>,
+        peer_fingerprints: Vec<String>,
+    ) -> Result<FfiMembershipChange, FfiError> {
+        verify_peer_packages(&peer_key_packages, &peer_handles, &peer_fingerprints)?;
+        let mut client = lock(self.inner.lock())?;
+        Ok(client.add_members(&group_id, &peer_key_packages)?.into())
+    }
+
+    pub fn remove_member(
+        &self,
+        group_id: String,
+        member_fingerprint: String,
+    ) -> Result<FfiMembershipChange, FfiError> {
+        let mut client = lock(self.inner.lock())?;
+        Ok(client.remove_member(&group_id, &member_fingerprint)?.into())
+    }
+
+    pub fn leave_group(&self, group_id: String) -> Result<FfiMembershipChange, FfiError> {
+        let mut client = lock(self.inner.lock())?;
+        Ok(client.leave_group(&group_id)?.into())
+    }
+
+    pub fn commit_pending(&self, group_id: String) -> Result<FfiMembershipChange, FfiError> {
+        let mut client = lock(self.inner.lock())?;
+        Ok(client.commit_pending(&group_id)?.into())
+    }
+
+    pub fn process_incoming(&self, ciphertext: Vec<u8>) -> Result<FfiProcessResult, FfiError> {
+        let mut client = lock(self.inner.lock())?;
+        Ok(client.process_incoming(&ciphertext)?.into())
+    }
+
+    pub fn snapshot_group(&self, group_id: String) -> Result<FfiGroupSnapshot, FfiError> {
+        let client = lock(self.inner.lock())?;
+        Ok(client.snapshot_group(&group_id)?.into())
+    }
+
+    pub fn list_groups(&self) -> Result<Vec<FfiGroupSnapshot>, FfiError> {
+        let client = lock(self.inner.lock())?;
+        Ok(client.list_groups().into_iter().map(Into::into).collect())
+    }
+
+    pub fn encrypt_for(&self, group_id: String, plaintext: Vec<u8>) -> Result<Vec<u8>, FfiError> {
+        let mut client = lock(self.inner.lock())?;
+        Ok(client.encrypt_for(&group_id, &plaintext)?)
     }
 
     pub fn safety_number(&self, other: FfiPublicIdentity) -> Result<String, FfiError> {
