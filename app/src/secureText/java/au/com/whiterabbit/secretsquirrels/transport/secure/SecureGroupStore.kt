@@ -24,7 +24,9 @@ data class SecureGroupInfo(
     val createdAt: Long,
     val members: List<SecureGroupMember>,
     /** False for legacy two-person direct-chat entries; true for group chats. */
-    val isChat: Boolean = true
+    val isChat: Boolean = true,
+    /** When the user deleted this private conversation; 0 while it is in use. */
+    val deletedAt: Long = 0L
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("group_id", groupId)
@@ -32,6 +34,7 @@ data class SecureGroupInfo(
         put("owner_fingerprint", ownerFingerprint)
         put("created_at", createdAt)
         put("is_chat", isChat)
+        put("deleted_at", deletedAt)
         put(
             "members",
             JSONArray().apply {
@@ -68,7 +71,8 @@ data class SecureGroupInfo(
                 ownerFingerprint = obj.optString("owner_fingerprint", ""),
                 createdAt = obj.optLong("created_at", 0L),
                 members = members,
-                isChat = obj.optBoolean("is_chat", legacyChat)
+                isChat = obj.optBoolean("is_chat", legacyChat),
+                deletedAt = obj.optLong("deleted_at", 0L)
             )
         }
     }
@@ -88,6 +92,9 @@ internal class SecureGroupStore(
         const val DEFAULT_FILE_NAME = "ss_secure_text_groups.bin"
         const val MAX_GROUPS = 8
         const val MAX_MEMBERS = 16
+
+        /** Private chats kept readable per person (both phones may start one at once). */
+        const val MAX_DIRECT_CHATS_PER_PERSON = 2
     }
 
     private val appContext = context.applicationContext

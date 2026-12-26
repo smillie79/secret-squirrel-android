@@ -253,6 +253,33 @@ pub struct ProcessResult {
     pub sender_fingerprint: String,
 }
 
+/// Sender the transport claims for an incoming envelope (already lowercased).
+struct ExpectedSender {
+    handle: String,
+    fingerprint: String,
+}
+
+impl ExpectedSender {
+    fn check(
+        &self,
+        handle: &str,
+        fingerprint: &str,
+        fingerprint_required: bool,
+    ) -> Result<(), SpikeError> {
+        let handle_ok = !handle.trim().is_empty() && handle.trim().to_lowercase() == self.handle;
+        let fingerprint_ok = if self.fingerprint.is_empty() {
+            !fingerprint_required
+        } else {
+            fingerprint.to_lowercase() == self.fingerprint
+        };
+        if handle_ok && fingerprint_ok {
+            Ok(())
+        } else {
+            Err(SpikeError::Identity("authenticated sender mismatch".into()))
+        }
+    }
+}
+
 fn group_id_bytes(group_id_hex: &str) -> Result<Vec<u8>, SpikeError> {
     let trimmed = group_id_hex.trim();
     if trimmed.is_empty() || trimmed.len() > 64 {
@@ -1224,11 +1251,48 @@ impl MlsClient {
 
     /// Route and process any incoming MLS message (application, commit, proposal or
     /// Welcome). Returns what was processed; for a Welcome the new group is added.
+    ///
+    /// The sender is not checked here. Anything that arrives from the network must use
+    /// `process_incoming_from` instead.
     pub fn process_incoming(&mut self, ciphertext: &[u8]) -> Result<ProcessResult, SpikeError> {
-        self.with_mutation(|client| client.process_incoming_inner(ciphertext))
+        self.with_mutation(|client| client.process_incoming_inner(ciphertext, None))
     }
 
-    fn process_incoming_inner(&mut self, ciphertext: &[u8]) -> Result<ProcessResult, SpikeError> {
+    /// Like `process_incoming`, but the authenticated MLS sender must match the sender
+    /// the transport reported. A mismatch is an error inside the transaction, so it
+    /// rolls back: a forged message or Welcome cannot add, replace or advance a chat.
+    /// A blank fingerprint checks the handle only, except for a Welcome, where the
+    /// fingerprint is mandatory.
+    pub fn process_incoming_from(
+        &mut self,
+        ciphertext: &[u8],
+        sender_handle: &str,
+        sender_fingerprint: &str,
+    ) -> Result<ProcessResult, SpikeError> {
+        let expected = ExpectedSender {
+            handle: sender_handle.trim().to_lowercase(),
+            fingerprint: sender_fingerprint.trim().to_lowercase(),
+        };
+        if expected.handle.is_empty() {
+            return Err(SpikeError::Input("missing sender handle".into()));
+        }
+        self.with_mutation(|client| client.process_incoming_inner(ciphertext, Some(&expected)))
+    }
+
+    /// Newest private (two-person) chat with this handle: the one to send on. Older
+    /// chats with the same person stay readable until they are dropped.
+    pub fn direct_group_for(&self, handle: &str) -> Option<String> {
+        self.contact_to_group
+            .get(&handle.trim().to_lowercase())
+            .filter(|gid| self.groups.contains_key(*gid))
+            .map(hex::encode)
+    }
+
+    fn process_incoming_inner(
+        &mut self,
+        ciphertext: &[u8],
+        expected: Option<&ExpectedSender>,
+    ) -> Result<ProcessResult, SpikeError> {
         check_input_size(ciphertext)?;
         let provider = SqliteProvider::new(&self.conn, &self.crypto);
         let message = MlsMessageIn::tls_deserialize_exact(ciphertext).map_err(codec_err)?;
@@ -1238,7 +1302,10 @@ impl MlsClient {
             let sender = leaf_identity(staged.welcome_sender().map_err(mls_err)?);
             let sender_handle = sender.handle.clone();
             let sender_fingerprint = sender.fingerprint.clone();
-            let mut group = staged.into_group(&provider).map_err(mls_err)?;
+            if let Some(expected) = expected {
+                expected.check(&sender_handle, &sender_fingerprint, true)?;
+            }
+            let group = staged.into_group(&provider).map_err(mls_err)?;
             if group.members().count() > MAX_MEMBERS {
                 return Err(SpikeError::Input(format!(
                     "a group can have at most {MAX_MEMBERS} members"
@@ -1253,24 +1320,25 @@ impl MlsClient {
                     .find(|member| member.fingerprint != self.identity.fingerprint)
                 {
                     let peer_handle = other.handle.to_lowercase();
-                    // A new private chat from the same person replaces the old direct
-                    // group so both phones always use the newest keys (and a slot at the
-                    // 8-chat limit is released before the cap check).
-                    if let Some(old_gid) = self.contact_to_group.get(&peer_handle).cloned() {
-                        if let Some(mut old_group) = self.groups.remove(&old_gid) {
-                            old_group.delete(provider.storage()).map_err(mls_err)?;
+                    // Keep the previous private chat with this person: if both phones
+                    // started a chat at the same moment, each still needs to read the
+                    // other's. Only when all slots are taken does the new chat replace it.
+                    if self.groups.len() >= MAX_GROUPS {
+                        if let Some(old_gid) = self.contact_to_group.get(&peer_handle).cloned() {
+                            if let Some(mut old_group) = self.groups.remove(&old_gid) {
+                                old_group.delete(provider.storage()).map_err(mls_err)?;
+                            }
+                            if self.primary.as_deref() == Some(old_gid.as_slice()) {
+                                self.primary = self.groups.keys().next().cloned();
+                            }
+                            self.group_owners.remove(&old_gid);
                         }
-                        if self.primary.as_deref() == Some(old_gid.as_slice()) {
-                            self.primary = self.groups.keys().next().cloned();
-                        }
-                        self.contact_to_group.retain(|_, value| value != &old_gid);
-                        self.group_owners.remove(&old_gid);
                     }
                     self.contact_to_group.insert(peer_handle, gid.clone());
                 }
             }
             if self.groups.len() >= MAX_GROUPS {
-                let _ = group.delete(provider.storage());
+                // Rolled back by with_mutation, including the new group's storage.
                 return Err(SpikeError::State(format!(
                     "at most {MAX_GROUPS} encrypted chats per identity"
                 )));
@@ -1311,6 +1379,9 @@ impl MlsClient {
             Some(identity) => (identity.handle, identity.fingerprint),
             None => (String::new(), String::new()),
         };
+        if let Some(expected) = expected {
+            expected.check(&sender_handle, &sender_fingerprint, false)?;
+        }
         let epoch = processed.epoch().as_u64();
         let content = processed.into_content();
         let result = match content {

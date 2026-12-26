@@ -6,7 +6,6 @@ import au.com.whiterabbit.secretsquirrels.lora.LoraProtocol
 import au.com.whiterabbit.secretsquirrels.lora.LoraRadio
 import au.com.whiterabbit.secretsquirrels.lora.SecureRoutePolicy
 import au.com.whiterabbit.secretsquirrels.lora.SecureRouteStore
-import au.com.whiterabbit.secretsquirrels.mls.FfiGroupSnapshot
 import au.com.whiterabbit.secretsquirrels.transport.SecureGroupMemberInfo
 import au.com.whiterabbit.secretsquirrels.transport.SecureGroupResult
 import au.com.whiterabbit.secretsquirrels.transport.SecureGroupSummary
@@ -351,6 +350,8 @@ internal class SecureTextTransportImpl(
                         if (isDirect) {
                             val member = others.single()
                             val key = member.handle.lowercase()
+                            // With two chats for one person, the one we send on decides.
+                            if (group.groupId != session.directGroupIdFor(key)) continue
                             val fingerprint = member.fingerprint.lowercase()
                             if (key in allowed && FINGERPRINT.matches(fingerprint)) {
                                 directPeerFingerprints[key] = fingerprint
@@ -446,6 +447,8 @@ internal class SecureTextTransportImpl(
                 }
                 if (incoming.isNotEmpty() || loraIncoming.isNotEmpty()) {
                     try {
+                        val newChats = incoming.count { it.second.kind == MlsEnvelope.KIND_WELCOME }
+                        if (newChats > 0) runCatching { reclaimChatSlots(session, newChats) }
                         session.receive(incoming.map { it.second } + loraIncoming)
                         val drained = session.drainInbox()
                         val refresh = try {
@@ -516,6 +519,7 @@ internal class SecureTextTransportImpl(
                         pendingAcks++
                     }
                 }
+                runCatching { session.pruneReplacedDirectChats() }
                 // The owner confirms pending departures/other proposals on every sync,
                 // including background wakeups and recovery from an earlier lost event.
                 if (autoCommitProposals) {
@@ -776,39 +780,6 @@ internal class SecureTextTransportImpl(
             val existingIndex = registry.indexOfFirst { it.groupId == event.groupId }
             val knownChat = existingIndex >= 0 && registry[existingIndex].isChat
             if (event.kind == "welcome") {
-                if (snapshot != null && snapshot.members.size == 2) {
-                    // A new private chat from a contact replaces any older direct group
-                    // with that person so replies always use the newest keys.
-                    val other = snapshot.members.firstOrNull { member ->
-                        !member.handle.equals(identity.handle, ignoreCase = true) &&
-                            !member.fingerprint.equals(identity.fingerprint, ignoreCase = true)
-                    }
-                    if (other != null) {
-                        val staleIds = runCatching { session.listGroups() }.getOrNull().orEmpty()
-                            .filter { group ->
-                                group.groupId != event.groupId &&
-                                    group.members.size == 2 &&
-                                    group.members.any {
-                                        it.handle.equals(other.handle, ignoreCase = true)
-                                    } &&
-                                    !session.isGroupChatGroup(group.groupId)
-                            }
-                            .map { it.groupId }
-                        for (oldId in staleIds) {
-                            runCatching { session.purgeConversation(groupId = oldId) }
-                            session.dropConversationKeys(groupId = oldId)
-                            val staleReg = registry.indexOfFirst { it.groupId == oldId }
-                            if (staleReg >= 0) {
-                                registry.removeAt(staleReg)
-                                registryChanged = true
-                            }
-                        }
-                        session.purgeStaleDirectMessages(
-                            other.handle,
-                            keepGroupId = event.groupId
-                        )
-                    }
-                }
                 // A two-member MLS group is a private 1:1 chat, never a "Group chat".
                 if (snapshot == null || snapshot.members.size <= 2) {
                     val currentIndex = registry.indexOfFirst { it.groupId == event.groupId }
@@ -970,6 +941,7 @@ internal class SecureTextTransportImpl(
             }
             try {
                 val identity = session.identity()
+                checkChatSlotAvailable(session)
                 ensurePublished(session, normalized)
                 val packages = ArrayList<ByteArray>()
                 val handles = ArrayList<String>()
@@ -1374,31 +1346,35 @@ internal class SecureTextTransportImpl(
         }
     }
 
-    /**
-     * At the 8-chat limit, drop local keys for an idle/deleted conversation (one with
-     * no ledger messages first) so a new contact or group can get a slot. This is the
-     * only automatic key eviction; ordinary Delete conversation keeps keys.
-     */
-    private fun ensureChatSlot(session: MlsMessaging) {
-        if (session.listGroups().size < SecureGroupStore.MAX_GROUPS) return
-        val withMessages = session.groupIdsWithMessages()
-        val candidates = session.listGroups().sortedWith(
-            compareBy<FfiGroupSnapshot>(
-                { if (it.groupId in withMessages) 1 else 0 },
-                { if (it.members.size == 2) 0 else 1 }
-            )
-        )
-        for (snapshot in candidates) {
-            if (session.listGroups().size < SecureGroupStore.MAX_GROUPS) return
-            runCatching { session.purgeConversation(groupId = snapshot.groupId) }
-            session.dropConversationKeys(groupId = snapshot.groupId)
-        }
-        if (session.listGroups().size >= SecureGroupStore.MAX_GROUPS) {
-            throw IllegalStateException(
-                "This identity already has the maximum of ${SecureGroupStore.MAX_GROUPS} encrypted chats."
-            )
+    /** Drops keys of replaced or deleted private chats until [needed] slots are free. */
+    private fun reclaimChatSlots(session: MlsMessaging, needed: Int) {
+        for (groupId in session.reclaimableChatIds()) {
+            if (session.listGroups().size + needed <= SecureGroupStore.MAX_GROUPS) return
+            runCatching { session.purgeConversation(groupId = groupId) }
+            session.dropConversationKeys(groupId = groupId)
         }
     }
+
+    /** Fails early, before using up anyone's key package, when no slot can be freed. */
+    private fun checkChatSlotAvailable(session: MlsMessaging) {
+        if (session.listGroups().size < SecureGroupStore.MAX_GROUPS) return
+        if (session.reclaimableChatIds().isEmpty()) throw chatLimitReached()
+    }
+
+    /**
+     * Makes room for one more chat. Only private chats that were replaced or that the
+     * user deleted lose their keys. A chat in use is never dropped to make room: the
+     * other person would keep sending messages that nobody could read.
+     */
+    private fun ensureChatSlot(session: MlsMessaging) {
+        reclaimChatSlots(session, 1)
+        if (session.listGroups().size >= SecureGroupStore.MAX_GROUPS) throw chatLimitReached()
+    }
+
+    private fun chatLimitReached() = IllegalStateException(
+        "You already have ${SecureGroupStore.MAX_GROUPS} encrypted chats, which is the limit. " +
+            "Delete a private conversation or leave a group, then try again."
+    )
 
     private fun ensureGroup(
         session: MlsMessaging,
@@ -1409,20 +1385,15 @@ internal class SecureTextTransportImpl(
         val identity = session.identity()
         val expected = expectedFingerprint.trim().lowercase()
         val peerKey = peerHandle.lowercase()
-        val groups = session.listGroups()
-        // Find the existing two-member direct group for this contact. A contact can
-        // have its own direct MLS group; multiple private chats share the identity.
-        for (snapshot in groups) {
-            if (snapshot.members.size != 2) continue
-            if (session.isGroupChatGroup(snapshot.groupId)) continue
-            val peer = snapshot.members.firstOrNull {
+        if (session.directGroupIdsFor(peerKey).isNotEmpty()) {
+            val groupId = session.directGroupIdFor(peerKey, expected)
+                ?: throw SecurityException("Security code mismatch. Verify this contact before sending.")
+            val peer = session.snapshotGroup(groupId).members.first {
                 it.handle.equals(peerKey, ignoreCase = true)
-            } ?: continue
-            if (expected.isNotBlank() && expected != peer.fingerprint) {
-                throw SecurityException("Security code mismatch. Verify this contact before sending.")
             }
-            return EnsuredGroup(identity.fingerprint, peer.fingerprint, false, snapshot.groupId)
+            return EnsuredGroup(identity.fingerprint, peer.fingerprint, false, groupId)
         }
+        checkChatSlotAvailable(session)
         if (handle !in publishedHandles) {
             // Register this identity's MLS fingerprint and key package before sending a welcome.
             val ownPackage = session.createKeyPackage()

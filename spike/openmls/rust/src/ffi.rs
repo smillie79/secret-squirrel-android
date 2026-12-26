@@ -270,6 +270,25 @@ impl MlsFfiClient {
         Ok(client.leave_group(&group_id)?.into())
     }
 
+    /// Processes an envelope only if the MLS sender matches the reported sender.
+    pub fn process_incoming_from(
+        &self,
+        ciphertext: Vec<u8>,
+        sender_handle: String,
+        sender_fingerprint: String,
+    ) -> Result<FfiProcessResult, FfiError> {
+        let mut client = lock(self.inner.lock())?;
+        Ok(client
+            .process_incoming_from(&ciphertext, &sender_handle, &sender_fingerprint)?
+            .into())
+    }
+
+    /// Newest private chat with this handle, or null.
+    pub fn direct_group_for(&self, handle: String) -> Result<Option<String>, FfiError> {
+        let client = lock(self.inner.lock())?;
+        Ok(client.direct_group_for(&handle))
+    }
+
     pub fn drop_group(&self, group_id: String) -> Result<(), FfiError> {
         let mut client = lock(self.inner.lock())?;
         client.drop_group(&group_id)?;
