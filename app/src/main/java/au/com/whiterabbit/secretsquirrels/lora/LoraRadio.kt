@@ -71,6 +71,14 @@ object LoraRadio {
     /** Called on the main thread whenever state changes; the LoRa screen re-renders. */
     var onChanged: (() -> Unit)? = null
 
+    /**
+     * Optional consumer for a reassembled payload (for example an MLS envelope
+     * carried over LoRa). Return true when consumed so the payload is not shown
+     * in the LoRa test-message log.
+     */
+    @Volatile
+    var payloadConsumer: ((ByteArray) -> Boolean)? = null
+
     private var meshtastic: MeshtasticBle? = null
     private var meshcore: MeshCoreBle? = null
     private var appContext: Context? = null
@@ -241,6 +249,12 @@ object LoraRadio {
     }
 
     private fun handlePayload(payload: ByteArray) {
+        val consumed = try {
+            payloadConsumer?.invoke(payload) ?: false
+        } catch (_: Exception) {
+            false
+        }
+        if (consumed) return
         val text = try {
             val obj = JSONObject(String(payload, Charsets.UTF_8))
             if (obj.optString("kind") == "text") {
@@ -352,30 +366,46 @@ object LoraRadio {
         return sendPayload(context, body)
     }
 
-    /** Sends an opaque payload as Secret Squirrel LoRa frames over the connected radio. */
-    fun sendPayload(context: Context, payload: ByteArray): String {
-        if (phase != Phase.CONNECTED) return "Connect a LoRa radio first."
-        if (payload.isEmpty() || payload.size > LoraProtocol.MAX_PAYLOAD) return "Payload is too large for LoRa."
+    /** Sends an opaque payload as Secret Squirrel LoRa frames; false when the radio cannot. */
+    fun sendRawPayload(payload: ByteArray): Boolean = sendFrameCount(payload) > 0
+
+    private fun sendFrameCount(payload: ByteArray): Int {
+        if (phase != Phase.CONNECTED) return -1
+        if (payload.isEmpty() || payload.size > LoraProtocol.MAX_PAYLOAD) return -1
         val msgId = random.nextInt().let { if (it == 0) 1 else it }
         val meshCore = connectedKind == KIND_MESHCORE
         val maxChunk = if (meshCore) MeshCoreProto.MAX_CHUNK else LoraProtocol.MAX_CHUNK
         val frames = try {
             LoraProtocol.fragment(msgId, payload, maxChunk)
         } catch (_: Exception) {
-            return "Could not split the payload for LoRa."
+            return -1
         }
-        if (meshCore) {
-            val c = meshcore ?: return "Connect a LoRa radio first."
-            for (frame in frames) c.sendDatagram(frame)
-        } else {
-            val m = meshtastic ?: return "Connect a LoRa radio first."
-            var packetId = random.nextInt()
-            for (frame in frames) {
-                packetId += 1
-                m.writeToRadio(MeshtasticProto.encodeToRadioPacket(frame, packetId))
+        return try {
+            if (meshCore) {
+                val c = meshcore ?: return -1
+                for (frame in frames) c.sendDatagram(frame)
+            } else {
+                val m = meshtastic ?: return -1
+                var packetId = random.nextInt()
+                for (frame in frames) {
+                    packetId += 1
+                    m.writeToRadio(MeshtasticProto.encodeToRadioPacket(frame, packetId))
+                }
             }
+            frames.size
+        } catch (_: Exception) {
+            -1
         }
-        return "Sent ${frames.size} LoRa packet${if (frames.size == 1) "" else "s"} (${payload.size} bytes)."
+    }
+
+    /** Sends an opaque payload as Secret Squirrel LoRa frames over the connected radio. */
+    @Suppress("UNUSED_PARAMETER")
+    fun sendPayload(context: Context, payload: ByteArray): String {
+        if (phase != Phase.CONNECTED) return "Connect a LoRa radio first."
+        if (payload.isEmpty() || payload.size > LoraProtocol.MAX_PAYLOAD) return "Payload is too large for LoRa."
+        val frames = sendFrameCount(payload)
+        if (frames <= 0) return "Could not send the payload over LoRa."
+        return "Sent $frames LoRa packet${if (frames == 1) "" else "s"} (${payload.size} bytes)."
     }
 
     /** Wipes in-memory LoRa state (messages, devices) when the identity is deleted. */

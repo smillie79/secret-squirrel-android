@@ -47,7 +47,7 @@ internal data class MlsMessageRecord(
     val groupId: String = ""
 ) {
     init {
-        require(route == "INTERNET") { "secure text is internet-only" }
+        require(route in MlsEnvelope.ROUTES) { "unsupported secure-text route: $route" }
     }
 
     fun toJson(): JSONObject = JSONObject().apply {
@@ -66,7 +66,7 @@ internal data class MlsMessageRecord(
     companion object {
         fun fromJson(obj: JSONObject): MlsMessageRecord {
             val route = obj.getString("route")
-            require(route == "INTERNET") { "invalid message route" }
+            require(route in MlsEnvelope.ROUTES) { "invalid message route" }
             val plain = if (obj.has("plaintext_b64")) {
                 Base64.decode(obj.getString("plaintext_b64"), Base64.NO_WRAP)
             } else {

@@ -4,7 +4,7 @@ import android.util.Base64
 import org.json.JSONObject
 import java.security.MessageDigest
 
-/** Wire envelope used by the secure-text outbox/inbox queues (internet route). */
+/** Wire envelope used by the secure-text outbox/inbox queues. */
 data class MlsEnvelope(
     val id: String,
     val from: String,
@@ -13,9 +13,9 @@ data class MlsEnvelope(
     val ciphertext: ByteArray,
     val identityEpoch: Long,
     val senderFingerprint: String = "",
-    val route: String = "INTERNET"
+    val route: String = ROUTE_INTERNET
 ) {
-    init { require(route == "INTERNET") { "secure text is internet-only" } }
+    init { require(route in ROUTES) { "unsupported secure-text route: $route" } }
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -29,6 +29,12 @@ data class MlsEnvelope(
     }
 
     companion object {
+        const val ROUTE_INTERNET = "INTERNET"
+        const val ROUTE_LORA = "LORA"
+        /** Reserved beta placeholder for the future HF stack; never selected live in 0.4.2. */
+        const val ROUTE_HF = "HF"
+        val ROUTES = setOf(ROUTE_INTERNET, ROUTE_LORA, ROUTE_HF)
+
         const val KIND_WELCOME = "welcome"
         const val KIND_APPLICATION = "application"
         const val KIND_COMMIT = "commit"

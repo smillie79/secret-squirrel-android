@@ -8,6 +8,7 @@ import au.com.whiterabbit.secretsquirrels.mls.FfiMembershipChange
 import au.com.whiterabbit.secretsquirrels.mls.FfiGroupStart
 import au.com.whiterabbit.secretsquirrels.mls.FfiPublicIdentity
 import au.com.whiterabbit.secretsquirrels.mls.MlsFfiClient
+import au.com.whiterabbit.secretsquirrels.transport.secure.hopping.BearerRouter
 import java.io.File
 
 /** Raised when an interrupted identity wipe must be completed before opening. */
@@ -237,6 +238,15 @@ class MlsMessaging(
 
     fun identity(): FfiPublicIdentity = client.identity()
 
+    /**
+     * Purpose-bound radio hop key derived from the group's current MLS epoch
+     * exporter (`channel` or `offset`). Both members of the group derive the
+     * same bytes; nothing is sent over the air.
+     */
+    @Synchronized
+    fun hopKey(groupId: String, purpose: String): ByteArray =
+        client.groupHopKey(groupId, purpose, 32u)
+
     @Synchronized
     fun createKeyPackage(): ByteArray {
         val keyPackage = client.createKeyPackage()
@@ -419,9 +429,18 @@ class MlsMessaging(
     }
 
     @Synchronized
-    fun encryptAndQueue(toHandle: String, plaintext: ByteArray, route: String = "INTERNET"): MlsEnvelope {
-        require(route == "INTERNET") { "secure text is internet-only" }
+    fun encryptAndQueue(
+        toHandle: String,
+        plaintext: ByteArray,
+        route: String = MlsEnvelope.ROUTE_INTERNET
+    ): MlsEnvelope {
+        require(route in MlsEnvelope.ROUTES) { "unsupported secure-text route: $route" }
         require(plaintext.isNotEmpty() && plaintext.size <= 4096) { "invalid secure text size" }
+        if (route == MlsEnvelope.ROUTE_LORA) {
+            require(plaintext.size <= BearerRouter.MAX_LORA_TEXT_BYTES) {
+                "LoRa text is limited to ${BearerRouter.MAX_LORA_TEXT_BYTES} bytes"
+            }
+        }
         val ciphertext = client.encrypt(plaintext)
         val envelope = MlsEnvelope.create(
             from = handle,

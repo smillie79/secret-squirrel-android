@@ -5,6 +5,7 @@ import au.com.whiterabbit.secretsquirrels.MainActivity
 import au.com.whiterabbit.secretsquirrels.MainActivity.Dest
 import au.com.whiterabbit.secretsquirrels.lora.LoraRadio
 import au.com.whiterabbit.secretsquirrels.lora.LoraRadio.Phase
+import au.com.whiterabbit.secretsquirrels.lora.SecureRouteStore
 import au.com.whiterabbit.secretsquirrels.R
 
 /**
@@ -23,12 +24,13 @@ internal fun MainActivity.renderLora(): LinearLayout {
         col.addView(Ui.body(
             this,
             "Connect a LoRa radio over Bluetooth — Meshtastic or MeshCore firmware (hybrid) — the Heltec V4 portable kit ($150) or the D5L solar node ($250). " +
-                "This first slice sends and receives short test messages over LoRa between two phones; encrypted message delivery over LoRa comes next.",
+                "Short encrypted texts to a paired contact can now use the connected LoRa radio as their bearer; the lab test messages below check the radio link itself.",
             14f
         ))
         col.addView(Ui.muted(
             this,
-            "Testing feature. LoRa test payloads are not encrypted and are broadcast on the radio's channel — do not send anything sensitive.",
+            "Testing feature. Lab test payloads sent on this screen are not encrypted and are broadcast on the radio's channel — do not send anything sensitive. " +
+                "Encrypted messages from Chats use MLS ciphertext when the route selects LoRa.",
             12f
         ).apply { setPadding(0, dp(6), 0, dp(10)) })
 
@@ -41,6 +43,19 @@ internal fun MainActivity.renderLora(): LinearLayout {
             LoraRadio.setEnabled(this, checked)
         })
         col.addView(consent)
+
+        val policy = SecureRouteStore.get(this)
+        val routing = Ui.card(this, 8)
+        routing.addView(settingRow("Encrypted text route", policy.label, null) {
+            SecureRouteStore.set(this, policy.next())
+            render()
+        })
+        col.addView(routing)
+        col.addView(Ui.muted(
+            this,
+            policy.description + " HF channel hopping is beta groundwork only; no HF radio stack is connected yet.",
+            12f
+        ).apply { setPadding(0, dp(4), 0, dp(10)) })
 
         if (!enabled) {
             col.addView(Ui.muted(this, "LoRa radio is off.", 13f).apply { setPadding(0, dp(10), 0, 0) })
@@ -101,7 +116,8 @@ internal fun MainActivity.renderLora(): LinearLayout {
 
         col.addView(Ui.muted(
             this,
-            "LoRa hardware is required. 915 MHz is the default frequency and can be changed; all firmware is customisable and not locked.",
+            "LoRa hardware is required for the LoRa route. 915 MHz is the default frequency and can be changed; all firmware is customisable and not locked. " +
+                "HF hopping is a beta design and needs an HF radio stack before it can transmit.",
             12f
         ).apply { setPadding(0, dp(14), 0, 0) })
     }

@@ -296,6 +296,18 @@ impl MlsFfiClient {
         Ok(safety_number(client.identity(), &other.into())?)
     }
 
+    /// Derive a purpose-bound radio hop key from the group's current MLS epoch
+    /// exporter (`channel` or `offset`). Both group members get identical bytes.
+    pub fn group_hop_key(
+        &self,
+        group_id: String,
+        purpose: String,
+        length: u32,
+    ) -> Result<Vec<u8>, FfiError> {
+        let client = lock(self.inner.lock())?;
+        Ok(client.group_hop_key(&group_id, &purpose, length as usize)?)
+    }
+
     /// Export spike-only plaintext state for encrypted persistence tests.
     /// The caller must encrypt it with Keystore-backed AES-GCM before storing it.
     pub fn export_state(&self) -> Result<Vec<u8>, FfiError> {
