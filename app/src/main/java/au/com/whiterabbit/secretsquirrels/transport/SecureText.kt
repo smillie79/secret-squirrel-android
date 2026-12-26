@@ -127,6 +127,8 @@ interface SecureTextTransport {
     fun addGroupMember(context: Context, handle: String, groupId: String, member: SecureTextPeer): SecureGroupResult
     fun removeGroupMember(context: Context, handle: String, groupId: String, memberHandle: String): SecureGroupResult
     fun leaveGroup(context: Context, handle: String, groupId: String): SecureGroupResult
+    /** Owner only: remove every other member and delete the local group, freeing its chat slot. */
+    fun deleteGroup(context: Context, handle: String, groupId: String): SecureGroupResult
     fun commitGroupPending(context: Context, handle: String, groupId: String): SecureGroupResult
     fun queueGroupText(context: Context, handle: String, groupId: String, text: String): SecureTextQueueResult
     fun scrubInbound(context: Context, handle: String, envelopeIds: List<String>): Boolean
@@ -271,6 +273,12 @@ object SecureTextBridge {
             implementation?.leaveGroup(context, handle, groupId)
                 ?: SecureGroupResult(false, message = UNAVAILABLE)
         }.getOrElse { SecureGroupResult(false, message = "Could not leave the group.") }
+
+    fun deleteGroup(context: Context, handle: String, groupId: String): SecureGroupResult =
+        runCatching {
+            implementation?.deleteGroup(context, handle, groupId)
+                ?: SecureGroupResult(false, message = UNAVAILABLE)
+        }.getOrElse { SecureGroupResult(false, message = "Could not delete the group.") }
 
     fun commitGroupPending(context: Context, handle: String, groupId: String): SecureGroupResult =
         runCatching {

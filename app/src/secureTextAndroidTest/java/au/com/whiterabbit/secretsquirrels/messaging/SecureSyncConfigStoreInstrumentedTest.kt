@@ -44,7 +44,8 @@ class SecureSyncConfigStoreInstrumentedTest {
         val config = SecureSyncConfig(
             handle = "#configalpha",
             readReceipts = true,
-            peers = listOf("#configpeer" to "a".repeat(64))
+            peers = listOf("#configpeer" to "a".repeat(64)),
+            muted = listOf("#configpeer", "group:" + "ab".repeat(32))
         )
         assertTrue(SecureSyncConfigStore.save(context, config))
         val file = File(dir, SecureSyncConfigStore.FILE_NAME)

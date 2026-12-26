@@ -106,6 +106,13 @@ object SecureTextTransport : SecureTextTransportContract {
     ): au.com.whiterabbit.secretsquirrels.transport.SecureGroupResult =
         implementation.leaveGroup(context, handle, groupId)
 
+    override fun deleteGroup(
+        context: Context,
+        handle: String,
+        groupId: String
+    ): au.com.whiterabbit.secretsquirrels.transport.SecureGroupResult =
+        implementation.deleteGroup(context, handle, groupId)
+
     override fun commitGroupPending(
         context: Context,
         handle: String,

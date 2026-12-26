@@ -1,7 +1,6 @@
 package au.com.whiterabbit.secretsquirrels
 
 import au.com.whiterabbit.secretsquirrels.messaging.MsgKind
-import au.com.whiterabbit.secretsquirrels.notifications.NotificationPrivacy
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLDecoder
@@ -90,9 +89,7 @@ data class SettingsState(
     /** Opt-in same-Wi-Fi nearby discovery; answers nearby searches while the app is open. */
     var discoverNearby: Boolean = false,
     var readReceipts: Boolean = false,
-    var previews: String = "sender",
     var defaultDisappearing: Int = 0,
-    var autoDownload: String = "wifi",
     /** Opt-in discovery for mixed Secret Squirrel <-> Comsend chats (off by default). */
     var discoverComsend: Boolean = false,
     /** True until the current discovery/profile state has been confirmed by the directory. */
@@ -111,9 +108,7 @@ data class SettingsState(
         .put("discoverEmail", discoverEmail)
         .put("discoverNearby", discoverNearby)
         .put("readReceipts", readReceipts)
-        .put("previews", previews)
         .put("defaultDisappearing", defaultDisappearing)
-        .put("autoDownload", autoDownload)
         .put("discoverComsend", discoverComsend)
         .put("directorySyncPending", directorySyncPending)
 
@@ -131,9 +126,7 @@ data class SettingsState(
             discoverEmail = o.optBoolean("discoverEmail"),
             discoverNearby = o.optBoolean("discoverNearby"),
             readReceipts = o.optBoolean("readReceipts"),
-            previews = o.optString("previews", "sender"),
             defaultDisappearing = o.optInt("defaultDisappearing"),
-            autoDownload = o.optString("autoDownload", "wifi"),
             discoverComsend = o.optBoolean("discoverComsend"),
             directorySyncPending = o.optBoolean("directorySyncPending")
         )
@@ -841,14 +834,6 @@ object Formatting {
         604800 -> "7 days"
         else -> "Off"
     }
-
-    fun autoDownloadLabel(value: String): String = when (value) {
-        "always" -> "Always"
-        "never" -> "Never"
-        else -> "Wi-Fi only"
-    }
-
-    fun previewLabel(value: String): String = NotificationPrivacy.previewLabel(value)
 }
 
 object Exports {

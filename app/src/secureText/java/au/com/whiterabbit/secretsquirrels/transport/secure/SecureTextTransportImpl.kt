@@ -1160,6 +1160,61 @@ internal class SecureTextTransportImpl(
         }
     }
 
+    /**
+     * Owner deletes the group: removes every other member with a Commit (so they learn
+     * they were removed on their next sync), then purges messages and drops the local MLS
+     * group and registry entry so its encrypted-chat slot is freed.
+     */
+    override fun deleteGroup(context: Context, handle: String, groupId: String): SecureGroupResult {
+        val normalized = normalizedHandle(handle)
+            ?: return SecureGroupResult(false, message = "Invalid Secret Squirrel handle.")
+        synchronized(lock) {
+            val session = try {
+                open(context, normalized)
+            } catch (_: Exception) {
+                return SecureGroupResult(false, message = "Secure messaging storage is unavailable.")
+            }
+            try {
+                val identity = session.identity()
+                val registry = session.groupRegistry()
+                val index = registry.indexOfFirst { it.groupId == groupId }
+                if (index < 0) return SecureGroupResult(false, message = "Unknown group.")
+                if (registry[index].ownerFingerprint != identity.fingerprint) {
+                    return SecureGroupResult(
+                        false,
+                        message = "Only the group creator can delete the group. Leave the group instead."
+                    )
+                }
+                while (true) {
+                    val before = session.snapshotGroup(groupId)
+                    val target = before.members.firstOrNull {
+                        !it.handle.equals(normalized, ignoreCase = true)
+                    } ?: break
+                    val change = session.removeGroupMember(groupId, target.fingerprint)
+                    val others = before.members
+                        .map { it.handle.lowercase() }
+                        .filter { it != normalized }
+                        .distinct()
+                    if (others.isNotEmpty()) {
+                        session.queueOutgoingMany(others, MlsEnvelope.KIND_COMMIT, change.commit, identity.fingerprint)
+                    }
+                }
+                // Commit envelopes have no ledger row, so purging group messages keeps
+                // them queued for delivery; then drop the local keys and registry entry.
+                session.purgeConversation(groupId = groupId)
+                session.dropConversationKeys(groupId = groupId)
+                runCatching { flushOutbox(session, normalized, context) }
+                return SecureGroupResult(true, groupId, "Group deleted. The other members update on their next sync.")
+            } catch (error: IllegalStateException) {
+                return SecureGroupResult(false, message = error.message ?: "Could not delete the group.")
+            } catch (_: Exception) {
+                return SecureGroupResult(false, message = "Could not delete the group.")
+            } finally {
+                session.close()
+            }
+        }
+    }
+
     override fun commitGroupPending(context: Context, handle: String, groupId: String): SecureGroupResult {
         val normalized = normalizedHandle(handle)
             ?: return SecureGroupResult(false, message = "Invalid Secret Squirrel handle.")

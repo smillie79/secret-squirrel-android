@@ -45,6 +45,7 @@
             android:name="com.journeyapps.barcodescanner.CaptureActivity"
             android:exported="false"
             android:screenOrientation="fullSensor"
+            tools:ignore="DiscouragedApi"
             tools:replace="screenOrientation" />
 
         <service
