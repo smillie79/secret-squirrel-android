@@ -213,30 +213,40 @@ class MlsMessaging(
         ).copy(route = route)
     }
 
-    /** Finds the two-member direct MLS group for [peerHandle] (and optional fingerprint). */
+    /**
+     * Private two-member MLS groups with [peerHandle], the one to send on first. There
+     * can briefly be two: when both people start a chat at the same moment, each phone
+     * must keep reading the other's.
+     */
     @Synchronized
-    fun directGroupIdFor(peerHandle: String, expectedFingerprint: String = ""): String? {
+    fun directGroupIdsFor(peerHandle: String, expectedFingerprint: String = ""): List<String> {
         val wanted = peerHandle.trim().lowercase()
         val expected = expectedFingerprint.trim().lowercase()
-        if (wanted.isBlank()) return null
-        val groups = runCatching { client.listGroups() }.getOrNull() ?: return null
+        if (wanted.isBlank() || wanted == handle.lowercase()) return emptyList()
+        val groups = runCatching { client.listGroups() }.getOrNull() ?: return emptyList()
         val chatGroups = runCatching { groupStore.load() }.getOrElse { emptyList() }
             .filter { it.isChat }
             .map { it.groupId }
             .toSet()
-        for (group in groups) {
-            if (group.members.size != 2) continue
-            if (group.groupId in chatGroups) continue
-            val own = group.members.firstOrNull { it.handle.equals(handle, ignoreCase = true) }
-                ?: continue
-            val other = group.members.firstOrNull { !it.handle.equals(own.handle, ignoreCase = true) }
-                ?: continue
-            if (!other.handle.equals(wanted, ignoreCase = true)) continue
-            if (expected.isNotBlank() && !other.fingerprint.equals(expected, ignoreCase = true)) continue
-            return group.groupId
-        }
-        return null
+        val newest = runCatching { client.directGroupFor(wanted) }.getOrNull()
+        return groups
+            .filter { group ->
+                group.members.size == 2 &&
+                    group.groupId !in chatGroups &&
+                    group.members.any { it.handle.equals(handle, ignoreCase = true) } &&
+                    group.members.any {
+                        it.handle.equals(wanted, ignoreCase = true) &&
+                            (expected.isBlank() || it.fingerprint.equals(expected, ignoreCase = true))
+                    }
+            }
+            .map { it.groupId }
+            .sortedBy { if (it == newest) 0 else 1 }
     }
+
+    /** The private chat to send on for [peerHandle] (and optional fingerprint). */
+    @Synchronized
+    fun directGroupIdFor(peerHandle: String, expectedFingerprint: String = ""): String? =
+        directGroupIdsFor(peerHandle, expectedFingerprint).firstOrNull()
 
     @Synchronized
     fun primaryGroupId(): String? =
@@ -541,6 +551,7 @@ class MlsMessaging(
             newInbox = inbox.load(identityEpoch),
             newMessages = ledger,
         )
+        reviveDirectChat(targetGroup)
         return envelope
     }
 
@@ -743,7 +754,13 @@ class MlsMessaging(
                         continue
                     }
                     try {
-                        val result = client.processIncoming(envelope.ciphertext)
+                        // The sender is checked inside the MLS transaction, so a forged
+                        // envelope is rolled back before it can touch a real chat.
+                        val result = client.processIncomingFrom(
+                            envelope.ciphertext,
+                            envelope.from,
+                            envelope.senderFingerprint
+                        )
                         val authHandle = result.senderHandle.trim().lowercase()
                         val authFingerprint = result.senderFingerprint.trim().lowercase()
                         val headerFrom = envelope.from.trim().lowercase()
@@ -849,6 +866,7 @@ class MlsMessaging(
                                 )
                                 ledger.add(record)
                                 queued.removeAt(index)
+                                if (!groupChat) reviveDirectChat(result.groupId)
                                 delivered.add(
                                     DecryptedMessage(
                                         envelope.id,
@@ -1062,7 +1080,8 @@ class MlsMessaging(
      * Wipes a direct conversation (by peer handle) or a group chat (by MLS group id)
      * from the local ledger and queues while keeping the MLS keys. The other phone can
      * keep sending and this phone will still decrypt; keys are only dropped by
-     * [dropConversationKeys] (contact deletion) or slot reclamation at the 8-chat limit.
+     * [dropConversationKeys] (contact deletion) or when a slot is needed at the 8-chat
+     * limit, which is why a deleted private chat is remembered as deleted.
      */
     @Synchronized
     fun purgeConversation(peerHandle: String? = null, groupId: String? = null): Int {
@@ -1086,6 +1105,7 @@ class MlsMessaging(
         } else {
             emptySet()
         }
+        markDirectChatsDeleted(directGroups)
         val ledger = messages.load(identityEpoch)
         val dropIds = HashSet<String>()
         val kept = ledger.filterNot { record ->
@@ -1157,31 +1177,104 @@ class MlsMessaging(
         return dropped
     }
 
-    /** Drops ledger/queue rows for stale direct groups with [peerHandle], keeping [keepGroupId]. */
-    @Synchronized
-    fun purgeStaleDirectMessages(peerHandle: String, keepGroupId: String = "") {
-        val peer = peerHandle.trim().lowercase()
-        if (peer.isBlank()) return
-        val ledger = messages.load(identityEpoch)
-        val dropIds = ledger.filter { record ->
-            !record.isGroupChat &&
-                record.peer.equals(peer, ignoreCase = true) &&
-                (keepGroupId.isBlank() || record.groupId != keepGroupId)
-        }.map { it.envelopeId }.toSet()
-        if (dropIds.isEmpty()) return
-        val newOutbox = outbox.load(identityEpoch).filterNot { it.id in dropIds }
-        val newInbox = inbox.load(identityEpoch).filterNot { it.id in dropIds }
-        commit(newOutbox, newInbox, ledger.filterNot { it.envelopeId in dropIds })
+    /** Remembers which private chats the user deleted; only those may lose their keys. */
+    private fun markDirectChatsDeleted(groupIds: Set<String>) {
+        if (groupIds.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val registry = groupStore.load().filterNot { !it.isChat && it.groupId in groupIds }
+        val deleted = client.listGroups().filter { it.groupId in groupIds }.map { snapshot ->
+            SecureGroupInfo(
+                groupId = snapshot.groupId,
+                name = "",
+                ownerFingerprint = "",
+                createdAt = now,
+                members = snapshot.members.map { SecureGroupMember(it.handle, it.fingerprint) },
+                isChat = false,
+                deletedAt = now
+            )
+        }
+        groupStore.save(registry + deleted)
     }
 
-    /** Group ids that currently have at least one ledger message row. */
-    @Synchronized
-    fun groupIdsWithMessages(): Set<String> =
+    /** A new message in a deleted private chat brings it back into use. */
+    private fun reviveDirectChat(groupId: String) {
         runCatching {
-            messages.load(identityEpoch)
-                .mapNotNull { it.groupId.takeIf(String::isNotBlank) }
-                .toSet()
-        }.getOrDefault(emptySet())
+            val registry = groupStore.load()
+            val kept = registry.filterNot {
+                !it.isChat && it.deletedAt > 0L && it.groupId == groupId
+            }
+            if (kept.size != registry.size) groupStore.save(kept)
+        }
+    }
+
+    /** Groups with a message still to be sent, or received but not yet shown to the user. */
+    private fun groupIdsWithUnfinishedMessages(ledger: List<MlsMessageRecord>): Set<String> =
+        ledger.filter { record ->
+            when (record.direction) {
+                MlsMessageDirection.INBOUND ->
+                    record.state == MlsDeliveryState.DELIVERED && record.plaintext != null
+                MlsMessageDirection.OUTBOUND ->
+                    record.state == MlsDeliveryState.QUEUED ||
+                        record.state == MlsDeliveryState.LORA_SENT
+            }
+        }.map { it.groupId }.toSet()
+
+    /** Every private chat, grouped by person, newest first and then by latest message. */
+    private fun directChatsByPerson(ledger: List<MlsMessageRecord>): List<List<String>> {
+        val lastUse = HashMap<String, Int>()
+        ledger.forEachIndexed { index, record -> lastUse[record.groupId] = index }
+        return client.listGroups()
+            .filter { it.members.size == 2 }
+            .flatMap { it.members }
+            .map { it.handle.lowercase() }
+            .distinct()
+            .map { directGroupIdsFor(it) }
+            .filter { it.isNotEmpty() }
+            .map { ids -> ids.take(1) + ids.drop(1).sortedByDescending { lastUse[it] ?: -1 } }
+    }
+
+    /**
+     * Drops private chats that have been replaced: a third or older chat with the same
+     * person, or one made with a key that person no longer uses. Chats with unfinished
+     * messages wait for a later sync.
+     */
+    @Synchronized
+    fun pruneReplacedDirectChats(): Int {
+        val ledger = messages.load(identityEpoch)
+        val unfinished = groupIdsWithUnfinishedMessages(ledger)
+        val keys = client.listGroups().associate { group ->
+            group.groupId to group.members.map { it.fingerprint.lowercase() }.toSet()
+        }
+        var dropped = 0
+        for (ids in directChatsByPerson(ledger)) {
+            val keep = ids.filter { keys[it] == keys[ids.first()] }
+                .take(SecureGroupStore.MAX_DIRECT_CHATS_PER_PERSON)
+            for (id in ids) {
+                if (id in keep || id in unfinished) continue
+                purgeConversation(groupId = id)
+                if (dropConversationKeys(groupId = id)) dropped++
+            }
+        }
+        return dropped
+    }
+
+    /**
+     * Private chats whose keys may be dropped to make room, best candidate first:
+     * replaced duplicates, then conversations the user deleted (oldest first). A chat
+     * in use and a group chat are never listed.
+     */
+    @Synchronized
+    fun reclaimableChatIds(): List<String> {
+        val ledger = messages.load(identityEpoch)
+        val unfinished = groupIdsWithUnfinishedMessages(ledger)
+        val live = client.listGroups().map { it.groupId }.toSet()
+        val duplicates = directChatsByPerson(ledger).flatMap { it.drop(1) }
+        val deleted = groupStore.load()
+            .filter { !it.isChat && it.deletedAt > 0L }
+            .sortedBy { it.deletedAt }
+            .map { it.groupId }
+        return (duplicates + deleted).distinct().filter { it in live && it !in unfinished }
+    }
 
     @Synchronized
     fun markDelivered(envelopeId: String): Boolean {

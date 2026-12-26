@@ -230,28 +230,106 @@ fn legacy_v1_state_still_imports() {
 }
 
 #[test]
-fn new_private_chat_replaces_old_direct_group() {
+fn newest_private_chat_is_preferred_and_old_one_stays_readable() {
     let mut alice = MlsClient::new("#alice").unwrap();
     let mut bob = MlsClient::new("#bob").unwrap();
     let start1 = alice
         .create_group(&bob.create_key_package().unwrap())
         .unwrap();
     bob.process_incoming(&start1.welcome).unwrap();
-    assert_eq!(bob.list_groups().len(), 1);
-    assert_eq!(bob.list_groups()[0].group_id, start1.group_id);
+    let late = alice.encrypt_for(&start1.group_id, b"late").unwrap();
 
     alice.drop_group(&start1.group_id).unwrap();
     let start2 = alice
         .create_group(&bob.create_key_package().unwrap())
         .unwrap();
-    assert_ne!(start1.group_id, start2.group_id);
-    let joined = bob.process_incoming(&start2.welcome).unwrap();
-    assert_eq!(joined.kind, "welcome");
-    assert_eq!(joined.group_id, start2.group_id);
+    bob.process_incoming(&start2.welcome).unwrap();
+    assert_eq!(bob.direct_group_for("#Alice"), Some(start2.group_id.clone()));
+    // A message already on its way in the old chat is not lost.
+    assert_eq!(bob.process_incoming(&late).unwrap().plaintext, b"late");
+    let reply = bob.encrypt_for(&start2.group_id, b"newest").unwrap();
+    assert_eq!(alice.process_incoming(&reply).unwrap().plaintext, b"newest");
+}
+
+#[test]
+fn both_people_starting_a_chat_at_once_can_still_talk() {
+    let mut alice = MlsClient::new("#alice").unwrap();
+    let mut bob = MlsClient::new("#bob").unwrap();
+    let alice_kp = alice.create_key_package().unwrap();
+    let bob_kp = bob.create_key_package().unwrap();
+    let from_alice = alice.create_group(&bob_kp).unwrap();
+    let from_bob = bob.create_group(&alice_kp).unwrap();
+    alice.process_incoming(&from_bob.welcome).unwrap();
+    bob.process_incoming(&from_alice.welcome).unwrap();
+
+    for round in 0..3 {
+        let a_chat = alice.direct_group_for("#bob").unwrap();
+        let b_chat = bob.direct_group_for("#alice").unwrap();
+        let text = format!("round {round}").into_bytes();
+        let to_bob = alice.encrypt_for(&a_chat, &text).unwrap();
+        let to_alice = bob.encrypt_for(&b_chat, &text).unwrap();
+        assert_eq!(bob.process_incoming(&to_bob).unwrap().plaintext, text);
+        assert_eq!(alice.process_incoming(&to_alice).unwrap().plaintext, text);
+    }
+}
+
+#[test]
+fn forged_welcome_changes_nothing() {
+    let mut alice = MlsClient::new("#alice").unwrap();
+    let mut bob = MlsClient::new("#bob").unwrap();
+    let real = alice
+        .create_group(&bob.create_key_package().unwrap())
+        .unwrap();
+    let alice_fp = alice.identity().fingerprint.clone();
+    bob.process_incoming_from(&real.welcome, "#alice", &alice_fp)
+        .unwrap();
+
+    // Mallory's modified app calls itself "#alice", but the relay reports "#mallory".
+    let mut mallory = MlsClient::new("#alice").unwrap();
+    let mallory_fp = mallory.identity().fingerprint.clone();
+    let kp = bob.create_key_package().unwrap();
+    let forged = mallory.create_group(&kp).unwrap();
+    for (handle, fingerprint) in [
+        ("#mallory", mallory_fp.as_str()),
+        ("#alice", alice_fp.as_str()),
+        ("#alice", ""),
+        ("", mallory_fp.as_str()),
+    ] {
+        assert!(bob
+            .process_incoming_from(&forged.welcome, handle, fingerprint)
+            .is_err());
+    }
     assert_eq!(bob.list_groups().len(), 1);
-    assert_eq!(bob.list_groups()[0].group_id, start2.group_id);
-    let ct = alice.encrypt_for(&start2.group_id, b"newest").unwrap();
-    assert_eq!(bob.process_incoming(&ct).unwrap().plaintext, b"newest");
+    assert_eq!(bob.direct_group_for("#alice"), Some(real.group_id.clone()));
+    let ct = alice.encrypt_for(&real.group_id, b"still me").unwrap();
+    assert_eq!(
+        bob.process_incoming_from(&ct, "#alice", &alice_fp)
+            .unwrap()
+            .plaintext,
+        b"still me"
+    );
+}
+
+#[test]
+fn forged_sender_name_does_not_use_up_the_real_message() {
+    let mut alice = MlsClient::new("#alice").unwrap();
+    let mut bob = MlsClient::new("#bob").unwrap();
+    let start = alice
+        .create_group(&bob.create_key_package().unwrap())
+        .unwrap();
+    bob.process_incoming(&start.welcome).unwrap();
+    let alice_fp = alice.identity().fingerprint.clone();
+    let ct = alice.encrypt_for(&start.group_id, b"hello").unwrap();
+    assert!(bob.process_incoming_from(&ct, "#carol", &alice_fp).is_err());
+    assert!(bob
+        .process_incoming_from(&ct, "#alice", &"0".repeat(64))
+        .is_err());
+    assert_eq!(
+        bob.process_incoming_from(&ct, "#alice", &alice_fp)
+            .unwrap()
+            .plaintext,
+        b"hello"
+    );
 }
 
 #[test]
