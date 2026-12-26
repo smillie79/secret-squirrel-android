@@ -2,6 +2,8 @@
 
 **Status:** draft for the 0.2.8 local-first preview (directory search is live; the message relay and transport are not implemented yet).
 
+**0.4.1 update — MLS messaging and group chats (26 Dec 2026):** encrypted one-to-one text messaging and multi-person MLS group chats (RFC 9420, OpenMLS 0.9.2; up to 16 members per group, up to 8 encrypted chats per identity) are live over the `secret.comsend.com.au` relay. Undelivered ciphertext envelopes expire after 7 days. Group names are chosen locally and never sent to the relay. From 0.4.1, MLS group state and ratchets are stored on the phone in a Rust-owned transactional SQLCipher database; its random 32-byte database key is wrapped by Android Keystore AES-256-GCM, and the 0.4.0 sealed state blob is migrated once and deleted. **Group membership is inferable from envelope fan-out:** the relay sees one envelope per recipient per group message (from/to handles, size and timing), so it can tell which handles belong to a group, roughly how many members it has and when membership changes, even though it cannot read message content, group names or MLS keys.
+
 **Friends only and invite links (0.2.5):** the threat is an unsolicited connection, message or call from someone the user has not chosen. Controls:
 
 - **Friends only is on by default.** Only a contact marked `isFriend` or admitted through an active invite (`invited`) may start a chat or call; blocked always wins. Existing contacts load as friends on upgrade so upgrades are not cut off. Discovery switches only make a user findable and never bypass Friends only.
@@ -83,6 +85,7 @@
 
 - End-to-end encryption does not hide traffic analysis, IP addresses from the relay or TURN server, or device-level compromise.
 - A relay can observe that a connection exists and approximate message sizes and timing, even when content is encrypted.
+- **Group membership is inferable from envelope fan-out.** For every group message the relay delivers one envelope per recipient, so it sees the from/to handles, sizes and timing and can infer which handles belong to a group, roughly group size and membership changes. Group names are local-only and never sent; message content and MLS keys are opaque to the relay.
 - Push services may see device tokens and wake times; this is why self-hosted UnifiedPush is preferred.
 - No claim of plausible deniability or anonymity against a global passive adversary in the first release.
 - No Tor or VPN integration in the first release.
