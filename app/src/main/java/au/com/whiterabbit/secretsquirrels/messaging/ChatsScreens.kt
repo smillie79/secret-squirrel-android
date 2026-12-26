@@ -695,7 +695,7 @@ internal fun MainActivity.messageView(m: Message): View {
         if (m.outgoing) {
             val statusLabel = secureTextStateLabel(m.state)
             val statusIcon = when (m.state) {
-                "relay_accepted" -> R.drawable.ss_sent
+                "relay_accepted", "lora_sent" -> R.drawable.ss_sent
                 "delivered", "read" -> R.drawable.ss_read
                 else -> R.drawable.ss_timer
             }

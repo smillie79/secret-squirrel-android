@@ -20,14 +20,15 @@ internal fun MainActivity.renderTopSecret(): LinearLayout {
     return screenScaffold("Top Secret") { col ->
         col.addView(Ui.body(
             this,
-            "Top Secret routes your conversations over Tor — with Tor built into the app, so there is no Orbot to install or start. " +
-                "Your IP address is hidden from the relay and the other person.",
+            "Top Secret is the planned Tor route, with Tor built into the app — no Orbot to install or start. " +
+                "This build starts the embedded Tor client and shows its status, but onion-gateway routing is not connected yet: " +
+                "messages still use the standard internet route and your IP is not hidden yet.",
             14f
         ))
         col.addView(Ui.muted(
             this,
-            "What it does not hide: Tor sees circuit metadata, and the onion gateway still sees timing, message size and the access token. " +
-                "There are no push notifications in Top Secret — the app must be open to receive.",
+            "Once onion-gateway routing is connected, what it will not hide: Tor sees circuit metadata, and the onion gateway still sees " +
+                "timing, message size and the access token. There are no push notifications in Top Secret — the app must be open to receive.",
             12f
         ).apply { setPadding(0, dp(6), 0, dp(10)) })
 
@@ -39,7 +40,7 @@ internal fun MainActivity.renderTopSecret(): LinearLayout {
         val consent = Ui.card(this, 8)
         consent.addView(settingSwitchRow(
             "Top Secret (embedded Tor)",
-            "Off by default. Turning it on starts the embedded Tor client.",
+            "Off by default. Turning it on starts the embedded Tor client only; message routing over Tor is not connected yet.",
             enabled
         ) { checked ->
             TopSecretBridge.setEnabled(this, checked)
@@ -50,12 +51,19 @@ internal fun MainActivity.renderTopSecret(): LinearLayout {
         val status = Ui.card(this, 14)
         status.addView(Ui.heading(this, "Status", 16f))
         status.addView(Ui.body(this, TopSecretBridge.status(this), 14f).apply { setPadding(0, dp(4), 0, 0) })
+        if (enabled) {
+            status.addView(Ui.muted(
+                this,
+                "Not routing yet: messages still use the standard internet route, so your IP is not hidden from the relay.",
+                12f
+            ).apply { setPadding(0, dp(4), 0, 0) })
+        }
         col.addView(status)
 
         col.addView(Ui.muted(
             this,
-            "0.3.4 testing slice: this build starts the embedded Tor client and shows its status. " +
-                "Routing Top Secret conversations through the onion gateway is the next step.",
+            "Testing slice: this build starts the embedded Tor client and shows its status. " +
+                "Routing Top Secret conversations through the onion gateway is not connected yet.",
             12f
         ).apply { setPadding(0, dp(12), 0, 0) })
     }
@@ -65,5 +73,6 @@ internal fun MainActivity.renderTopSecret(): LinearLayout {
 internal fun MainActivity.topSecretSettingsValue(): String = when {
     !TopSecretBridge.available -> "Unavailable"
     !TopSecretBridge.isEnabled(this) -> "Off"
-    else -> TopSecretBridge.phase(this).lowercase().replaceFirstChar { it.uppercase() }
+    else -> TopSecretBridge.phase(this).lowercase().replaceFirstChar { it.uppercase() } +
+        " (not routing yet)"
 }

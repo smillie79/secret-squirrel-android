@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Base64
 import au.com.whiterabbit.secretsquirrels.lora.LoraProtocol
 import au.com.whiterabbit.secretsquirrels.lora.LoraRadio
+import au.com.whiterabbit.secretsquirrels.lora.SecureRoutePolicy
 import au.com.whiterabbit.secretsquirrels.lora.SecureRouteStore
 import au.com.whiterabbit.secretsquirrels.transport.SecureGroupMemberInfo
 import au.com.whiterabbit.secretsquirrels.transport.SecureGroupResult
@@ -40,6 +41,7 @@ internal class SecureTextTransportImpl(
         const val IDENTITY_EPOCH = 2L
         const val MESSAGES_DB = "ss_secure_text_internet_messages.db"
         private const val MAX_TEXT_BYTES = 4096
+        private const val LORA_RETRY_MS = 60_000L
         private val FINGERPRINT = Regex("[0-9a-f]{64}")
         private val HANDLE = Regex("^#[a-z0-9]{4,32}$")
         private const val FILE_PREFIX = "ss_secure_text_"
@@ -181,7 +183,7 @@ internal class SecureTextTransportImpl(
             }
             try {
                 val group = ensureGroup(session, normalized, normalizedPeer, expected)
-                runCatching { flushOutbox(session, normalized) }
+                runCatching { flushOutbox(session, normalized, context) }
                 return SecureTextPairResult(
                     ok = true,
                     localFingerprint = group.localFingerprint,
@@ -470,7 +472,7 @@ internal class SecureTextTransportImpl(
                     // Pending UI import is best-effort; the encrypted ledger remains intact.
                 }
                 try {
-                    outboundSent = flushOutbox(session, normalized)
+                    outboundSent = flushOutbox(session, normalized, context)
                 } catch (_: Exception) {
                     if (syncError == null) {
                         syncError = "Messages are queued on this phone. Delivery could not be confirmed yet."
@@ -524,7 +526,7 @@ internal class SecureTextTransportImpl(
                     runCatching { session.markRead(id) }
                 }
                 val sendError = if (session.outboxEnvelopes().isNotEmpty()) {
-                    runCatching { flushOutbox(session, normalized) }.isFailure
+                    runCatching { flushOutbox(session, normalized, context) }.isFailure
                 } else {
                     false
                 }
@@ -739,7 +741,7 @@ internal class SecureTextTransportImpl(
                     )
                 )
                 session.saveGroupRegistry(registry)
-                flushOutbox(session, normalized)
+                flushOutbox(session, normalized, context)
                 return SecureGroupResult(
                     true,
                     start.groupId,
@@ -816,7 +818,7 @@ internal class SecureTextTransportImpl(
                     members = registry[index].members + SecureGroupMember(peerHandle, row.fingerprint)
                 )
                 session.saveGroupRegistry(registry)
-                flushOutbox(session, normalized)
+                flushOutbox(session, normalized, context)
                 return SecureGroupResult(true, groupId, "Added $peerHandle.")
             } catch (error: SecurityException) {
                 return SecureGroupResult(false, message = error.message ?: "Security code mismatch.")
@@ -870,7 +872,7 @@ internal class SecureTextTransportImpl(
                     members = registry[index].members.filterNot { it.handle.equals(target, ignoreCase = true) }
                 )
                 session.saveGroupRegistry(registry)
-                flushOutbox(session, normalized)
+                flushOutbox(session, normalized, context)
                 return SecureGroupResult(true, groupId, "Removed $target.")
             } catch (error: IllegalStateException) {
                 return SecureGroupResult(false, message = error.message ?: "Could not remove the member.")
@@ -906,7 +908,7 @@ internal class SecureTextTransportImpl(
                 }
                 registry.removeAt(index)
                 session.saveGroupRegistry(registry)
-                flushOutbox(session, normalized)
+                flushOutbox(session, normalized, context)
                 return SecureGroupResult(true, groupId, "Left the group. The remaining members confirm the removal on their next sync.")
             } catch (error: IllegalStateException) {
                 return SecureGroupResult(false, message = error.message ?: "Could not leave the group.")
@@ -945,7 +947,7 @@ internal class SecureTextTransportImpl(
                     )
                     session.saveGroupRegistry(registry)
                 }
-                flushOutbox(session, normalized)
+                flushOutbox(session, normalized, context)
                 return SecureGroupResult(true, groupId, "Group updated.")
             } catch (error: IllegalStateException) {
                 return SecureGroupResult(false, message = error.message ?: "Could not update the group.")
@@ -987,7 +989,7 @@ internal class SecureTextTransportImpl(
                     return SecureTextQueueResult(false, message = "This group has no other members.")
                 }
                 val envelopes = session.encryptForGroup(groupId, plain, recipients, identity.fingerprint)
-                flushOutbox(session, normalized)
+                flushOutbox(session, normalized, context)
                 return SecureTextQueueResult(
                     ok = true,
                     envelopeId = envelopes.firstOrNull()?.id ?: "",
@@ -1073,11 +1075,29 @@ internal class SecureTextTransportImpl(
         else -> "Could not reach the secure messaging service. Check your internet connection."
     }
 
-    private fun flushOutbox(session: MlsMessaging, handle: String): Int {
+    private fun flushOutbox(session: MlsMessaging, handle: String, context: Context): Int {
+        val policy = SecureRouteStore.get(context)
+        val loraConnected = LoraRadio.phase == LoraRadio.Phase.CONNECTED
         var sent = 0
         for (envelope in session.outboxEnvelopes()) {
+            val state = session.messageState(envelope.id)
+            if (state == MlsDeliveryState.DELIVERED || state == MlsDeliveryState.READ) {
+                // A delivery receipt already confirmed this message; release the outbox entry.
+                session.discardOutbox(envelope.id)
+                continue
+            }
             when (envelope.route) {
                 MlsEnvelope.ROUTE_LORA -> {
+                    // Back off retransmission of an application text already handed to the
+                    // radio; a control receipt has no ledger state and is not retried here.
+                    if (state == MlsDeliveryState.LORA_SENT) {
+                        val lastAttempt = session.messageAttemptMs(envelope.id)
+                        if (lastAttempt > 0L &&
+                            System.currentTimeMillis() - lastAttempt < LORA_RETRY_MS
+                        ) {
+                            continue
+                        }
+                    }
                     if (sendViaLoRa(session, envelope)) {
                         sent++
                         continue
@@ -1090,7 +1110,9 @@ internal class SecureTextTransportImpl(
                         sendViaRelay(session, handle, envelope)
                         sent++
                     } catch (error: Exception) {
-                        if (envelope.kind == MlsEnvelope.KIND_APPLICATION &&
+                        val eligible = envelope.kind == MlsEnvelope.KIND_APPLICATION &&
+                            session.canDeliverOverLoRa(envelope.id)
+                        if (BearerRouter.canFallbackToLoRa(policy, loraConnected, eligible) &&
                             sendViaLoRa(session, envelope)
                         ) {
                             sent++
@@ -1129,11 +1151,18 @@ internal class SecureTextTransportImpl(
         }
         if (wire.size > LoraProtocol.MAX_PAYLOAD) return false
         if (!LoraRadio.sendRawPayload(wire)) return false
-        return session.ackOutbox(envelope.id, "lora:${System.currentTimeMillis()}")
+        // Hand-off to the local radio is not relay acceptance or delivery. Application
+        // texts stay in the outbox as LORA_SENT until a delivery receipt arrives (or the
+        // policy falls back to the relay); receipts have no ledger row and are removed here.
+        if (session.messageState(envelope.id) == null) {
+            return session.discardOutbox(envelope.id)
+        }
+        return session.markLoRaSent(envelope.id)
     }
 
     private fun stateName(state: MlsDeliveryState): String = when (state) {
         MlsDeliveryState.QUEUED -> "queued"
+        MlsDeliveryState.LORA_SENT -> "lora_sent"
         MlsDeliveryState.RELAY_ACCEPTED -> "relay_accepted"
         MlsDeliveryState.DELIVERED -> "delivered"
         MlsDeliveryState.READ -> "read"

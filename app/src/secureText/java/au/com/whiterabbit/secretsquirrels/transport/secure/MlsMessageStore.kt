@@ -11,6 +11,8 @@ import java.io.File
 /** Explicit local delivery/presentation states for secure text messages. */
 enum class MlsDeliveryState {
     QUEUED,
+    /** Handed to the connected LoRa radio; awaiting the recipient's delivery receipt. */
+    LORA_SENT,
     RELAY_ACCEPTED,
     DELIVERED,
     READ
@@ -44,7 +46,9 @@ internal data class MlsMessageRecord(
     val relayId: String = "",
     val plaintext: ByteArray? = null,
     /** MLS group id for multi-person/group chat messages; empty for legacy 1:1 rows. */
-    val groupId: String = ""
+    val groupId: String = "",
+    /** Last local LoRa hand-off attempt (ms); used to back off retries until a receipt arrives. */
+    val lastAttemptMs: Long = 0L
 ) {
     init {
         require(route in MlsEnvelope.ROUTES) { "unsupported secure-text route: $route" }
@@ -58,6 +62,7 @@ internal data class MlsMessageRecord(
         put("state", state.name)
         put("relay_id", relayId)
         put("group_id", groupId)
+        put("last_attempt_ms", lastAttemptMs)
         if (plaintext != null) {
             put("plaintext_b64", Base64.encodeToString(plaintext, Base64.NO_WRAP))
         }
@@ -80,7 +85,8 @@ internal data class MlsMessageRecord(
                 state = MlsDeliveryState.valueOf(obj.getString("state")),
                 relayId = obj.optString("relay_id", ""),
                 plaintext = plain,
-                groupId = obj.optString("group_id", "")
+                groupId = obj.optString("group_id", ""),
+                lastAttemptMs = obj.optLong("last_attempt_ms", 0L)
             )
         }
     }
