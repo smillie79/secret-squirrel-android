@@ -395,6 +395,15 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        SecureSyncWake.onWake = {
+            uiHandler.post {
+                if (!isFinishing && !isDestroyed && cleanupBlocked == null && hasIdentity &&
+                    sessionUnlocked && data.settings.onboardingDone
+                ) {
+                    scheduleSecureSync()
+                }
+            }
+        }
         uiHandler.removeCallbacks(expiryTicker)
         uiHandler.post(expiryTicker)
         if (cleanupBlocked == null && data.settings.onboardingDone && data.settings.appLockEnabled && !sessionUnlocked &&
@@ -422,6 +431,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        SecureSyncWake.onWake = null
         uiHandler.removeCallbacks(expiryTicker)
         if (!suppressLockOnce && !isChangingConfigurations && data.settings.appLockEnabled && data.settings.onboardingDone) {
             sessionUnlocked = false

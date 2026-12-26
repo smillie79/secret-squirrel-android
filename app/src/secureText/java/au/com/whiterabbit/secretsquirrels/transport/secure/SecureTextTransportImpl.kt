@@ -38,7 +38,8 @@ internal class SecureTextTransportImpl(
     private val relay: RelayApi,
     private val keyAlias: String = MlsKeystore.DEFAULT_ALIAS,
     private val loraConnected: () -> Boolean = { LoraRadio.phase == LoraRadio.Phase.CONNECTED },
-    private val loraSend: (ByteArray) -> Boolean = { LoraRadio.sendRawPayload(it) }
+    private val loraSend: (ByteArray) -> Boolean = { LoraRadio.sendRawPayload(it) },
+    private val autoCommitProposals: Boolean = true
 ) : SecureTextTransport {
     companion object {
         const val IDENTITY_EPOCH = 2L
@@ -328,20 +329,48 @@ internal class SecureTextTransportImpl(
                         // Inbox/flush errors below report connectivity; a paired user can still send.
                     }
                 }
-                if (snapshotBefore != null) {
-                    for (member in snapshotBefore.members) {
-                        val key = member.handle.lowercase()
-                        if (key in allowed) paired.add(SecureTextPeer(member.handle.lowercase(), member.fingerprint))
-                    }
-                }
-                // Group chat members are allowed senders for their group messages.
+                // Current direct-chat MLS leaves are authoritative for paired contacts.
+                // Re-reading them on every sync means a Welcome consumed by a background
+                // wakeup still reaches the UI as a key change (and clears Verified) even
+                // when no new message arrives and the user has not replied.
+                val directPeerFingerprints = LinkedHashMap<String, String>()
+                val registryChatGroups = runCatching { session.groupRegistry() }
+                    .getOrElse { emptyList() }
+                    .filter { it.isChat }
+                    .map { it.groupId }
+                    .toSet()
                 runCatching {
                     for (group in session.listGroups()) {
-                        for (member in group.members) {
+                        val others = group.members.filter {
+                            !it.handle.equals(normalized, ignoreCase = true) && it.handle.isNotBlank()
+                        }
+                        val isDirect = group.members.size == 2 && others.size == 1 &&
+                            group.groupId !in registryChatGroups &&
+                            !session.isGroupChatGroup(group.groupId)
+                        if (isDirect) {
+                            val member = others.single()
                             val key = member.handle.lowercase()
-                            if (key != normalized && key.isNotBlank()) allowed.putIfAbsent(key, member.fingerprint)
+                            val fingerprint = member.fingerprint.lowercase()
+                            if (key in allowed && FINGERPRINT.matches(fingerprint)) {
+                                directPeerFingerprints[key] = fingerprint
+                                allowed[key] = fingerprint
+                            }
+                        } else {
+                            // Group chat members are allowed senders for their group messages.
+                            for (member in group.members) {
+                                val key = member.handle.lowercase()
+                                val fingerprint = member.fingerprint.lowercase()
+                                if (key != normalized && key.isNotBlank() &&
+                                    FINGERPRINT.matches(fingerprint)
+                                ) {
+                                    allowed.putIfAbsent(key, fingerprint)
+                                }
+                            }
                         }
                     }
+                }
+                for ((peerHandle, fingerprint) in directPeerFingerprints) {
+                    paired.add(SecureTextPeer(peerHandle, fingerprint))
                 }
 
                 val relayRows = try {
@@ -484,6 +513,17 @@ internal class SecureTextTransportImpl(
                         }
                     } catch (_: Exception) {
                         pendingAcks++
+                    }
+                }
+                // The owner confirms pending departures/other proposals on every sync,
+                // including background wakeups and recovery from an earlier lost event.
+                if (autoCommitProposals) {
+                    runCatching {
+                        for (event in commitPendingOwnedGroups(session, normalized)) {
+                            groupEvents.add(
+                                SecureTextGroupEvent(event.groupId, event.kind, event.from, event.epoch)
+                            )
+                        }
                     }
                 }
                 // Return messages that a background sync already drained into the encrypted
@@ -671,6 +711,54 @@ internal class SecureTextTransportImpl(
         val events: List<MlsMessaging.GroupEvent>,
         val removedGroupIds: Set<String>
     )
+
+    /**
+     * Runs on every sync (foreground or background): an owner commits any pending
+     * proposals, including a member's leave proposal, so a group cannot stay stuck
+     * waiting for a UI event that a background wake already consumed.
+     */
+    private fun commitPendingOwnedGroups(
+        session: MlsMessaging,
+        handle: String
+    ): List<MlsMessaging.GroupEvent> {
+        val identity = session.identity()
+        val registry = session.groupRegistry().toMutableList()
+        val events = ArrayList<MlsMessaging.GroupEvent>()
+        var changed = false
+        for (index in registry.indices) {
+            val info = registry[index]
+            if (!info.isChat || info.ownerFingerprint != identity.fingerprint) continue
+            val change = try {
+                session.commitPendingGroup(info.groupId)
+            } catch (_: Exception) {
+                continue
+            }
+            val after = try {
+                session.snapshotGroup(info.groupId)
+            } catch (_: Exception) {
+                continue
+            }
+            val others = after.members
+                .map { it.handle.lowercase() }
+                .filter { it.isNotBlank() && it != handle }
+                .distinct()
+            if (others.isNotEmpty()) {
+                session.queueOutgoingMany(
+                    others,
+                    MlsEnvelope.KIND_COMMIT,
+                    change.commit,
+                    identity.fingerprint
+                )
+            }
+            registry[index] = info.copy(
+                members = after.members.map { SecureGroupMember(it.handle, it.fingerprint) }
+            )
+            changed = true
+            events.add(MlsMessaging.GroupEvent(info.groupId, "commit", handle, change.epoch.toLong()))
+        }
+        if (changed) session.saveGroupRegistry(registry)
+        return events
+    }
 
     private fun refreshGroupRegistry(
         session: MlsMessaging,

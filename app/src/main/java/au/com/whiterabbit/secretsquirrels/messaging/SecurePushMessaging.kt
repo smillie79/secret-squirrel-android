@@ -16,6 +16,7 @@ import au.com.whiterabbit.secretsquirrels.MainActivity
 import au.com.whiterabbit.secretsquirrels.R
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextBridge
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextPeer
+import au.com.whiterabbit.secretsquirrels.transport.SecureTextSyncResult
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
@@ -26,12 +27,49 @@ import java.util.concurrent.Executors
  * the content-free FCM wake path. Only opaque relay envelopes are fetched and
  * decrypted on-device; notifications never show message content.
  */
+/** Lets a background wake ask an already-open UI to re-sync/pick up key changes. */
+internal object SecureSyncWake {
+    @Volatile
+    var onWake: (() -> Unit)? = null
+
+    fun notifyUi() {
+        runCatching { onWake?.invoke() }
+    }
+}
+
 internal object SecureBackgroundSync {
     private const val CHANNEL_MESSAGES = "ss_secure_messages"
     private const val NOTIFICATION_MESSAGE = 4102
     private val lock = Any()
 
-    fun syncAndNotify(context: Context) {
+    internal fun syncAndNotify(context: Context) {
+        runSync(
+            context,
+            sync = { appContext, handle, readReceipts, peers ->
+                SecureTextBridge.sync(appContext, handle, readReceipts, peers)
+            }
+        )
+        runCatching { SecurePushRegistrar.ensureRegistered(context.applicationContext) }
+    }
+
+    /**
+     * Shared body for FCM wakes and the periodic job. The transport sync itself
+     * confirms pending owner group proposals on every pass; this wrapper preserves
+     * paired-contact fingerprints across the background boundary and wakes an open
+     * UI so a new unchecked key clears the Verified shield without a reply.
+     */
+    internal fun runSync(
+        context: Context,
+        sync: (
+            Context,
+            String,
+            Boolean,
+            List<SecureTextPeer>
+        ) -> SecureTextSyncResult,
+        syncBlocks: (Context, String, List<String>) -> Boolean = { appContext, handle, blocked ->
+            SecureTextBridge.syncBlocks(appContext, handle, blocked)
+        }
+    ) {
         synchronized(lock) {
             try {
                 val appContext = context.applicationContext
@@ -39,13 +77,19 @@ internal object SecureBackgroundSync {
                 val config = SecureSyncConfigStore.load(appContext) ?: return
                 if (config.handle.isBlank() || !SecureTextBridge.available) return
                 val peers = config.peers.map { SecureTextPeer(it.first, it.second) }
-                val result = SecureTextBridge.sync(
+                val result = sync(
                     appContext,
                     config.handle,
                     config.readReceipts,
                     peers
                 )
-                SecureTextBridge.syncBlocks(appContext, config.handle, config.blocked)
+                if (result.pairedPeers.isNotEmpty()) {
+                    SecureSyncConfigStore.mergePeers(
+                        appContext,
+                        result.pairedPeers.map { it.handle to it.fingerprint }
+                    )
+                }
+                syncBlocks(appContext, config.handle, config.blocked)
                 val already = SecureSyncConfigStore.notifiedIds(appContext)
                 val fresh = result.inbound
                     .map { it.envelopeId }
@@ -55,11 +99,13 @@ internal object SecureBackgroundSync {
                     SecureSyncConfigStore.markNotified(appContext, fresh)
                     notifyNewMessages(appContext, fresh.size)
                 }
+                if (result.pairedPeers.isNotEmpty() || result.groupEvents.isNotEmpty()) {
+                    SecureSyncWake.notifyUi()
+                }
             } catch (_: Exception) {
                 // Transient network/storage failure; the next wake or job retries.
             }
         }
-        runCatching { SecurePushRegistrar.ensureRegistered(context.applicationContext) }
     }
 
     private fun createChannel(context: Context) {

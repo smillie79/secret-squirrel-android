@@ -1067,7 +1067,8 @@ class MlsMessaging(
         val peer = peerHandle?.trim()?.lowercase().orEmpty()
         val group = groupId?.trim().orEmpty()
         if (peer.isBlank() && group.isBlank()) return 0
-        val chatGroups = runCatching { groupStore.load() }.getOrElse { emptyList() }
+        val existingRegistry = runCatching { groupStore.load() }.getOrElse { emptyList() }
+        val chatGroups = existingRegistry
             .filter { it.isChat }
             .map { it.groupId }
             .toSet()
@@ -1083,6 +1084,9 @@ class MlsMessaging(
         } else {
             emptySet()
         }
+        val dropGroupIds = LinkedHashSet<String>()
+        if (group.isNotBlank()) dropGroupIds.add(group)
+        dropGroupIds.addAll(directGroups)
         val ledger = messages.load(identityEpoch)
         val dropIds = HashSet<String>()
         val kept = ledger.filterNot { record ->
@@ -1102,13 +1106,27 @@ class MlsMessaging(
         val oldInbox = inbox.load(identityEpoch)
         val newOutbox = oldOutbox.filterNot { it.id in dropIds }
         val newInbox = oldInbox.filterNot { it.id in dropIds }
-        if (kept.size == ledger.size && newOutbox.size == oldOutbox.size &&
-            newInbox.size == oldInbox.size
+        var removedMessages = 0
+        if (kept.size != ledger.size || newOutbox.size != oldOutbox.size ||
+            newInbox.size != oldInbox.size
         ) {
-            return 0
+            commit(newOutbox, newInbox, kept)
+            removedMessages = ledger.size - kept.size
         }
-        commit(newOutbox, newInbox, kept)
-        return ledger.size - kept.size
+        // Deleting a chat must also release its local MLS group so the encrypted-chat
+        // slot is reusable (8-chat limit counts live MLS groups, not chat history).
+        for (gid in dropGroupIds) {
+            runCatching { client.dropGroup(gid) }
+        }
+        val keptRegistry = existingRegistry.filterNot { info ->
+            info.groupId in dropGroupIds ||
+                (peer.isNotBlank() && !info.isChat && group.isBlank() &&
+                    info.members.any { it.handle.equals(peer, ignoreCase = true) })
+        }
+        if (keptRegistry.size != existingRegistry.size) {
+            groupStore.save(keptRegistry)
+        }
+        return removedMessages
     }
 
     @Synchronized

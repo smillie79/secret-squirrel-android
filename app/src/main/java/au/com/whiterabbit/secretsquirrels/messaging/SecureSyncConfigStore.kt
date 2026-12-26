@@ -49,6 +49,40 @@ object SecureSyncConfigStore {
             .edit(commit = true) { putStringSet(PREF_NOTIFIED, merged) }
     }
 
+    /**
+     * Background wakeups can observe a contact's new MLS key before the UI vault is
+     * unlocked. Persist those observed fingerprints for existing contacts so later
+     * background syncs authenticate the new leaf and the UI can clear Verified on
+     * its next sync without waiting for a reply.
+     */
+    fun mergePeers(context: Context, updates: List<Pair<String, String>>): Boolean {
+        if (updates.isEmpty()) return true
+        val config = load(context) ?: return false
+        val byHandle = HashMap<String, String>()
+        for ((rawHandle, rawFingerprint) in updates) {
+            val handle = rawHandle.trim().lowercase()
+            val fingerprint = rawFingerprint.trim().lowercase()
+            if (Regex("^#[a-z0-9]{4,32}$").matches(handle) &&
+                Regex("[0-9a-f]{64}").matches(fingerprint)
+            ) {
+                byHandle[handle] = fingerprint
+            }
+        }
+        if (byHandle.isEmpty()) return true
+        var changed = false
+        val merged = config.peers.map { (handle, current) ->
+            val observed = byHandle[handle.trim().lowercase()]
+            if (observed != null && observed != current) {
+                changed = true
+                handle to observed
+            } else {
+                handle to current
+            }
+        }
+        if (!changed) return true
+        return save(context, config.copy(peers = merged))
+    }
+
     private fun keyStore(): KeyStore =
         KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 

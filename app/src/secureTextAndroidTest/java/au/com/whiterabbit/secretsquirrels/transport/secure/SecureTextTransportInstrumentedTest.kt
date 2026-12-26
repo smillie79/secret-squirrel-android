@@ -6,6 +6,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import au.com.whiterabbit.secretsquirrels.lora.SecureRoutePolicy
 import au.com.whiterabbit.secretsquirrels.lora.SecureRouteStore
+import au.com.whiterabbit.secretsquirrels.messaging.SecureBackgroundSync
+import au.com.whiterabbit.secretsquirrels.messaging.SecureSyncConfig
+import au.com.whiterabbit.secretsquirrels.messaging.SecureSyncConfigStore
+import au.com.whiterabbit.secretsquirrels.messaging.SecureSyncWake
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextPeer
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -676,5 +680,174 @@ class SecureTextTransportInstrumentedTest {
         } finally {
             afterLeave.close()
         }
+    }
+
+    @Test
+    fun ownerCommitsPendingDepartureOnEverySyncEvenAfterBackgroundEventLoss() {
+        val fx = createThreePersonGroup()
+        val epochBefore = transportA.groups(contextA, handleA).single { it.groupId == fx.gid }.epoch
+        val left = transportB.leaveGroup(contextB, handleB, fx.gid)
+        assertTrue(left.message, left.ok)
+
+        // Simulate a 0.4.5 background wake that drained the leave Proposal but threw
+        // away the resulting group event, leaving the departure unconfirmed.
+        val eventDroppingOwner = SecureTextTransportImpl(
+            relay, keyAliasA, autoCommitProposals = false
+        )
+        val stale = eventDroppingOwner.sync(
+            contextA, handleA, readReceiptsEnabled = false,
+            peers = listOf(SecureTextPeer(handleB, fx.fpB), SecureTextPeer(handleC, fx.fpC))
+        )
+        assertTrue(stale.message, stale.ok)
+        assertTrue(
+            transportA.groups(contextA, handleA).single { it.groupId == fx.gid }
+                .members.any { it.handle == handleB }
+        )
+
+        assertTrue(
+            SecureSyncConfigStore.save(
+                contextA,
+                SecureSyncConfig(handleA, false, listOf(handleB to fx.fpB, handleC to fx.fpC))
+            )
+        )
+        // Normal background sync has no new inbox rows, but still checks every owned
+        // group for unconfirmed proposals, commits the departure and sends the Commit.
+        SecureBackgroundSync.runSync(
+            contextA,
+            sync = { _, _, readReceipts, peers ->
+                transportA.sync(contextA, handleA, readReceipts, peers)
+            },
+            syncBlocks = { _, _, _ -> true }
+        )
+        val after = transportA.groups(contextA, handleA).single { it.groupId == fx.gid }
+        assertFalse(after.members.any { it.handle == handleB })
+        assertEquals(2, after.members.size)
+        assertTrue(after.epoch > epochBefore)
+
+        val cSync = transportC.sync(
+            contextC, handleC, readReceiptsEnabled = false,
+            peers = listOf(SecureTextPeer(handleA, fx.fpA))
+        )
+        assertTrue(cSync.message, cSync.ok)
+        assertTrue(cSync.groupEvents.any { it.groupId == fx.gid && it.kind == "commit" })
+
+        val queued = transportA.queueGroupText(contextA, handleA, fx.gid, "after departure")
+        assertTrue(queued.message, queued.ok)
+        assertTrue(
+            transportA.sync(
+                contextA, handleA, readReceiptsEnabled = false,
+                peers = listOf(SecureTextPeer(handleB, fx.fpB), SecureTextPeer(handleC, fx.fpC))
+            ).ok
+        )
+        val cMessage = transportC.sync(
+            contextC, handleC, readReceiptsEnabled = false,
+            peers = listOf(SecureTextPeer(handleA, fx.fpA))
+        )
+        assertTrue(cMessage.message, cMessage.ok)
+        assertTrue(cMessage.inbound.any { it.text == "after departure" })
+    }
+
+    @Test
+    fun backgroundSyncPreservesNewContactKeyWithoutReply() {
+        val fpA = transportA.localFingerprint(contextA, handleA)!!
+        val fpB = transportB.localFingerprint(contextB, handleB)!!
+        assertTrue(transportA.publishPairing(contextA, handleA).ok)
+
+        val queued = transportB.queueText(contextB, handleB, handleA, fpA, "new key hello")
+        assertTrue(queued.message, queued.ok)
+        val sent = transportB.sync(
+            contextB, handleB, readReceiptsEnabled = false,
+            peers = listOf(SecureTextPeer(handleA, fpA))
+        )
+        assertTrue(sent.message, sent.ok)
+
+        val staleFingerprint = "a".repeat(64)
+        assertTrue(
+            SecureSyncConfigStore.save(
+                contextA,
+                SecureSyncConfig(handleA, false, listOf(handleB to staleFingerprint))
+            )
+        )
+        var wokeUi = false
+        SecureSyncWake.onWake = { wokeUi = true }
+        try {
+            SecureBackgroundSync.runSync(
+                contextA,
+                sync = { _, _, readReceipts, peers ->
+                    transportA.sync(contextA, handleA, readReceipts, peers)
+                },
+                syncBlocks = { _, _, _ -> true }
+            )
+        } finally {
+            SecureSyncWake.onWake = null
+        }
+        assertTrue(wokeUi)
+        assertEquals(
+            fpB,
+            SecureSyncConfigStore.load(contextA)!!.peers.single { it.first == handleB }.second
+        )
+
+        // No reply or new message: the next sync still reports the direct-chat leaf key
+        // so the UI applies the key change and clears Verified.
+        val quiet = transportA.sync(
+            contextA, handleA, readReceiptsEnabled = false,
+            peers = listOf(SecureTextPeer(handleB, fpB))
+        )
+        assertTrue(quiet.ok)
+        assertTrue(quiet.pairedPeers.any { it.handle == handleB && it.fingerprint == fpB })
+    }
+
+    @Test
+    fun deletingChatFreesEncryptedChatSlotForNewGroup() {
+        assertTrue(transportA.publishPairing(contextA, handleA).ok)
+        assertTrue(transportB.publishPairing(contextB, handleB).ok)
+        val direct = transportA.queueText(contextA, handleA, handleB, "", "private for slot")
+        assertTrue(direct.message, direct.ok)
+
+        val groupIds = ArrayList<String>()
+        repeat(7) { index ->
+            assertTrue(transportB.publishPairing(contextB, handleB).ok)
+            assertTrue(transportC.publishPairing(contextC, handleC).ok)
+            val created = transportA.createGroup(
+                contextA,
+                handleA,
+                "Group $index",
+                listOf(SecureTextPeer(handleB), SecureTextPeer(handleC))
+            )
+            assertTrue("create group $index: ${created.message}", created.ok)
+            groupIds.add(created.groupId)
+        }
+        val blocked = transportA.createGroup(
+            contextA,
+            handleA,
+            "Ninth",
+            listOf(SecureTextPeer(handleB), SecureTextPeer(handleC))
+        )
+        assertFalse(blocked.ok)
+        assertTrue(blocked.message.contains("maximum"))
+
+        // Deleting the private chat drops its local MLS group and frees the slot.
+        assertTrue(transportA.purgeConversation(contextA, handleA, handleB, ""))
+        assertTrue(transportB.publishPairing(contextB, handleB).ok)
+        assertTrue(transportC.publishPairing(contextC, handleC).ok)
+        val afterDirectDelete = transportA.createGroup(
+            contextA,
+            handleA,
+            "After delete direct",
+            listOf(SecureTextPeer(handleB), SecureTextPeer(handleC))
+        )
+        assertTrue(afterDirectDelete.message, afterDirectDelete.ok)
+
+        // Deleting a group chat drops its local MLS group and frees a slot too.
+        assertTrue(transportA.purgeConversation(contextA, handleA, "", groupIds.first()))
+        assertTrue(transportB.publishPairing(contextB, handleB).ok)
+        assertTrue(transportC.publishPairing(contextC, handleC).ok)
+        val afterGroupDelete = transportA.createGroup(
+            contextA,
+            handleA,
+            "After delete group",
+            listOf(SecureTextPeer(handleB), SecureTextPeer(handleC))
+        )
+        assertTrue(afterGroupDelete.message, afterGroupDelete.ok)
     }
 }
