@@ -1,6 +1,6 @@
 # Secret Squirrel — Privacy policy
 
-**Last updated:** 22 December 2026 (version 0.2.8)
+**Last updated:** 26 December 2026 (version 0.4.4)
 **Canonical public version:** https://comsend.com.au/secret-squirrel/privacy/
 
 Secret Squirrel is a separate, local-first private messaging app from White Rabbit
@@ -15,12 +15,16 @@ Squirrel's end-to-end protection: optional mixed chats with Comsend users.
   upload or account registration is required to use Secret Squirrel.
 - **On-device storage.** Your identity, keys, messages, media, contacts and settings are
   encrypted on this phone. There is no cloud backup, server-side chat archive or restore.
-- **No ads, analytics or third-party tracking SDKs.** The app uses the internet only
-  for Secret Squirrel directory lookups (HTTPS) and, when you turn it on, same-Wi-Fi
-  nearby discovery. The message relay is not connected.
-- **Reports are the only exception.** When the relay is connected, filing an abuse report
-  sends the reporter's local conversation with the reported account for review. In this
-  preview, reports stay on the phone and are not transmitted.
+- **No ads, analytics or third-party tracking SDKs.** The app uses the internet for the
+  Secret Squirrel directory, the encrypted message relay at `secret.comsend.com.au`, Google
+  Firebase Cloud Messaging content-free wake signals (`{"wake":"1"}` only; a 15-minute
+  background check is the fallback), and — when you turn it on — same-Wi-Fi nearby
+  discovery. When you select Prefer LoRa or Auto fallback and pair a compatible radio, short
+  one-to-one texts may be sent over that local LoRa broadcast; Internet only never uses LoRa.
+  Top Secret starts an embedded Tor client and shows its status only; onion-gateway message
+  routing is not connected yet, so messages still use the standard internet route.
+- **Reports stay on the phone.** Abuse-report transmission is not connected in 0.4.x; blocked
+  accounts sync to the relay so relay-enforced block lists can reject new envelopes.
 - **Mixed Comsend chats are not private from Comsend.** Chats with Comsend users are not
   end-to-end encrypted and Comsend keeps a record of everything you send. See section 5.
 
@@ -45,10 +49,18 @@ Squirrel's end-to-end protection: optional mixed chats with Comsend users.
 - It does not use advertising networks, third-party analytics or tracking SDKs.
 - It does not sell, rent or trade personal information.
 - It does not record calls and the app provides no call recording feature.
-- It does not upload your messages or media to a server in this preview. Directory
-  search queries and request bodies are not logged or stored by the directory service
-  or recorded by its edge proxy; the proxy logs only a redacted placeholder, status and
-  byte count without the query or client IP.
+- It does not upload message plaintext, media or contacts to the Secret Squirrel relay.
+  The relay stores only opaque MLS ciphertext and routing metadata (handles, ciphertext
+  sizes and timing) for pending envelopes, deleted on acknowledgement, identity deletion
+  or after 7 days; it keeps no chat archive. MLS group state and ratchets are stored on the
+  phone in a SQLCipher database whose key is wrapped by Android Keystore. Directory search
+  queries and request bodies are not logged or stored by the directory service or recorded
+  by its edge proxy; the proxy logs only a redacted placeholder, status and byte count
+  without the query or client IP.
+- Where the LoRa radio route is selected, transmissions are local broadcasts: nearby
+  listeners can observe timing, size, node identifiers and the MLS envelope header (handles,
+  message id, kind and identity epoch) in clear, while the message payload stays MLS
+  encrypted. LoRa is not metadata-private.
 
 ## 4. Optional profile details and discovery switches
 
@@ -63,9 +75,9 @@ discovery switch on shares only that field as described in section 4b.
 your active invite link can start a chat or call with you; discovery switches only make
 you findable and do not let strangers connect. Invite links include a random token, are
 kept encrypted on this phone with their expiry, expire after 7 days, and can be revoked
-and replaced at any time. Existing contacts are treated as friends on upgrade. In this
-local preview the policy is enforced on-device; when the relay is connected, the
-directory/relay must enforce the same rule before delivering a connection or message.
+and replaced at any time. Existing contacts are treated as friends on upgrade. Friends only
+and invite expiry are enforced on-device in the app; relay-synced block lists are enforced
+at the relay, while server-side Friends-only enforcement and invite expiry remain planned.
 
 ## 4b. People search directory and Nearby discovery
 
@@ -117,9 +129,10 @@ broadcast. No server is involved and no location permission is requested; nothin
 the local network. The responder stops when the app is closed, backgrounded or the switch
 is turned off.
 
-**Permissions.** The app requests `INTERNET` for the directory and local-network search,
-and Wi-Fi state/multicast permissions for nearby discovery. It does not request
-location, contacts or background location access.
+**Permissions.** The app requests `INTERNET` for the directory, encrypted relay and
+local-network search, Wi-Fi state/multicast permissions for nearby discovery, notification
+permission for new-message alerts, and Bluetooth permissions only when pairing a LoRa radio.
+It does not request location, contacts or background location access.
 
 ## 5. Comsend mixed chats (not end-to-end encrypted)
 
@@ -142,16 +155,14 @@ chats:
 - Comsend and Secret Squirrel are operated by White Rabbit Project (trading as Comsend).
   Comsend keeps its records under the Comsend privacy policy at
   <https://comsend.com.au/privacy>.
-- The bridge is not connected in this preview; nothing is sent to Comsend.
+- The bridge is not connected in 0.4.x; nothing is sent to Comsend.
 
 ## 6. Reports and abuse
 
-Secret Squirrel does not record chats. When the relay is connected, if you file an abuse
-report the app collects the local conversation you have with the reported account and
-sends it for review, blocks the contact locally and records/restricts the reported
-account's IP address. That snapshot can include your own messages and personal details in
-the conversation. In this preview reports stay on the phone. Sealed Comsend mixed-chat
-records are held separately by Comsend.
+Secret Squirrel does not record chats. In 0.4.x an abuse report stays on the phone and is
+not transmitted; it blocks the contact locally, and blocks sync to the relay. Report
+transmission, server-side reports and IP recording/restriction are not connected yet.
+Sealed Comsend mixed-chat records are held separately by Comsend.
 
 ## 7. Permissions, exports and backups
 

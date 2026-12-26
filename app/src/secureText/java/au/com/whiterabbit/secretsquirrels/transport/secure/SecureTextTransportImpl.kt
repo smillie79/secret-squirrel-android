@@ -19,6 +19,7 @@ import au.com.whiterabbit.secretsquirrels.transport.SecureTextSyncResult
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextTransport
 import au.com.whiterabbit.secretsquirrels.transport.secure.hopping.Bearer
 import au.com.whiterabbit.secretsquirrels.transport.secure.hopping.BearerRouter
+import au.com.whiterabbit.secretsquirrels.transport.secure.hopping.OutboxDispatch
 import java.io.IOException
 
 /**
@@ -35,7 +36,9 @@ import java.io.IOException
  */
 internal class SecureTextTransportImpl(
     private val relay: RelayApi,
-    private val keyAlias: String = MlsKeystore.DEFAULT_ALIAS
+    private val keyAlias: String = MlsKeystore.DEFAULT_ALIAS,
+    private val loraConnected: () -> Boolean = { LoraRadio.phase == LoraRadio.Phase.CONNECTED },
+    private val loraSend: (ByteArray) -> Boolean = { LoraRadio.sendRawPayload(it) }
 ) : SecureTextTransport {
     companion object {
         const val IDENTITY_EPOCH = 2L
@@ -72,7 +75,7 @@ internal class SecureTextTransportImpl(
         val policy = SecureRouteStore.get(context)
         val bearer = BearerRouter.routeForText(
             policy = policy,
-            loraConnected = LoraRadio.phase == LoraRadio.Phase.CONNECTED,
+            loraConnected = loraConnected(),
             plaintextBytes = plain.size,
             kind = MlsEnvelope.KIND_APPLICATION,
             isGroup = false
@@ -1076,44 +1079,51 @@ internal class SecureTextTransportImpl(
     }
 
     private fun flushOutbox(session: MlsMessaging, handle: String, context: Context): Int {
-        val policy = SecureRouteStore.get(context)
-        val loraConnected = LoraRadio.phase == LoraRadio.Phase.CONNECTED
         var sent = 0
         for (envelope in session.outboxEnvelopes()) {
+            // Re-read the preference for every envelope: a queued route is only a
+            // hint and must not keep using the radio after the user changes policy.
+            val policy = SecureRouteStore.get(context)
             val state = session.messageState(envelope.id)
             if (state == MlsDeliveryState.DELIVERED || state == MlsDeliveryState.READ) {
                 // A delivery receipt already confirmed this message; release the outbox entry.
                 session.discardOutbox(envelope.id)
                 continue
             }
-            when (envelope.route) {
-                MlsEnvelope.ROUTE_LORA -> {
+            val isControlReceipt = state == null
+            val loraEligible = !isControlReceipt &&
+                envelope.kind == MlsEnvelope.KIND_APPLICATION &&
+                session.canDeliverOverLoRa(envelope.id)
+            val dispatch = BearerRouter.outboxDispatch(
+                policy = policy,
+                loraConnected = loraConnected(),
+                loraEligible = loraEligible,
+                isControlReceipt = isControlReceipt,
+                queuedOnLoRa = envelope.route == MlsEnvelope.ROUTE_LORA
+            )
+            when (dispatch) {
+                OutboxDispatch.LORA_THEN_RELAY -> {
                     // Back off retransmission of an application text already handed to the
                     // radio; a control receipt has no ledger state and is not retried here.
-                    if (state == MlsDeliveryState.LORA_SENT) {
-                        val lastAttempt = session.messageAttemptMs(envelope.id)
-                        if (lastAttempt > 0L &&
-                            System.currentTimeMillis() - lastAttempt < LORA_RETRY_MS
-                        ) {
-                            continue
-                        }
+                    if (state == MlsDeliveryState.LORA_SENT && loraBackoffActive(session, envelope)) {
+                        continue
                     }
-                    if (sendViaLoRa(session, envelope)) {
+                    if (sendViaLoRa(session, envelope, context)) {
                         sent++
                         continue
                     }
                     sendViaRelay(session, handle, envelope)
                     sent++
                 }
-                MlsEnvelope.ROUTE_INTERNET, MlsEnvelope.ROUTE_HF -> {
+                OutboxDispatch.RELAY_THEN_LORA -> {
                     try {
                         sendViaRelay(session, handle, envelope)
                         sent++
                     } catch (error: Exception) {
-                        val eligible = envelope.kind == MlsEnvelope.KIND_APPLICATION &&
-                            session.canDeliverOverLoRa(envelope.id)
-                        if (BearerRouter.canFallbackToLoRa(policy, loraConnected, eligible) &&
-                            sendViaLoRa(session, envelope)
+                        if (policy == SecureRoutePolicy.AUTO &&
+                            loraConnected() &&
+                            !loraBackoffActive(session, envelope) &&
+                            sendViaLoRa(session, envelope, context)
                         ) {
                             sent++
                         } else {
@@ -1121,10 +1131,19 @@ internal class SecureTextTransportImpl(
                         }
                     }
                 }
-                else -> throw IllegalStateException("Unsupported secure-text route: ${envelope.route}")
+                OutboxDispatch.RELAY_ONLY -> {
+                    sendViaRelay(session, handle, envelope)
+                    sent++
+                }
             }
         }
         return sent
+    }
+
+    private fun loraBackoffActive(session: MlsMessaging, envelope: MlsEnvelope): Boolean {
+        val lastAttempt = session.messageAttemptMs(envelope.id)
+        return lastAttempt > 0L &&
+            System.currentTimeMillis() - lastAttempt < LORA_RETRY_MS
     }
 
     private fun sendViaRelay(session: MlsMessaging, handle: String, envelope: MlsEnvelope) {
@@ -1139,7 +1158,15 @@ internal class SecureTextTransportImpl(
         }
     }
 
-    private fun sendViaLoRa(session: MlsMessaging, envelope: MlsEnvelope): Boolean {
+    private fun sendViaLoRa(
+        session: MlsMessaging,
+        envelope: MlsEnvelope,
+        context: Context
+    ): Boolean {
+        // Defence in depth: never touch the radio under the current Internet-only
+        // preference even if the caller decided on an earlier policy read.
+        if (SecureRouteStore.get(context) == SecureRoutePolicy.INTERNET_ONLY) return false
+        if (!loraConnected()) return false
         if (envelope.kind != MlsEnvelope.KIND_APPLICATION) return false
         val wire = try {
             envelope.copy(route = MlsEnvelope.ROUTE_LORA)
@@ -1150,7 +1177,7 @@ internal class SecureTextTransportImpl(
             return false
         }
         if (wire.size > LoraProtocol.MAX_PAYLOAD) return false
-        if (!LoraRadio.sendRawPayload(wire)) return false
+        if (!loraSend(wire)) return false
         // Hand-off to the local radio is not relay acceptance or delivery. Application
         // texts stay in the outbox as LORA_SENT until a delivery receipt arrives (or the
         // policy falls back to the relay); receipts have no ledger row and are removed here.

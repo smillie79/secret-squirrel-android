@@ -7,6 +7,13 @@ enum class Bearer { INTERNET, LORA, HF }
 
 data class RouteChoice(val bearer: Bearer, val score: Double, val reason: String)
 
+/** How an outbox envelope should be attempted at flush time under the current policy. */
+enum class OutboxDispatch {
+    RELAY_ONLY,
+    LORA_THEN_RELAY,
+    RELAY_THEN_LORA
+}
+
 /**
  * Pure bearer-selection policy.
  *
@@ -113,7 +120,45 @@ object BearerRouter {
         loraEligible: Boolean
     ): Boolean = loraEligible && loraConnected && policy != SecureRoutePolicy.INTERNET_ONLY
 
-    /** Queue-time route choice for a secure text; AUTO queues INTERNET and fails over later. */
+    /**
+     * Flush-time route decision using the *current* preference rather than only
+     * the route stored when the envelope was queued.
+     *
+     * - INTERNET_ONLY always returns [OutboxDispatch.RELAY_ONLY]; the radio is
+     *   never used, including for messages queued earlier under Prefer LoRa.
+     * - A disconnected radio or an ineligible envelope (group chat, oversize,
+     *   non-application) stays on the relay.
+     * - Control receipts (no ledger row) follow a queued LoRa route only while
+     *   the current policy permits LoRa; receipts queued for the internet stay
+     *   on the relay.
+     * - PREFER_LORA tries LoRa first for eligible texts; AUTO tries the relay
+     *   first and falls back to LoRa only for eligible texts.
+     */
+    fun outboxDispatch(
+        policy: SecureRoutePolicy,
+        loraConnected: Boolean,
+        loraEligible: Boolean,
+        isControlReceipt: Boolean,
+        queuedOnLoRa: Boolean
+    ): OutboxDispatch {
+        if (policy == SecureRoutePolicy.INTERNET_ONLY) return OutboxDispatch.RELAY_ONLY
+        if (!loraConnected) return OutboxDispatch.RELAY_ONLY
+        if (isControlReceipt) {
+            return if (queuedOnLoRa) {
+                OutboxDispatch.LORA_THEN_RELAY
+            } else {
+                OutboxDispatch.RELAY_ONLY
+            }
+        }
+        if (!loraEligible) return OutboxDispatch.RELAY_ONLY
+        return when (policy) {
+            SecureRoutePolicy.PREFER_LORA -> OutboxDispatch.LORA_THEN_RELAY
+            SecureRoutePolicy.AUTO -> OutboxDispatch.RELAY_THEN_LORA
+            SecureRoutePolicy.INTERNET_ONLY -> OutboxDispatch.RELAY_ONLY
+        }
+    }
+
+    /** Queue-time route choice for a secure text; the transport rechecks current policy before radio use. */
     fun routeForText(
         policy: SecureRoutePolicy,
         loraConnected: Boolean,

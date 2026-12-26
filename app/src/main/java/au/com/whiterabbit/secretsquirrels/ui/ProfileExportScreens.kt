@@ -138,7 +138,11 @@ internal fun MainActivity.finishExport(kind: String, uri: Uri?) {
 
 internal fun MainActivity.writeTextToUri(uri: Uri, text: String) {
         val out = contentResolver.openOutputStream(uri) ?: throw IOException("no output stream")
-        out.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+        try {
+            out.write(text.toByteArray(Charsets.UTF_8))
+        } finally {
+            out.close()
+        }
     }
 
 internal fun MainActivity.renderDeleteIdentity(): LinearLayout {

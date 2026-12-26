@@ -9,4 +9,5 @@
     <string name="report_ack">I understand this report and snapshot stay on this phone in this build and this contact will be blocked</string>
     <string name="delete_ack">I understand this cannot be undone</string>
     <string name="delete_identity_button">Delete identity and history</string>
+    <string name="group_default_name">Group</string>
 </resources>

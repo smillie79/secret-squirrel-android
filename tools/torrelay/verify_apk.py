@@ -61,10 +61,10 @@ def main() -> int:
             if args.mode == "candidate"
             else "au.com.whiterabbit.secretsquirrels"
         )
-        expected_version = "0.4.3-candidate" if args.mode == "candidate" else "0.4.3"
+        expected_version = "0.4.4-candidate" if args.mode == "candidate" else "0.4.4"
         if package != expected_package:
             failures.append("unexpected candidate package id")
-        if version_code != 25 or version_name != expected_version:
+        if version_code != 26 or version_name != expected_version:
             failures.append("unexpected candidate version identity")
         for required in (
             "lib/arm64-v8a/libss_mls.so",

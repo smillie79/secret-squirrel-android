@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import au.com.whiterabbit.secretsquirrels.lora.SecureRoutePolicy
+import au.com.whiterabbit.secretsquirrels.lora.SecureRouteStore
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextPeer
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -92,7 +94,17 @@ class SecureTextTransportInstrumentedTest {
     private val relay = FakeRelay()
     private val keyAliasA = "ss_secure_text_test_key_a_$suffix"
     private val keyAliasB = "ss_secure_text_test_key_b_$suffix"
-    private val transportA = SecureTextTransportImpl(relay, keyAliasA)
+    private var loraConnected = false
+    private var loraSends = 0
+    private val transportA = SecureTextTransportImpl(
+        relay,
+        keyAliasA,
+        loraConnected = { loraConnected },
+        loraSend = {
+            loraSends++
+            true
+        }
+    )
     private val transportB = SecureTextTransportImpl(relay, keyAliasB)
     private val handleA = "#testalpha"
     private val handleB = "#testbeta"
@@ -102,6 +114,10 @@ class SecureTextTransportInstrumentedTest {
         rootDir.deleteRecursively()
         dirA.mkdirs()
         dirB.mkdirs()
+        contextA.getSharedPreferences(SecureRouteStore.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        loraConnected = false
+        loraSends = 0
     }
 
     @After
@@ -110,7 +126,61 @@ class SecureTextTransportInstrumentedTest {
         runCatching { transportB.wipeAll(contextB) }
         runCatching { MlsKeystore(keyAliasA).deleteKey() }
         runCatching { MlsKeystore(keyAliasB).deleteKey() }
+        contextA.getSharedPreferences(SecureRouteStore.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().clear().commit()
         rootDir.deleteRecursively()
+    }
+
+    @Test
+    fun queuedPreferLoRaMessageUsesRelayAfterSwitchingToInternetOnly() {
+        SecureRouteStore.set(contextA, SecureRoutePolicy.PREFER_LORA)
+        loraConnected = true
+        loraSends = 0
+        try {
+            assertTrue(transportB.publishPairing(contextB, handleB).ok)
+            val queued = transportA.queueText(
+                contextA, handleA, handleB, "", "route policy regression"
+            )
+            assertTrue(queued.message, queued.ok)
+
+            // Precondition: with Prefer LoRa and a connected radio the queued text stored route LORA.
+            val session = MlsMessaging(
+                contextA,
+                handleA,
+                SecureTextTransportImpl.IDENTITY_EPOCH,
+                keyAliasA
+            )
+            val storedRoute = try {
+                session.outboxEnvelopes().single { it.id == queued.envelopeId }.route
+            } finally {
+                session.close()
+            }
+            assertEquals(MlsEnvelope.ROUTE_LORA, storedRoute)
+
+            // Policy changes before delivery: Internet only must keep the radio unused.
+            SecureRouteStore.set(contextA, SecureRoutePolicy.INTERNET_ONLY)
+            val resumed = transportA.sync(
+                contextA,
+                handleA,
+                readReceiptsEnabled = false,
+                peers = listOf(SecureTextPeer(handleB, queued.peerFingerprint))
+            )
+            assertTrue(resumed.message, resumed.ok)
+            assertEquals(0, loraSends)
+            assertEquals(
+                "relay_accepted",
+                resumed.statuses.single { it.envelopeId == queued.envelopeId }.state
+            )
+            assertTrue(
+                relay.inbox(handleB).any {
+                    it.kind == MlsEnvelope.KIND_APPLICATION
+                }
+            )
+        } finally {
+            SecureRouteStore.set(contextA, SecureRoutePolicy.AUTO)
+            loraConnected = false
+            loraSends = 0
+        }
     }
 
     @Test

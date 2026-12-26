@@ -1,11 +1,22 @@
-# Android lint review — 0.2.8
+# Android lint review — 0.4.x
 
-Command: `./gradlew --console=plain lintDebug`  
-Result at review time: **0 errors, 49 warnings** (updated 2026-12-26 for 0.4.2 after the
-LoRa/BLE, Top Secret and secure-text additions; 17 `MissingPermission`/`WrongConstant`
-errors in the BLE clients were fixed by adding explicit `BLUETOOTH_CONNECT` callback
-checks, `@SuppressLint("MissingPermission")` on permission-gated callbacks and
-`BluetoothStatusCodes.SUCCESS` for API 33+ characteristic writes).
+Commands:
+
+```bash
+./gradlew --console=plain lintDebug   # default local-only preview
+./gradlew -PssTorCandidate=true -PssTorPlayInternal=true --console=plain lintDebug   # 0.4.x production messaging profile
+```
+
+Result at review time: **0 errors, 48 warnings** in both profiles (updated 2026-12-26 for
+0.4.3 after the LoRa/BLE, Top Secret and secure-text additions; 17
+`MissingPermission`/`WrongConstant` errors in the BLE clients were fixed by adding explicit
+`BLUETOOTH_CONNECT` callback checks, `@SuppressLint("MissingPermission")` on
+permission-gated callbacks and `BluetoothStatusCodes.SUCCESS` for API 33+ characteristic
+writes. The production profile adds the OpenMLS bindings; regenerating them with
+`[bindings.kotlin] android = true` in `spike/openmls/rust/uniffi.toml` fixed three
+`NewApi` errors from `java.lang.ref.Cleaner`, and the remaining profile-specific
+`Recycle`/`ImplicitSamInstance`/`UseKtx`/`SetTextI18n` warnings were fixed in code so both
+profiles now report the same 48 reviewed warnings).
 
 This file records the review of every lint warning and the disposition of each
 outstanding exception. Re-run lint before release; new warnings should be fixed or
@@ -27,13 +38,14 @@ without changing app runtime dependencies.
 The default local-only build and the internet secure-messaging candidate now report
 **0 errors, 40 warnings**: `ss_sent` is used by the delivery indicator and
 `ss_notification` by the content-free message notification, clearing two
-`UnusedResources` warnings, while the six reviewed issue ids below remain unchanged.
+`UnusedResources` warnings, while the reviewed issue ids below remain unchanged.
 The unused `ObsoleteSdkInt` checks in the new sync service were removed and the
-implicit-SAM warning was fixed. Candidate-only dependencies and source sets live in
-`tools/torrelay/torcandidate.gradle`, applied only with `-PssTorCandidate=true`, so the
-default dependency block and Lint's dependency detector are unchanged. The candidate
-adds only JNA for the OpenMLS Android binding; review its dependency warning before
-production promotion.
+implicit-SAM warning was fixed. The 0.4.x production messaging profile (OpenMLS source
+sets/bindings, JNA and embedded Tor dependencies) lives in
+`tools/torrelay/torcandidate.gradle` and is applied with `-PssTorCandidate=true`
+(`-PssTorPlayInternal=true` for the production package id). CI runs lint on both the
+default preview and the production messaging profile; both are reviewed here at the same
+warning count and issue-id set.
 
 ## Fixed during this review (10 warnings removed)
 
@@ -44,7 +56,7 @@ production promotion.
 | `UseKtx` (2) | `MainActivity.kt` | Replaced `Uri.parse(url)` with `url.toUri()` and `Bitmap.createScaledBitmap(...)` with `cropped.scale(...)`. |
 | `SetTextI18n` (6) | `res/values/strings.xml`, `MainActivity.kt` | Moved the six literal `setText` strings into string resources (`pin_enter_six`, `pin_checking`, `call_relay_not_configured`, `report_ack`, `delete_ack`, `delete_identity_button`). |
 
-## Outstanding exceptions (49 warnings)
+## Outstanding exceptions (48 warnings)
 
 ### UnusedResources — 23 warnings
 
@@ -133,18 +145,15 @@ the scan is not used to derive location; accepted.
 
 Four `SharedPreferences.edit().put…().apply()` calls remain in `LoraRadio.kt`; the calls are
 functionally equivalent to the KTX extension and are covered by the LoRa radio tests. No
-security or correctness impact; accepted.
-
-### SetTextI18n — 1 warning
-
-**Decision: accepted; non-user-facing debug/status text.**
-
-One literal `setText` remains in `GroupChatScreens.kt`; it is a non-translatable runtime
-status string, not user content; accepted.
+security or correctness impact; accepted. The production-only `TopSecretTor.kt` call was
+fixed with the KTX `edit {}` extension, and the remaining `GroupChatScreens.kt` literal
+`setText("Group")` moved to the `group_default_name` string resource.
 
 ## Verification expectations
 
 - No `lint` warning is allowed to mask a security/privacy issue; the security-relevant
-  warnings found in this round (`ExifInterface`, `CustomX509TrustManager`, `UseKtx` /
-  `SetTextI18n`) were fixed or explicitly justified.
-- When 0.3.0 adds the relay/transport, re-run `lintDebug` and update this file.
+  warnings found in earlier rounds (`ExifInterface`, `CustomX509TrustManager`, `UseKtx` /
+  `SetTextI18n`) were fixed or explicitly justified, and the 0.4.x production profile has
+  no `NewApi`, `MissingPermission` or `WrongConstant` errors.
+- Run both `lintDebug` profiles before release and update this file if the count or issue
+  ids change.

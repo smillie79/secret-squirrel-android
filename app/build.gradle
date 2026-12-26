@@ -23,6 +23,9 @@ android {
         applicationId "au.com.whiterabbit.secretsquirrels"
         minSdk 29
         targetSdk 36
+        // Frozen local-only 0.2.8 preview identity. The 0.4.x production messaging
+        // profile overrides version/package in tools/torrelay/torcandidate.gradle and
+        // is the configuration CI verifies on main.
         versionCode 10
         versionName "0.2.8"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
@@ -85,10 +88,12 @@ android {
     }
 }
 
-// Minimal 0.3.0 Tor secure-text production candidate. Off by default while the
-// branch is under validation so existing default builds/CI stay unchanged.
+// 0.4.x production messaging profile (OpenMLS secure text, embedded Tor client
+// and LoRa radio support). Enabled with -PssTorCandidate=true; CI runs this
+// configuration as a mandatory production job on main. Default builds remain the
+// frozen local-only 0.2.8 preview.
 // Applied after the android block (so its version/package overrides stick) and
-// before provenance capture (so embedded provenance matches the candidate build).
+// before provenance capture (so embedded provenance matches the production build).
 if (project.findProperty("ssTorCandidate")?.toString() == "true") {
     apply from: rootProject.file("tools/torrelay/torcandidate.gradle")
 }

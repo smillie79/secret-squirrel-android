@@ -1,20 +1,20 @@
-// Applied by app/build.gradle only when -PssTorCandidate=true (property name kept
-// for CI/build compatibility). Kept in a separate script so default builds and
-// Lint's dependency detector continue to analyse the unchanged production
-// dependency block.
+// Production messaging profile for the 0.4.x app. Applied by app/build.gradle
+// when -PssTorCandidate=true (property name kept for CI/build compatibility).
+// Kept in a separate script so the frozen local-only 0.2.8 preview dependency
+// block stays unchanged by default. CI runs this profile as the mandatory
+// `production` job on main, including all candidate instrumentation.
 //
-// This candidate is internet-only encrypted text over comsend.com.au. It no
-// longer needs the Tor-locally generated configuration directory.
+// This profile is encrypted messaging over secret.comsend.com.au; it does not
+// need the legacy Tor-locally generated configuration directory.
 if (project.findProperty("ssMlsSpike")?.toString() == "true") {
     throw new GradleException("Use either -PssTorCandidate=true or -PssMlsSpike=true, not both")
 }
-// -PssTorPlayInternal=true builds the same candidate under the production
-// application id and a normal 0.3.0 version for Play internal testing. Keep
-// the default candidate build in the separate .candidate package for
-// side-by-side local testing.
+// -PssTorPlayInternal=true builds under the production application id and
+// normal 0.4.4 version for Play; otherwise the side-by-side .candidate package
+// and -candidate version suffix are used for local testing.
 def playInternal = project.findProperty("ssTorPlayInternal")?.toString() == "true"
-android.defaultConfig.versionCode = 25
-android.defaultConfig.versionName = "0.4.3"
+android.defaultConfig.versionCode = 26
+android.defaultConfig.versionName = "0.4.4"
 if (!playInternal) {
     android.defaultConfig.applicationIdSuffix = ".candidate"
     android.defaultConfig.versionNameSuffix = "-candidate"

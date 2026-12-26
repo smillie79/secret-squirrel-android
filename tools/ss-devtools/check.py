@@ -7,6 +7,8 @@ ap.add_argument('--apply-f11', action='store_true', help='apply checked patch on
 ap.add_argument('--server', type=Path, help='directory containing test_server.py')
 ap.add_argument('--reports', type=Path, help='validate exported evidence folder instead of building')
 ap.add_argument('--runs', type=int, choices=[1,2], default=2)
+ap.add_argument('--production', action='store_true',
+                help='verify the 0.4.x production messaging profile (-PssTorCandidate=true -PssTorPlayInternal=true)')
 ap.add_argument('--self-test', action='store_true', help='only test validator and optional server')
 a = ap.parse_args()
 if a.reports and a.self_test:
@@ -33,7 +35,8 @@ print('Private local results:', out, flush=True)
 meta = dict(status='INCOMPLETE', revision=git('rev-parse','HEAD').stdout.strip() or 'unavailable',
             dirty=bool(git('status','--porcelain').stdout.strip()) if git('rev-parse','HEAD').returncode==0 else None,
             validator_sha256=hashlib.sha256(validator.read_bytes()).hexdigest(),
-            mode='reports' if a.reports else 'self-test' if a.self_test else 'debug',
+            mode=('reports' if a.reports else 'self-test' if a.self_test
+                  else 'production-debug' if a.production else 'debug'),
             server=bool(a.server), runs=[], release_approval=False)
 def record():
     (out/'summary.json').write_text(json.dumps(meta, indent=2)+'\n')
@@ -81,9 +84,12 @@ try:
             row['unit']=validate((a.reports/'unit-test-results').rglob('*.xml'),'unit')
             row['instrumentation']=validate(a.reports.glob('TEST*.xml'),'instrumentation')
         elif not a.self_test:
-            run(f'gradle-{n}',['bash','gradlew','--console=plain','--no-build-cache','--rerun-tasks',
+            profile_args = (['-PssTorCandidate=true', '-PssTorPlayInternal=true']
+                            if a.production else [])
+            run(f'gradle-{n}',['bash','gradlew', *profile_args,
+                              '--console=plain','--no-build-cache','--rerun-tasks',
                               ':app:testDebugUnitTest',':app:lintDebug',':app:assembleDebug'])
-            row['unit']=v.validate_kind('unit')
+            row['unit']=v.validate_kind('unit', production=a.production)
             print(row['unit'])
             lint=Path('app/build/reports/lint-results-debug.txt')
             if not lint.is_file() or not lint.stat().st_size:
