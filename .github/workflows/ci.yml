@@ -61,8 +61,7 @@ jobs:
         run: python3 tools/ss-devtools/check.py --runs 2
 
       - name: Verify default preview build excludes OpenMLS
-        run: python3 tools/torrelay/verify_apk.py --mode default \
-          --apk app/build/outputs/apk/debug/app-debug.apk
+        run: python3 tools/torrelay/verify_apk.py --mode default --apk app/build/outputs/apk/debug/app-debug.apk
 
       - name: Validate JVM report and lint review
         run: |
@@ -148,8 +147,7 @@ jobs:
         run: python3 tools/ss-devtools/check.py --runs 2 --production
 
       - name: Verify production APK identity and native libraries
-        run: python3 tools/torrelay/verify_apk.py --mode play-internal \
-          --apk app/build/outputs/apk/debug/app-debug.apk
+        run: python3 tools/torrelay/verify_apk.py --mode play-internal --apk app/build/outputs/apk/debug/app-debug.apk
 
       - name: Validate production JVM report and lint review
         run: |
