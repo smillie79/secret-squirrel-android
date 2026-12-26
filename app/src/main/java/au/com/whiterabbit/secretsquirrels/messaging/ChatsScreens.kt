@@ -151,7 +151,7 @@ internal fun MainActivity.emptyChatsView(): View {
         })
         col.addView(Ui.primaryButton(this, "Find someone") { navigate(Dest.Search) })
         col.addView(Ui.secondaryButton(this, "Share my code") { navigate(Dest.Invite) })
-        col.addView(Ui.textButton(this, "Scan a code") { Ui.toast(this, "QR scanning will arrive with the camera integration.") })
+        col.addView(Ui.textButton(this, "Scan a code") { startCodeScan() })
         val emptyMode = if (SecureTextBridge.available) {
             "Encrypted messaging works over the internet through the Secret Squirrel relay; the directory is connected for people search. Calls are not connected yet."
         } else {
@@ -253,7 +253,7 @@ internal fun MainActivity.showComposeMenu() {
                     0 -> showNewGroupDialog()
                     1 -> navigate(Dest.Invite)
                     2 -> navigate(Dest.Search)
-                    3 -> Ui.toast(this, "QR scanning will arrive with the camera integration.")
+                    3 -> startCodeScan()
                     4 -> navigate(Dest.Contacts)
                     5 -> navigate(Dest.ContactEdit(null))
                     6 -> showComsendContactDialog()
@@ -777,6 +777,12 @@ internal fun MainActivity.launchPicker(chatId: String, imagesOnly: Boolean) {
     }
 
 internal fun MainActivity.launchCamera(chatId: String) {
+        if (!hasCameraPermission()) {
+            pendingCameraPermissionChatId = chatId
+            suppressLockOnce = true
+            cameraPermission.launch(Manifest.permission.CAMERA)
+            return
+        }
         try {
             // The camera app can only write to a file, so this is the one place plaintext
             // touches disk: a dedicated folder, deleted as soon as the photo is encrypted
