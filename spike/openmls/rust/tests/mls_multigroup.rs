@@ -228,3 +228,56 @@ fn legacy_v1_state_still_imports() {
     let r = bob.process_incoming(&ct).unwrap();
     assert_eq!(r.plaintext, b"legacy path still works");
 }
+
+#[test]
+fn new_private_chat_replaces_old_direct_group() {
+    let mut alice = MlsClient::new("#alice").unwrap();
+    let mut bob = MlsClient::new("#bob").unwrap();
+    let start1 = alice
+        .create_group(&bob.create_key_package().unwrap())
+        .unwrap();
+    bob.process_incoming(&start1.welcome).unwrap();
+    assert_eq!(bob.list_groups().len(), 1);
+    assert_eq!(bob.list_groups()[0].group_id, start1.group_id);
+
+    alice.drop_group(&start1.group_id).unwrap();
+    let start2 = alice
+        .create_group(&bob.create_key_package().unwrap())
+        .unwrap();
+    assert_ne!(start1.group_id, start2.group_id);
+    let joined = bob.process_incoming(&start2.welcome).unwrap();
+    assert_eq!(joined.kind, "welcome");
+    assert_eq!(joined.group_id, start2.group_id);
+    assert_eq!(bob.list_groups().len(), 1);
+    assert_eq!(bob.list_groups()[0].group_id, start2.group_id);
+    let ct = alice.encrypt_for(&start2.group_id, b"newest").unwrap();
+    assert_eq!(bob.process_incoming(&ct).unwrap().plaintext, b"newest");
+}
+
+#[test]
+fn new_private_chat_replaces_old_direct_group_at_chat_limit() {
+    let mut bob = MlsClient::new("#bob").unwrap();
+    let mut peers = Vec::new();
+    for i in 0..8 {
+        let mut peer = MlsClient::new(&format!("#peer{i}")).unwrap();
+        let start = peer
+            .create_group(&bob.create_key_package().unwrap())
+            .unwrap();
+        bob.process_incoming(&start.welcome).unwrap();
+        peers.push((peer, start.group_id));
+    }
+    assert_eq!(bob.list_groups().len(), 8);
+    let (mut first, old_gid) = peers.remove(0);
+    first.drop_group(&old_gid).unwrap();
+    let fresh = first
+        .create_group(&bob.create_key_package().unwrap())
+        .unwrap();
+    let joined = bob.process_incoming(&fresh.welcome).unwrap();
+    assert_eq!(joined.kind, "welcome");
+    assert_eq!(bob.list_groups().len(), 8);
+    assert!(bob.list_groups().iter().all(|group| group.group_id != old_gid));
+    assert!(bob
+        .list_groups()
+        .iter()
+        .any(|group| group.group_id == fresh.group_id));
+}

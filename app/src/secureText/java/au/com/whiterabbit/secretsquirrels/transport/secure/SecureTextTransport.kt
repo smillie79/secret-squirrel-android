@@ -139,4 +139,11 @@ object SecureTextTransport : SecureTextTransportContract {
         peerHandle: String,
         groupId: String
     ): Boolean = implementation.purgeConversation(context, handle, peerHandle, groupId)
+
+    override fun dropConversationKeys(
+        context: Context,
+        handle: String,
+        peerHandle: String,
+        groupId: String
+    ): Boolean = implementation.dropConversationKeys(context, handle, peerHandle, groupId)
 }

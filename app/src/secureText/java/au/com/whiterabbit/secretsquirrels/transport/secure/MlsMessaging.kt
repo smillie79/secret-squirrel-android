@@ -1059,8 +1059,10 @@ class MlsMessaging(
     }
 
     /**
-     * Purges a direct conversation (by peer handle) or a group chat (by MLS group id)
-     * from the local ledger and queues so deleted/left messages cannot reappear.
+     * Wipes a direct conversation (by peer handle) or a group chat (by MLS group id)
+     * from the local ledger and queues while keeping the MLS keys. The other phone can
+     * keep sending and this phone will still decrypt; keys are only dropped by
+     * [dropConversationKeys] (contact deletion) or slot reclamation at the 8-chat limit.
      */
     @Synchronized
     fun purgeConversation(peerHandle: String? = null, groupId: String? = null): Int {
@@ -1084,9 +1086,6 @@ class MlsMessaging(
         } else {
             emptySet()
         }
-        val dropGroupIds = LinkedHashSet<String>()
-        if (group.isNotBlank()) dropGroupIds.add(group)
-        dropGroupIds.addAll(directGroups)
         val ledger = messages.load(identityEpoch)
         val dropIds = HashSet<String>()
         val kept = ledger.filterNot { record ->
@@ -1106,17 +1105,45 @@ class MlsMessaging(
         val oldInbox = inbox.load(identityEpoch)
         val newOutbox = oldOutbox.filterNot { it.id in dropIds }
         val newInbox = oldInbox.filterNot { it.id in dropIds }
-        var removedMessages = 0
-        if (kept.size != ledger.size || newOutbox.size != oldOutbox.size ||
-            newInbox.size != oldInbox.size
+        if (kept.size == ledger.size && newOutbox.size == oldOutbox.size &&
+            newInbox.size == oldInbox.size
         ) {
-            commit(newOutbox, newInbox, kept)
-            removedMessages = ledger.size - kept.size
+            return 0
         }
-        // Deleting a chat must also release its local MLS group so the encrypted-chat
-        // slot is reusable (8-chat limit counts live MLS groups, not chat history).
+        commit(newOutbox, newInbox, kept)
+        return ledger.size - kept.size
+    }
+
+    /**
+     * Drops local MLS keys and registry entries for a direct contact or group chat.
+     * Only used when a contact is deleted or when a slot is needed at the 8-chat limit.
+     */
+    @Synchronized
+    fun dropConversationKeys(peerHandle: String? = null, groupId: String? = null): Boolean {
+        val peer = peerHandle?.trim()?.lowercase().orEmpty()
+        val group = groupId?.trim().orEmpty()
+        if (peer.isBlank() && group.isBlank()) return false
+        val existingRegistry = runCatching { groupStore.load() }.getOrElse { emptyList() }
+        val chatGroups = existingRegistry.filter { it.isChat }.map { it.groupId }.toSet()
+        val directGroups = if (peer.isNotBlank()) {
+            runCatching { client.listGroups() }.getOrNull().orEmpty()
+                .filter { snapshot ->
+                    snapshot.groupId !in chatGroups &&
+                        snapshot.members.size == 2 &&
+                        snapshot.members.any { it.handle.equals(peer, ignoreCase = true) }
+                }
+                .map { it.groupId }
+                .toSet()
+        } else {
+            emptySet()
+        }
+        val dropGroupIds = LinkedHashSet<String>()
+        if (group.isNotBlank()) dropGroupIds.add(group)
+        dropGroupIds.addAll(directGroups)
+        if (dropGroupIds.isEmpty()) return false
+        var dropped = false
         for (gid in dropGroupIds) {
-            runCatching { client.dropGroup(gid) }
+            if (runCatching { client.dropGroup(gid) }.isSuccess) dropped = true
         }
         val keptRegistry = existingRegistry.filterNot { info ->
             info.groupId in dropGroupIds ||
@@ -1125,9 +1152,36 @@ class MlsMessaging(
         }
         if (keptRegistry.size != existingRegistry.size) {
             groupStore.save(keptRegistry)
+            dropped = true
         }
-        return removedMessages
+        return dropped
     }
+
+    /** Drops ledger/queue rows for stale direct groups with [peerHandle], keeping [keepGroupId]. */
+    @Synchronized
+    fun purgeStaleDirectMessages(peerHandle: String, keepGroupId: String = "") {
+        val peer = peerHandle.trim().lowercase()
+        if (peer.isBlank()) return
+        val ledger = messages.load(identityEpoch)
+        val dropIds = ledger.filter { record ->
+            !record.isGroupChat &&
+                record.peer.equals(peer, ignoreCase = true) &&
+                (keepGroupId.isBlank() || record.groupId != keepGroupId)
+        }.map { it.envelopeId }.toSet()
+        if (dropIds.isEmpty()) return
+        val newOutbox = outbox.load(identityEpoch).filterNot { it.id in dropIds }
+        val newInbox = inbox.load(identityEpoch).filterNot { it.id in dropIds }
+        commit(newOutbox, newInbox, ledger.filterNot { it.envelopeId in dropIds })
+    }
+
+    /** Group ids that currently have at least one ledger message row. */
+    @Synchronized
+    fun groupIdsWithMessages(): Set<String> =
+        runCatching {
+            messages.load(identityEpoch)
+                .mapNotNull { it.groupId.takeIf(String::isNotBlank) }
+                .toSet()
+        }.getOrDefault(emptySet())
 
     @Synchronized
     fun markDelivered(envelopeId: String): Boolean {

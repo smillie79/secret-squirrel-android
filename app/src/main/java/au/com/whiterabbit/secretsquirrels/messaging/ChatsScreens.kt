@@ -400,7 +400,7 @@ internal fun MainActivity.showChatListMenu(chat: Chat, contact: Contact) {
         Ui.secureDialog(this, dialog)
     }
 
-internal fun MainActivity.deleteChat(chatId: String) {
+internal fun MainActivity.deleteChat(chatId: String, navigate: Boolean = true) {
         val chat = data.chatById(chatId) ?: return
         val peerHandle = if (chat.kind == "group") "" else {
             data.contactById(chat.contactId)?.handle.orEmpty()
@@ -412,8 +412,9 @@ internal fun MainActivity.deleteChat(chatId: String) {
         for (m in chat.messages) if (m.mediaId.isNotBlank()) store.deleteMedia(m.mediaId)
         data.chats.remove(chat)
         save()
-        // Remove the encrypted ledger/queue copy too; otherwise the next sync can
-        // re-import a deleted conversation (or leave old messages on disk).
+        // Wipe the encrypted ledger/queue copy but keep MLS keys, so the other side
+        // can keep messaging and this phone still decrypts. Keys are dropped only on
+        // contact deletion (or when a slot is needed at the 8-chat limit).
         if (SecureTextBridge.available && data.identity.handle.isNotBlank()) {
             val handle = data.identity.handle
             val appContext = applicationContext
@@ -426,7 +427,7 @@ internal fun MainActivity.deleteChat(chatId: String) {
                 }
             }
         }
-        navigateRoot(Dest.Chats)
+        if (navigate) navigateRoot(Dest.Chats)
     }
 
 internal fun MainActivity.renderChat(chatId: String): LinearLayout {

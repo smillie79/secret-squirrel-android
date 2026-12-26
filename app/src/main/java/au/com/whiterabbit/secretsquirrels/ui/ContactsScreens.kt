@@ -701,14 +701,20 @@ internal fun MainActivity.showContactMenu(contact: Contact) {
                     0 -> navigate(Dest.ContactSettings(contact.id))
                     1 -> navigate(Dest.ContactEdit(contact.id))
                     2 -> Ui.confirm(this, "Delete saved contact?", "This removes the contact from this phone. If a conversation exists, it will be deleted too.", "Delete") {
+                        val handle = data.identity.handle
+                        val appContext = applicationContext
+                        val peerHandle = contact.handle
                         val chat = data.chatForContact(contact.id)
-                        if (chat != null) {
-                            for (m in chat.messages) if (m.mediaId.isNotBlank()) store.deleteMedia(m.mediaId)
-                            data.chats.remove(chat)
-                        }
+                        if (chat != null) deleteChat(chat.id, navigate = false)
                         if (contact.avatarMediaId.isNotBlank()) store.deleteMedia(contact.avatarMediaId)
                         data.contacts.remove(contact)
                         save()
+                        if (SecureTextBridge.available && handle.isNotBlank() && peerHandle.isNotBlank()) {
+                            io.execute {
+                                SecureTextBridge.dropConversationKeys(appContext, handle, peerHandle, "")
+                            }
+                        }
+                        updateSecureSync()
                         render()
                     }
                 }
