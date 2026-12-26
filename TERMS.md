@@ -13,15 +13,14 @@ By installing or using Secret Squirrel you agree to these terms.
   directory is live, and the Secret Squirrel relay at `secret.comsend.com.au` carries
   end-to-end encrypted one-to-one and multi-person group text messages using OpenMLS
   (RFC 9420), with automatic key exchange, content-free push wakes and a 15-minute
-  background-check fallback. An identity can hold up to 8 encrypted chats, with up to 16
+  background-check fallback. An identity can hold up to 32 encrypted chats, with up to 16
   members in a group chat.
 - Testing and experimental features in the same build: the embedded Tor client starts and
-  shows status only (onion-gateway message routing is **not connected**; messages still
-  use the standard internet route); LoRa radio text delivery is a testing slice; the HF
+  sends relay and directory traffic through Tor when turned on (off by default); LoRa radio text delivery is a testing slice; the HF
   experimental transport is **withheld from release** because encrypted payload delivery
   has not demonstrated sufficient reliability under test conditions.
 - Not connected in this release: the Comsend bridge, encrypted attachments, voice-note
-  sending over the relay, peer-to-peer calls, onion-gateway routing and abuse-report
+  sending over the relay, peer-to-peer calls and abuse-report
   transmission. Reports prepared in this build remain on the phone and are not
   transmitted. Blocked accounts sync to the relay and are enforced there.
 - The older 0.2.8 build is a frozen local-only preview without a message relay; it is not

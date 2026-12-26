@@ -8,6 +8,7 @@ import java.io.IOException
 import java.net.URL
 import java.security.SecureRandom
 import javax.net.ssl.HttpsURLConnection
+import au.com.whiterabbit.secretsquirrels.transport.InternetRoute
 
 internal data class RelayKeyPackage(
     val handle: String,
@@ -68,7 +69,7 @@ internal class InternetRelayClient(
             MlsEnvelope.KIND_COMMIT,
             MlsEnvelope.KIND_PROPOSAL
         )
-        private const val USER_AGENT = "SecretSquirrel/0.4.5 (Android)"
+        private const val USER_AGENT = "SecretSquirrel/0.5.0 (Android)"
     }
 
     private val random = SecureRandom()
@@ -91,10 +92,10 @@ internal class InternetRelayClient(
 
     private fun healthOnce(baseUrl: String) {
         val url = URL("$baseUrl/relay/health")
-        val conn = (url.openConnection() as HttpsURLConnection).apply {
+        val conn = (InternetRoute.open(url) as HttpsURLConnection).apply {
             requestMethod = "GET"
-            connectTimeout = connectTimeoutMs
-            readTimeout = readTimeoutMs
+            connectTimeout = InternetRoute.timeout(connectTimeoutMs)
+            readTimeout = InternetRoute.timeout(readTimeoutMs)
             instanceFollowRedirects = false
             useCaches = false
             setRequestProperty("Accept", "application/json")
@@ -248,10 +249,10 @@ internal class InternetRelayClient(
             ?: throw IOException("Identity key is unavailable")
         val url = URL("$baseUrl/relay/$op")
         val body = rawBody.toByteArray(Charsets.UTF_8)
-        val conn = (url.openConnection() as HttpsURLConnection).apply {
+        val conn = (InternetRoute.open(url) as HttpsURLConnection).apply {
             requestMethod = "POST"
-            connectTimeout = connectTimeoutMs
-            readTimeout = readTimeoutMs
+            connectTimeout = InternetRoute.timeout(connectTimeoutMs)
+            readTimeout = InternetRoute.timeout(readTimeoutMs)
             instanceFollowRedirects = false
             useCaches = false
             doOutput = true

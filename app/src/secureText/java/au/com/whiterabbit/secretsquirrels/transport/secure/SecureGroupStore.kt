@@ -90,7 +90,7 @@ internal class SecureGroupStore(
 ) {
     companion object {
         const val DEFAULT_FILE_NAME = "ss_secure_text_groups.bin"
-        const val MAX_GROUPS = 8
+        const val MAX_GROUPS = 32
         const val MAX_MEMBERS = 16
 
         /** Private chats kept readable per person (both phones may start one at once). */

@@ -18,6 +18,7 @@ import au.com.whiterabbit.secretsquirrels.notifications.NotificationMutePolicy
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextBridge
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextPeer
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextSyncResult
+import au.com.whiterabbit.secretsquirrels.transport.TopSecretBridge
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
@@ -105,7 +106,9 @@ internal object SecureBackgroundSync {
                         .distinct()
                     if (audible.isNotEmpty()) notifyNewMessages(appContext, audible.size)
                 }
-                if (result.pairedPeers.isNotEmpty() || result.groupEvents.isNotEmpty()) {
+                if (result.pairedPeers.isNotEmpty() || result.groupEvents.isNotEmpty() ||
+                    unseen.isNotEmpty()
+                ) {
                     SecureSyncWake.notifyUi()
                 }
             } catch (_: Exception) {
@@ -188,6 +191,8 @@ object SecurePushRegistrar {
 
     fun ensureRegistered(context: Context) {
         if (!SecureTextBridge.available) return
+        // The push token would tie this phone to the relay account outside Tor.
+        if (TopSecretBridge.isEnabled(context)) return
         val appContext = context.applicationContext
         val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val cached = prefs.getString(KEY_TOKEN, "").orEmpty()
@@ -210,7 +215,7 @@ object SecurePushRegistrar {
     }
 
     private fun submitRegistration(context: Context, token: String, force: Boolean) {
-        if (!SecureTextBridge.available) return
+        if (!SecureTextBridge.available || TopSecretBridge.isEnabled(context)) return
         val config = SecureSyncConfigStore.load(context) ?: return
         val handle = config.handle
         if (handle.isBlank()) return

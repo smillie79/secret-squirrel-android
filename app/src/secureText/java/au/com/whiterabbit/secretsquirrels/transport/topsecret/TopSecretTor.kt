@@ -21,23 +21,19 @@ import org.torproject.jni.TorService
  *
  * The Tor client is the Guardian Project `tor-android` library (libtor.so + TorService):
  * no Orbot, no second app. Enabling Top Secret binds the embedded TorService; its status
- * broadcasts drive the UI (STARTING -> ON -> CIRCUIT_ESTABLISHED). Tor listens on a local
- * SOCKS port (127.0.0.1 only), which the Top Secret route will use to reach the onion gateway.
+ * broadcasts drive the UI (STARTING -> ON -> CIRCUIT_ESTABLISHED). Relay and directory
+ * connections then go through Tor's local HTTPS tunnel (see [InternetRoute]).
  *
  * Consent is opt-in and off by default. Turning Top Secret off unbinds and stops Tor.
  */
 object TopSecretTor : TopSecretTransport {
     private const val PREFS = "ss_top_secret_prefs"
     private const val KEY_ENABLED = "top_secret_enabled"
-    private const val DEFAULT_SOCKS_PORT = 9050
 
     private val main = Handler(Looper.getMainLooper())
 
     @Volatile
     private var phase: Phase = Phase.OFF
-
-    @Volatile
-    private var socksPort: Int = DEFAULT_SOCKS_PORT
 
     private var appContext: Context? = null
     private var bound = false
@@ -50,7 +46,6 @@ object TopSecretTor : TopSecretTransport {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
             val svc = (binder as? TorService.LocalBinder)?.service ?: return
             service = svc
-            socksPort = runCatching { svc.socksPort }.getOrDefault(DEFAULT_SOCKS_PORT)
             if (phase == Phase.OFF) phase = Phase.STARTING
             notifyChanged()
         }
@@ -145,4 +140,12 @@ object TopSecretTor : TopSecretTransport {
     override fun status(context: Context): String = TopSecretPhases.label(phase)
 
     override fun phase(context: Context): String = phase.name
+
+    // Read from the service each time: it reports -1 until Tor has opened its listeners.
+    override fun tunnelPort(): Int =
+        if (phase == Phase.ON || phase == Phase.CIRCUIT) {
+            (service?.httpTunnelPort ?: 0).coerceAtLeast(0)
+        } else {
+            0
+        }
 }

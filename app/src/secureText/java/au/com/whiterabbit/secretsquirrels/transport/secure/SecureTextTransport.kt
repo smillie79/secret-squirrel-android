@@ -31,6 +31,9 @@ object SecureTextTransport : SecureTextTransportContract {
         peerFingerprint: String
     ): SecureTextPairResult = implementation.pairWith(context, handle, peerHandle, peerFingerprint)
 
+    override fun pairContacts(context: Context, handle: String, peers: List<SecureTextPeer>): Int =
+        implementation.pairContacts(context, handle, peers)
+
     override fun queueText(
         context: Context,
         handle: String,
