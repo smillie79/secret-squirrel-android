@@ -20,6 +20,7 @@ import au.com.whiterabbit.secretsquirrels.transport.SecureTextTransport
 import au.com.whiterabbit.secretsquirrels.transport.secure.hopping.Bearer
 import au.com.whiterabbit.secretsquirrels.transport.secure.hopping.BearerRouter
 import au.com.whiterabbit.secretsquirrels.transport.secure.hopping.OutboxDispatch
+import au.com.whiterabbit.secretsquirrels.transport.secure.carry.CarryBridge
 import java.io.IOException
 
 /**
@@ -39,13 +40,18 @@ internal class SecureTextTransportImpl(
     private val keyAlias: String = MlsKeystore.DEFAULT_ALIAS,
     private val loraConnected: () -> Boolean = { LoraRadio.phase == LoraRadio.Phase.CONNECTED },
     private val loraSend: (ByteArray) -> Boolean = { LoraRadio.sendRawPayload(it) },
-    private val autoCommitProposals: Boolean = true
+    private val autoCommitProposals: Boolean = true,
+    /** Phone-to-phone carrying. Null keeps it out of the app until its radio is proven. */
+    private val carry: CarryBridge? = null,
+    private val clock: () -> Long = { System.currentTimeMillis() }
 ) : SecureTextTransport {
     companion object {
         const val IDENTITY_EPOCH = 2L
         const val MESSAGES_DB = "ss_secure_text_internet_messages.db"
         private const val MAX_TEXT_BYTES = 4096
         private const val LORA_RETRY_MS = 60_000L
+        private const val MAX_EARLY_PAIRS_PER_PASS = 8
+        private const val RESERVED_CHAT_SLOTS = 4
         private val FINGERPRINT = Regex("[0-9a-f]{64}")
         private val HANDLE = Regex("^#[a-z0-9]{4,32}$")
         private const val FILE_PREFIX = "ss_secure_text_"
@@ -213,6 +219,102 @@ internal class SecureTextTransportImpl(
         }
     }
 
+    /**
+     * Starts a chat with contacts that do not have one yet, so the first message does not
+     * need the internet. Never frees or uses the last few chat slots, and stops at the first
+     * sign that there is no connection. Returns how many contacts were set up.
+     */
+    override fun pairContacts(context: Context, handle: String, peers: List<SecureTextPeer>): Int {
+        val normalized = normalizedHandle(handle) ?: return 0
+        synchronized(lock) {
+            val session = runCatching { open(context, normalized) }.getOrNull() ?: return 0
+            try {
+                val shelf = shelf(context, normalized)
+                var paired = 0
+                for (peer in peers) {
+                    if (paired >= MAX_EARLY_PAIRS_PER_PASS) break
+                    if (session.listGroups().size >= SecureGroupStore.MAX_GROUPS - RESERVED_CHAT_SLOTS) break
+                    val peerHandle = normalizedHandle(peer.handle) ?: continue
+                    if (peerHandle == normalized) continue
+                    if (session.directGroupIdsFor(peerHandle).isNotEmpty()) continue
+                    if (!shelf.mayPairEarly(peerHandle, startsFirst = normalized < peerHandle)) continue
+                    try {
+                        ensureGroup(session, normalized, peerHandle, peer.fingerprint)
+                        shelf.pairedEarly(peerHandle)
+                        paired++
+                    } catch (_: RelayHttpException) {
+                        shelf.pairLater(peerHandle)
+                    } catch (_: SecurityException) {
+                        shelf.pairLater(peerHandle)
+                    } catch (_: IOException) {
+                        break
+                    }
+                }
+                if (paired > 0) runCatching { flushOutbox(session, normalized, context) }
+                return paired
+            } catch (_: Exception) {
+                return 0
+            } finally {
+                session.close()
+            }
+        }
+    }
+
+    private fun shelf(context: Context, handle: String) = KeyPackageShelf(context, handle, clock)
+
+    private fun topUpKeyPackages(context: Context, session: MlsMessaging, handle: String) {
+        val shelf = shelf(context, handle)
+        try {
+            repeat(shelf.missing()) {
+                val identity = session.identity()
+                relay.publish(
+                    handle,
+                    identity.fingerprint,
+                    Base64.encodeToString(session.createKeyPackage(), Base64.NO_WRAP)
+                )
+                publishedHandles.add(handle)
+                shelf.added()
+            }
+        } catch (_: Exception) {
+            // No connection, or the shelf is full. The next sync tries again.
+        }
+    }
+
+    /** Messages other people's phones carried here, turned back into ordinary envelopes. */
+    private fun carriedToMe(
+        session: MlsMessaging,
+        handle: String,
+        directPeers: Map<String, String>
+    ): List<MlsEnvelope> {
+        val bridge = carry ?: return emptyList()
+        val own = session.identity().fingerprint
+        return bridge.drainInbound().mapNotNull { parcel ->
+            directPeers.entries.firstOrNull { (_, fingerprint) -> parcel.isFor(fingerprint, own) }
+                ?.let { (peer, fingerprint) ->
+                    MlsEnvelope.create(
+                        from = peer,
+                        to = handle,
+                        kind = MlsEnvelope.KIND_APPLICATION,
+                        ciphertext = parcel.ciphertext,
+                        identityEpoch = IDENTITY_EPOCH,
+                        senderFingerprint = fingerprint
+                    )
+                }
+        }
+    }
+
+    /** Hands a message that could not go out to the mailbag. It also stays queued here. */
+    private fun offerToCarriers(session: MlsMessaging, envelope: MlsEnvelope) {
+        val bridge = carry ?: return
+        if (envelope.kind != MlsEnvelope.KIND_APPLICATION) return
+        val isReceipt = session.messageState(envelope.id) == null
+        if (!isReceipt && !session.canDeliverOverLoRa(envelope.id)) return
+        val groupId = session.directGroupIdFor(envelope.to) ?: return
+        val peer = session.snapshotGroup(groupId).members
+            .firstOrNull { it.handle.equals(envelope.to, ignoreCase = true) } ?: return
+        bridge.send(session.identity().fingerprint, peer.fingerprint, envelope.ciphertext, clock())
+    }
+
     override fun queueText(
         context: Context,
         handle: String,
@@ -244,7 +346,21 @@ internal class SecureTextTransportImpl(
                 return SecureTextQueueResult(false, message = "Secure messaging storage is unavailable.")
             }
             try {
-                val group = ensureGroup(session, normalized, normalizedPeer, expected)
+                val shelf = shelf(context, normalized)
+                val group = if (shelf.invitationMayBeGone(normalizedPeer)) {
+                    // Send a new invitation along with the message. Without a connection,
+                    // carry on with the chat that is already there.
+                    try {
+                        ensureGroup(session, normalized, normalizedPeer, expected, startAgain = true)
+                    } catch (_: IOException) {
+                        ensureGroup(session, normalized, normalizedPeer, expected)
+                    } catch (_: IllegalStateException) {
+                        ensureGroup(session, normalized, normalizedPeer, expected)
+                    }
+                } else {
+                    ensureGroup(session, normalized, normalizedPeer, expected)
+                }
+                shelf.chatInUse(normalizedPeer)
                 val envelope = session.encryptAndQueue(
                     normalizedPeer,
                     plain,
@@ -313,22 +429,6 @@ internal class SecureTextTransportImpl(
                 val acceptedIds = HashSet<String>()
                 val groupEvents = ArrayList<SecureTextGroupEvent>()
 
-                val snapshotBefore = runCatching { session.snapshot() }.getOrNull()
-                if (snapshotBefore == null && normalized !in publishedHandles) {
-                    // Publish our key package so a contact can start a session when we are online.
-                    try {
-                        val identity = session.identity()
-                        val keyPackage = session.createKeyPackage()
-                        relay.publish(
-                            normalized,
-                            identity.fingerprint,
-                            Base64.encodeToString(keyPackage, Base64.NO_WRAP)
-                        )
-                        publishedHandles.add(normalized)
-                    } catch (_: Exception) {
-                        // Inbox/flush errors below report connectivity; a paired user can still send.
-                    }
-                }
                 // Current direct-chat MLS leaves are authoritative for paired contacts.
                 // Re-reading them on every sync means a Welcome consumed by a background
                 // wakeup still reaches the UI as a key change (and clears Verified) even
@@ -381,6 +481,13 @@ internal class SecureTextTransportImpl(
                     syncError = "Could not check the secure messaging service. Queued messages stay on this phone."
                     emptyList()
                 }
+                // Every new chat uses up one waiting key, so keep a few on the shelf.
+                if (syncError == null) {
+                    shelf(context, normalized).usedBy(
+                        relayRows.filter { it.kind == MlsEnvelope.KIND_WELCOME }.map { it.id }
+                    )
+                }
+                topUpKeyPackages(context, session, normalized)
                 val incoming = ArrayList<Pair<RelayEnvelopeRow, MlsEnvelope>>()
                 val fingerprintForWelcome = HashMap<String, String>()
                 for (row in relayRows) {
@@ -445,6 +552,7 @@ internal class SecureTextTransportImpl(
                     }
                     loraIncoming.add(envelope)
                 }
+                loraIncoming.addAll(carriedToMe(session, normalized, directPeerFingerprints))
                 if (incoming.isNotEmpty() || loraIncoming.isNotEmpty()) {
                     try {
                         val newChats = incoming.count { it.second.kind == MlsEnvelope.KIND_WELCOME }
@@ -468,6 +576,12 @@ internal class SecureTextTransportImpl(
                         // ledger row; ACK every successfully processed envelope so control
                         // notices cannot sit in the relay inbox forever.
                         acceptedIds.addAll(consumedIds)
+                        for (peer in drained.messages.map { it.from } + incoming
+                            .filter { it.second.kind == MlsEnvelope.KIND_WELCOME && it.second.id !in rejectedIds }
+                            .map { it.second.from }
+                        ) {
+                            shelf(context, normalized).chatInUse(peer)
+                        }
                         for (event in refresh.events) {
                             groupEvents.add(
                                 SecureTextGroupEvent(event.groupId, event.kind, event.from, event.epoch)
@@ -686,6 +800,8 @@ internal class SecureTextTransportImpl(
             fingerprintCache.clear()
             publishedHandles.clear()
             SecureTextLoRaBridge.clear()
+            carry?.clear()
+            KeyPackageShelf.clear(appContext)
             appContext.filesDir.listFiles()?.forEach { file ->
                 if (file.name.startsWith(FILE_PREFIX)) {
                     runCatching { file.delete() }
@@ -1435,12 +1551,13 @@ internal class SecureTextTransportImpl(
         session: MlsMessaging,
         handle: String,
         peerHandle: String,
-        expectedFingerprint: String
+        expectedFingerprint: String,
+        startAgain: Boolean = false
     ): EnsuredGroup {
         val identity = session.identity()
         val expected = expectedFingerprint.trim().lowercase()
         val peerKey = peerHandle.lowercase()
-        if (session.directGroupIdsFor(peerKey).isNotEmpty()) {
+        if (!startAgain && session.directGroupIdsFor(peerKey).isNotEmpty()) {
             val groupId = session.directGroupIdFor(peerKey, expected)
                 ?: throw SecurityException("Security code mismatch. Verify this contact before sending.")
             val peer = session.snapshotGroup(groupId).members.first {
@@ -1566,6 +1683,7 @@ internal class SecureTextTransportImpl(
                 }
             } catch (error: Exception) {
                 // One stuck envelope must not block every message queued behind it.
+                runCatching { offerToCarriers(session, envelope) }
                 if (firstError == null) firstError = error
             }
         }

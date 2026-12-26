@@ -69,6 +69,9 @@ internal fun MainActivity.scheduleSecureSync(showMessage: Boolean = false) {
     secureSyncInFlight = true
     val readReceipts = data.settings.readReceipts
     val peers = securePeers()
+    val toPair = data.contacts
+        .filter { !it.isComsend() && !it.blocked && !it.localOnly && it.handle.isNotBlank() }
+        .map { SecureTextPeer(it.handle, it.secureTextFingerprint) }
     val appContext = applicationContext
     io.execute {
         val result = SecureTextBridge.sync(appContext, handle, readReceipts, peers)
@@ -79,10 +82,23 @@ internal fun MainActivity.scheduleSecureSync(showMessage: Boolean = false) {
             }
             applySecureSyncResult(result, showMessage)
             secureSyncInFlight = false
+            pairContactsEarly(handle, toPair)
             if (secureSyncQueued) {
                 secureSyncQueued = false
                 scheduleSecureSync(showMessage = false)
             }
+        }
+    }
+}
+
+/** Swaps keys while there is still signal, so a first message can be written without any. */
+private fun MainActivity.pairContactsEarly(handle: String, peers: List<SecureTextPeer>) {
+    if (peers.isEmpty()) return
+    val appContext = applicationContext
+    io.execute {
+        val paired = SecureTextBridge.pairContacts(appContext, handle, peers)
+        if (paired > 0) {
+            uiHandler.post { if (!isFinishing && !isDestroyed) scheduleSecureSync() }
         }
     }
 }

@@ -78,6 +78,16 @@ It has its own identity, keys, contact list and local vault, separate from Comse
 - Settings: profile (optional phone/email), screen-capture protection, discovery switches, read receipts, app lock, blocked contacts, storage information, security explainer, policy links to secret.comsend.com.au and delete identity.
 - Calls are not connected; the call buttons and Calls tab are hidden in 0.4.9, and calls are never recorded.
 
+## New in 0.5.0 (not released yet)
+
+- **Keys are swapped as soon as a contact is added**, so a first message can be written with no signal.
+- **More than one person can add you.** The app only put up a new single-use key while it had no chats; it now keeps four waiting on the relay.
+- **32 encrypted chats** (was 8), and messages can arrive up to 64 places late (was 5), including in existing chats.
+- **An open chat refreshes** when a background sync brings in a message.
+- **Top Secret sends relay and directory traffic through Tor.** No direct fallback. Off by default; needs testing on phones and against the live relay.
+- **Phone-to-phone carrying, groundwork only.** Parcel format, mailbag and queue hooks with tests. No Bluetooth link yet, so nothing uses it.
+- Phones still on 0.4.9 keep the limit of 8, so update both sides before testing.
+
 ## Implemented in 0.4.9
 
 - **QR codes for invites and safety numbers.** The Invite screen shows the invite link as a QR code, and Verify shows this phone's safety number as one. Scanning an invite follows the same path as pasting the link, including the key-change warning. Scanning a matching safety number sets Verified; a mismatch clears it. A code from a different person, a non-contact, or made from a different type of key changes nothing. Codes are made and read on the phone, without Google Play services.
@@ -162,7 +172,7 @@ The only published static APK security assessment is the Mad Hatter Project asse
 
 See [docs/SPEC.md](docs/SPEC.md) and [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
 
-- Top Secret onion-gateway message routing (only the embedded Tor client start/status slice exists; messages still use the standard internet route).
+- A Tor onion address for the relay (0.5.0 reaches the normal address through Tor), and the Bluetooth link for phone-to-phone carrying.
 - HF experimental transport remains withheld from release pending reliability validation, correct frequency/bandwidth selection for encrypted payloads and TEK/KEK separation and rotation; no live HF radio stack exists. See [HF experimental transport (withheld from release)](#hf-experimental-transport-withheld-from-release).
 - LoRa RF channel hopping, offline LoRa rendezvous and group chat over LoRa.
 - Abuse-report transmission, IP recording/restriction and server-side reports (reports stay on the phone in 0.4.9; blocked accounts sync to the relay and relay-enforced block lists are live).

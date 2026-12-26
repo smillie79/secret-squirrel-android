@@ -6,11 +6,9 @@ import au.com.whiterabbit.secretsquirrels.MainActivity.Dest
 import au.com.whiterabbit.secretsquirrels.transport.TopSecretBridge
 
 /**
- * Top Secret — embedded Tor (0.3.4 first slice, testing).
- *
- * One switch: turns on the embedded Tor client (Guardian Project tor-android, no Orbot) and
- * shows its status. Consent is off by default. This slice starts Tor and reports its state;
- * routing Top Secret conversations through the onion gateway is the next step.
+ * Top Secret: sends relay and directory traffic through the built-in Tor client
+ * (Guardian Project tor-android, no Orbot). Off by default. While it is on, nothing falls
+ * back to a direct connection.
  */
 internal fun MainActivity.renderTopSecret(): LinearLayout {
     val available = TopSecretBridge.available
@@ -20,15 +18,15 @@ internal fun MainActivity.renderTopSecret(): LinearLayout {
     return screenScaffold("Top Secret") { col ->
         col.addView(Ui.body(
             this,
-            "Top Secret is the planned Tor route, with Tor built into the app — no Orbot to install or start. " +
-                "This build starts the embedded Tor client and shows its status, but onion-gateway routing is not connected yet: " +
-                "messages still use the standard internet route and your IP is not hidden yet.",
+            "Sends your messages and contact lookups through Tor, so the Secret Squirrel servers do not see " +
+                "your internet address. Tor is built in. Messages wait on this phone until Tor connects.",
             14f
         ))
         col.addView(Ui.muted(
             this,
-            "Once onion-gateway routing is connected, what it will not hide: Tor sees circuit metadata, and the onion gateway still sees " +
-                "timing, message size and the access token. There are no push notifications in Top Secret — the app must be open to receive.",
+            "What it does not hide: the servers still see your # name, who a message is for, its size and the time. " +
+                "Your network can see that you are using Tor. Notifications come through Google, not Tor, and may be " +
+                "slower or missing. LoRa radio does not use Tor.",
             12f
         ).apply { setPadding(0, dp(6), 0, dp(10)) })
 
@@ -40,7 +38,7 @@ internal fun MainActivity.renderTopSecret(): LinearLayout {
         val consent = Ui.card(this, 8)
         consent.addView(settingSwitchRow(
             "Top Secret (embedded Tor)",
-            "Off by default. Turning it on starts the embedded Tor client only; message routing over Tor is not connected yet.",
+            "Off by default. Slower, but hides your internet address from our servers.",
             enabled
         ) { checked ->
             TopSecretBridge.setEnabled(this, checked)
@@ -51,21 +49,7 @@ internal fun MainActivity.renderTopSecret(): LinearLayout {
         val status = Ui.card(this, 14)
         status.addView(Ui.heading(this, "Status", 16f))
         status.addView(Ui.body(this, TopSecretBridge.status(this), 14f).apply { setPadding(0, dp(4), 0, 0) })
-        if (enabled) {
-            status.addView(Ui.muted(
-                this,
-                "Not routing yet: messages still use the standard internet route, so your IP is not hidden from the relay.",
-                12f
-            ).apply { setPadding(0, dp(4), 0, 0) })
-        }
         col.addView(status)
-
-        col.addView(Ui.muted(
-            this,
-            "Testing slice: this build starts the embedded Tor client and shows its status. " +
-                "Routing Top Secret conversations through the onion gateway is not connected yet.",
-            12f
-        ).apply { setPadding(0, dp(12), 0, 0) })
     }
 }
 
@@ -73,6 +57,5 @@ internal fun MainActivity.renderTopSecret(): LinearLayout {
 internal fun MainActivity.topSecretSettingsValue(): String = when {
     !TopSecretBridge.available -> "Unavailable"
     !TopSecretBridge.isEnabled(this) -> "Off"
-    else -> TopSecretBridge.phase(this).lowercase().replaceFirstChar { it.uppercase() } +
-        " (not routing yet)"
+    else -> TopSecretBridge.phase(this).lowercase().replaceFirstChar { it.uppercase() }
 }
