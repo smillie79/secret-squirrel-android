@@ -68,4 +68,56 @@ object SecureTextTransport : SecureTextTransportContract {
     ): Boolean = implementation.syncBlocks(context, handle, blockedHandles)
 
     override fun wipeAll(context: Context): Boolean = implementation.wipeAll(context)
+
+    override fun groups(
+        context: Context,
+        handle: String
+    ): List<au.com.whiterabbit.secretsquirrels.transport.SecureGroupSummary> =
+        implementation.groups(context, handle)
+
+    override fun createGroup(
+        context: Context,
+        handle: String,
+        name: String,
+        members: List<au.com.whiterabbit.secretsquirrels.transport.SecureTextPeer>
+    ): au.com.whiterabbit.secretsquirrels.transport.SecureGroupResult =
+        implementation.createGroup(context, handle, name, members)
+
+    override fun addGroupMember(
+        context: Context,
+        handle: String,
+        groupId: String,
+        member: au.com.whiterabbit.secretsquirrels.transport.SecureTextPeer
+    ): au.com.whiterabbit.secretsquirrels.transport.SecureGroupResult =
+        implementation.addGroupMember(context, handle, groupId, member)
+
+    override fun removeGroupMember(
+        context: Context,
+        handle: String,
+        groupId: String,
+        memberHandle: String
+    ): au.com.whiterabbit.secretsquirrels.transport.SecureGroupResult =
+        implementation.removeGroupMember(context, handle, groupId, memberHandle)
+
+    override fun leaveGroup(
+        context: Context,
+        handle: String,
+        groupId: String
+    ): au.com.whiterabbit.secretsquirrels.transport.SecureGroupResult =
+        implementation.leaveGroup(context, handle, groupId)
+
+    override fun commitGroupPending(
+        context: Context,
+        handle: String,
+        groupId: String
+    ): au.com.whiterabbit.secretsquirrels.transport.SecureGroupResult =
+        implementation.commitGroupPending(context, handle, groupId)
+
+    override fun queueGroupText(
+        context: Context,
+        handle: String,
+        groupId: String,
+        text: String
+    ): au.com.whiterabbit.secretsquirrels.transport.SecureTextQueueResult =
+        implementation.queueGroupText(context, handle, groupId, text)
 }
