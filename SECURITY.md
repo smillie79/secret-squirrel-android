@@ -12,7 +12,7 @@ Please include a clear description, affected version and reproduction steps. Do 
 
 This repository contains the Android client for Secret Squirrel. The relay service, production configuration, signing keys and Play credentials are separate and are not published here.
 
-Production 0.4.x is live on Google Play: the Secret Squirrel directory is live at `https://comsend.com.au/secret-squirrel/api/`, and the encrypted message relay at `secret.comsend.com.au` carries OpenMLS (RFC 9420) end-to-end encrypted one-to-one and group text between Secret Squirrel users. The Comsend bridge, abuse-report transmission, encrypted attachments and calls are not connected; Top Secret starts an embedded Tor client and shows status only (onion-gateway routing is not connected), and LoRa/HF radio remain testing/beta slices. The app requests `INTERNET` for the directory, relay and opt-in same-Wi-Fi nearby discovery, and has no location or contacts permission; Bluetooth permissions are requested only when pairing a LoRa radio. Do not test any White Rabbit service without permission.
+Production 0.4.x is live on Google Play: the Secret Squirrel directory is live at `https://comsend.com.au/secret-squirrel/api/`, and the encrypted message relay at `secret.comsend.com.au` carries OpenMLS (RFC 9420) end-to-end encrypted one-to-one and group text between Secret Squirrel users. The Comsend bridge, abuse-report transmission, encrypted attachments and calls are not connected; Top Secret starts an embedded Tor client and shows status only (onion-gateway routing is not connected), LoRa radio remains a testing slice, and HF is an experimental transport withheld from release: encrypted payload delivery has not demonstrated sufficient reliability under test conditions, further validation is required before production integration, and TEKs/KEKs must be handled separately. The app requests `INTERNET` for the directory, relay and opt-in same-Wi-Fi nearby discovery, and has no location or contacts permission; Bluetooth permissions are requested only when pairing a LoRa radio. Do not test any White Rabbit service without permission.
 
 ## Local data and cache
 
@@ -55,6 +55,6 @@ Production 0.4.x is live on Google Play: the Secret Squirrel directory is live a
 
 ## Status
 
-- Current version: **0.4.4 (26)** (production; directory and encrypted relay live; Top Secret status-only; LoRa/HF testing/beta; 0.2.8 remains a frozen local-only preview)
+- Current version: **0.4.4 (26)** (production; directory and encrypted relay live; Top Secret status-only; LoRa testing; HF experimental transport withheld from release pending reliability and TEK/KEK validation; 0.2.8 remains a frozen local-only preview)
 - Package: `au.com.whiterabbit.secretsquirrels`
 - All Secret Squirrel policies: <https://comsend.com.au/secret-squirrel/>
