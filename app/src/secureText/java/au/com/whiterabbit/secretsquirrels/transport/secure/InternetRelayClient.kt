@@ -40,7 +40,7 @@ class RelayHttpException(val status: Int, val error: String) : IOException(error
 
 /**
  * HTTPS client for the opaque secure-text relay on secret.comsend.com.au (three-node
- * edge with DNS health checks), falling back to the legacy comsend.com.au HQ path.
+ * edge with DNS health checks).
  *
  * Authentication uses the existing Android Keystore identity key: every request
  * carries a short-lived timestamp, a random nonce and an ECDSA SHA-256 signature
@@ -57,13 +57,12 @@ internal class InternetRelayClient(
 ) : RelayApi {
     companion object {
         const val DEFAULT_BASE_URL = "https://secret.comsend.com.au/secret-squirrel/api/v1"
-        const val LEGACY_BASE_URL = "https://comsend.com.au/secret-squirrel/api/v1"
-        val DEFAULT_BASE_URLS = listOf(DEFAULT_BASE_URL, LEGACY_BASE_URL)
+        val DEFAULT_BASE_URLS = listOf(DEFAULT_BASE_URL)
         private val RELAY_ID = Regex("[0-9a-f]{32}")
         private val FINGERPRINT = Regex("[0-9a-f]{64}")
         private val HANDLE = Regex("^#[a-z0-9]{4,32}$")
         private val PUSH_TOKEN = Regex("^[A-Za-z0-9_:.-]{20,4096}$")
-        private const val USER_AGENT = "SecretSquirrel/0.3.2 (Android)"
+        private const val USER_AGENT = "SecretSquirrel/0.3.7 (Android)"
     }
 
     private val random = SecureRandom()
