@@ -89,7 +89,45 @@ internal fun MainActivity.handleSecureSend(chatId: String, contactId: String, te
     if (!SecureTextBridge.available) return
     val contact = data.contactById(contactId)
     val chat = data.chatById(chatId)
-    if (contact == null || chat == null) return
+    if (chat == null) return
+    if (chat.kind == "group") {
+        if (text.toByteArray(Charsets.UTF_8).size > 4096) {
+            Ui.toast(this, "Keep secure text to 4096 bytes or fewer.")
+            return
+        }
+        val handle = data.identity.handle
+        val groupId = chat.groupId
+        val appContext = applicationContext
+        io.execute {
+            val queued = SecureTextBridge.queueGroupText(appContext, handle, groupId, text)
+            uiHandler.post {
+                if (isFinishing || isDestroyed) return@post
+                if (!queued.ok) {
+                    Ui.toast(this, queued.message)
+                    return@post
+                }
+                val currentChat = data.chatById(chatId) ?: return@post
+                val message = Message(
+                    kind = MsgKind.TEXT,
+                    text = text,
+                    outgoing = true,
+                    timestamp = System.currentTimeMillis(),
+                    state = queued.state.ifBlank { "queued" },
+                    secureRef = queued.envelopeId,
+                    senderHandle = handle
+                )
+                currentChat.messages.add(message)
+                currentChat.updatedAt = message.timestamp
+                save()
+                val dest = current as? Dest.ChatScreen
+                if (dest?.chatId == chatId) render()
+                updateSecureSync()
+                scheduleSecureSync()
+            }
+        }
+        return
+    }
+    if (contact == null) return
     if (contact.isComsend() || contact.handle.isBlank()) {
         Ui.toast(this, "Encrypted messaging is for Secret Squirrel contacts.")
         return
@@ -172,7 +210,34 @@ private fun MainActivity.applySecureSyncResult(result: SecureTextSyncResult, sho
         }
     }
     val activeChatId = (current as? Dest.ChatScreen)?.chatId
+    for (event in result.groupEvents) {
+        if (event.kind == "welcome" || event.kind == "commit") {
+            if (data.chats.none { it.kind == "group" && it.groupId == event.groupId }) {
+                data.chats.add(Chat(kind = "group", groupId = event.groupId, groupName = "Group chat"))
+                changed = true
+            }
+        }
+    }
     for (message in result.inbound) {
+        if (message.groupId.isNotBlank()) {
+            val groupChat = data.chats.firstOrNull { it.kind == "group" && it.groupId == message.groupId }
+                ?: Chat(kind = "group", groupId = message.groupId, groupName = "Group chat").also { data.chats.add(it) }
+            if (groupChat.messages.any { it.secureRef == message.envelopeId }) continue
+            val inbound = Message(
+                kind = MsgKind.TEXT,
+                text = message.text,
+                outgoing = false,
+                timestamp = System.currentTimeMillis(),
+                state = "delivered",
+                secureRef = message.envelopeId,
+                senderHandle = message.fromHandle
+            )
+            groupChat.messages.add(inbound)
+            groupChat.updatedAt = inbound.timestamp
+            if (groupChat.id != activeChatId) groupChat.unread += 1
+            changed = true
+            continue
+        }
         val contact = data.contacts.firstOrNull {
             it.handle.equals(message.fromHandle, ignoreCase = true)
         } ?: continue

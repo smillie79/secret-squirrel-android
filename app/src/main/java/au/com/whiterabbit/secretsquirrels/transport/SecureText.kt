@@ -10,7 +10,15 @@ data class SecureTextPeer(
 data class SecureTextInbound(
     val envelopeId: String,
     val fromHandle: String,
-    val text: String
+    val text: String,
+    val groupId: String = ""
+)
+
+data class SecureTextGroupEvent(
+    val groupId: String,
+    val kind: String,
+    val from: String,
+    val epoch: Long
 )
 
 data class SecureTextStatus(
@@ -42,7 +50,8 @@ data class SecureTextSyncResult(
     val pairedPeers: List<SecureTextPeer> = emptyList(),
     val rejectedCount: Int = 0,
     val outboundSent: Int = 0,
-    val message: String = ""
+    val message: String = "",
+    val groupEvents: List<SecureTextGroupEvent> = emptyList()
 )
 
 

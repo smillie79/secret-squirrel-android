@@ -111,7 +111,8 @@ class MlsMessaging(
     data class DecryptedMessage(
         val envelopeId: String,
         val from: String,
-        val plaintext: ByteArray
+        val plaintext: ByteArray,
+        val groupId: String = ""
     )
 
     data class RejectedEnvelope(val envelopeId: String, val reason: String)
@@ -672,7 +673,7 @@ class MlsMessaging(
                                 )
                                 ledger.add(record)
                                 queued.removeAt(index)
-                                delivered.add(DecryptedMessage(envelope.id, envelope.from, plaintext))
+                                delivered.add(DecryptedMessage(envelope.id, envelope.from, plaintext, result.groupId))
                             }
                             "commit", "proposal" -> {
                                 val remaining = queued.toMutableList().also { it.removeAt(index) }
@@ -750,7 +751,7 @@ class MlsMessaging(
             }
             .mapNotNull { record ->
                 val plaintext = record.plaintext ?: return@mapNotNull null
-                DecryptedMessage(record.envelopeId, record.peer, plaintext.copyOf())
+                DecryptedMessage(record.envelopeId, record.peer, plaintext.copyOf(), record.groupId)
             }
 
     @Synchronized

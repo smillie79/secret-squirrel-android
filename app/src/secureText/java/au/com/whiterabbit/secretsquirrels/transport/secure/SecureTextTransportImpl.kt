@@ -5,6 +5,7 @@ import android.util.Base64
 import au.com.whiterabbit.secretsquirrels.transport.SecureGroupMemberInfo
 import au.com.whiterabbit.secretsquirrels.transport.SecureGroupResult
 import au.com.whiterabbit.secretsquirrels.transport.SecureGroupSummary
+import au.com.whiterabbit.secretsquirrels.transport.SecureTextGroupEvent
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextInbound
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextPairResult
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextPeer
@@ -255,12 +256,11 @@ internal class SecureTextTransportImpl(
         val normalized = normalizedHandle(handle)
             ?: return SecureTextSyncResult(false, message = "Invalid Secret Squirrel handle.")
         synchronized(lock) {
-            val allowed = peers
-                .mapNotNull { peer ->
-                    val key = normalizedHandle(peer.handle) ?: return@mapNotNull null
-                    if (key == normalized) null else key to peer.fingerprint.trim().lowercase()
-                }
-                .toMap()
+            val allowed = HashMap<String, String>()
+            for (peer in peers) {
+                val key = normalizedHandle(peer.handle) ?: continue
+                if (key != normalized) allowed[key] = peer.fingerprint.trim().lowercase()
+            }
             val session = try {
                 open(context, normalized, readReceiptsEnabled)
             } catch (_: Exception) {
@@ -274,6 +274,7 @@ internal class SecureTextTransportImpl(
                 var outboundSent = 0
                 var pendingAcks = 0
                 val acceptedIds = HashSet<String>()
+                val groupEvents = ArrayList<SecureTextGroupEvent>()
 
                 val snapshotBefore = runCatching { session.snapshot() }.getOrNull()
                 if (snapshotBefore == null && normalized !in publishedHandles) {
@@ -295,6 +296,15 @@ internal class SecureTextTransportImpl(
                     for (member in snapshotBefore.members) {
                         val key = member.handle.lowercase()
                         if (key in allowed) paired.add(SecureTextPeer(member.handle.lowercase(), member.fingerprint))
+                    }
+                }
+                // Group chat members are allowed senders for their group messages.
+                runCatching {
+                    for (group in session.listGroups()) {
+                        for (member in group.members) {
+                            val key = member.handle.lowercase()
+                            if (key != normalized && key.isNotBlank()) allowed.putIfAbsent(key, member.fingerprint)
+                        }
                     }
                 }
 
@@ -358,6 +368,9 @@ internal class SecureTextTransportImpl(
                         acceptedIds.addAll(drained.messages.map { it.envelopeId })
                         acceptedIds.addAll(drained.alreadyDelivered)
                         acceptedIds.addAll(drained.receipts.map { it.envelopeId })
+                        for (event in drained.groupEvents) {
+                            groupEvents.add(SecureTextGroupEvent(event.groupId, event.kind, event.from, event.epoch))
+                        }
                         val seen = HashSet<String>()
                         for (message in drained.messages) {
                             if (message.from.lowercase() !in allowed) continue
@@ -368,7 +381,7 @@ internal class SecureTextTransportImpl(
                                 message.plaintext.fill(0)
                             }
                             if (seen.add(id)) {
-                                inbound.add(SecureTextInbound(id, message.from, body))
+                                inbound.add(SecureTextInbound(id, message.from, body, message.groupId))
                             }
                         }
                         val welcomeAccepted = incoming
@@ -409,7 +422,7 @@ internal class SecureTextTransportImpl(
                             message.plaintext.fill(0)
                         }
                         if (seen.add(message.envelopeId)) {
-                            inbound.add(SecureTextInbound(message.envelopeId, message.from, body))
+                            inbound.add(SecureTextInbound(message.envelopeId, message.from, body, message.groupId))
                         }
                     }
                 } catch (_: Exception) {
@@ -441,7 +454,8 @@ internal class SecureTextTransportImpl(
                     pairedPeers = uniquePaired,
                     rejectedCount = rejected,
                     outboundSent = outboundSent,
-                    message = message
+                    message = message,
+                    groupEvents = groupEvents
                 )
             } finally {
                 session.close()

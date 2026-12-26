@@ -239,7 +239,9 @@ data class Message(
     var timestamp: Long = System.currentTimeMillis(),
     var state: String = "local",
     /** MLS envelope id for a Tor secure-text message; blank for local-only messages. */
-    var secureRef: String = ""
+    var secureRef: String = "",
+    /** Sender handle for group-chat messages (blank for direct chats). */
+    var senderHandle: String = ""
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("id", id)
@@ -253,6 +255,7 @@ data class Message(
         .put("timestamp", timestamp)
         .put("state", state)
         .put("secureRef", secureRef)
+        .put("senderHandle", senderHandle)
 
     companion object {
         fun fromJson(o: JSONObject): Message = Message(
@@ -266,7 +269,8 @@ data class Message(
             outgoing = o.optBoolean("outgoing", true),
             timestamp = o.optLong("timestamp", System.currentTimeMillis()),
             state = o.optString("state", "local"),
-            secureRef = o.optString("secureRef")
+            secureRef = o.optString("secureRef"),
+            senderHandle = o.optString("senderHandle")
         )
     }
 }
@@ -274,6 +278,12 @@ data class Message(
 data class Chat(
     var id: String = UUID.randomUUID().toString(),
     var contactId: String = "",
+    /** "direct" (one contact) or "group" (MLS multi-person group chat). */
+    var kind: String = "direct",
+    /** MLS group id (hex) for group chats; blank for direct chats. */
+    var groupId: String = "",
+    /** Local display name for group chats. */
+    var groupName: String = "",
     var messages: MutableList<Message> = mutableListOf(),
     var disappearingSeconds: Int = 0,
     var muted: Boolean = false,
@@ -283,6 +293,9 @@ data class Chat(
     fun toJson(): JSONObject = JSONObject()
         .put("id", id)
         .put("contactId", contactId)
+        .put("kind", kind)
+        .put("groupId", groupId)
+        .put("groupName", groupName)
         .put("messages", JSONArray().apply { messages.forEach { put(it.toJson()) } })
         .put("disappearingSeconds", disappearingSeconds)
         .put("muted", muted)
@@ -300,6 +313,9 @@ data class Chat(
             return Chat(
                 id = o.optString("id").ifBlank { UUID.randomUUID().toString() },
                 contactId = o.optString("contactId"),
+                kind = o.optString("kind", "direct"),
+                groupId = o.optString("groupId"),
+                groupName = o.optString("groupName"),
                 messages = messages,
                 disappearingSeconds = o.optInt("disappearingSeconds"),
                 muted = o.optBoolean("muted"),
