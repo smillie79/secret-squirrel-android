@@ -1,21 +1,68 @@
-MIT License
+Business Source License 1.1
 
-Copyright (c) 2026 White Rabbit Australia
+Parameters
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+Licensor:             White Rabbit Australia (White Rabbit Project)
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+Licensed Work:        Secret Squirrel Android (au.com.whiterabbit.secretsquirrels) — all versions
+                      and updates, including every prior release (0.2.8 through 0.4.0) and all
+                      subsequent versions, together with its source code, documentation and
+                      associated files. For the avoidance of doubt, this License supersedes the
+                      MIT License under which earlier versions were distributed.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+Additional Use Grant: You may use the Licensed Work for personal, non-commercial purposes, and for
+                      internal evaluation, testing and development. You may not offer the Licensed
+                      Work (or a derivative of it) as a commercial messaging product or hosted
+                      service, or use it in a commercial product or service, before the Change Date.
+
+Change Date:          2030-12-26
+
+Change License:       MIT License
+
+Notice
+
+Business Source License 1.1 (BSL-1.1). Copyright (c) 2026 White Rabbit Australia. The Licensed
+Work is source-available, not open source, until the Change Date. On the Change Date this License
+converts to the Change License (MIT).
+
+Terms
+
+The Licensor hereby grants you the right to copy, modify, create derivative works, redistribute,
+and make non-production use of the Licensed Work. The Licensor may make an Additional Use Grant,
+above, permitting limited production use.
+
+Effective on the Change Date, or the fourth anniversary of the first publicly available
+distribution of a specific version of the Licensed Work under this License, whichever comes first,
+the Licensor hereby grants you rights under the terms of the Change License, and the rights
+granted in the paragraph above terminate.
+
+If your use of the Licensed Work does not comply with the requirements currently in effect as
+described in this License, you must purchase a commercial license from the Licensor, its
+affiliated entities, or authorized resellers, or you must refrain from using the Licensed Work.
+
+All copies of the original and modified Licensed Work, and derivative works of the Licensed Work,
+are subject to this License. This License applies separately for each version of the Licensed
+Work and the Change Date may vary for each version of the Licensed Work as released. You may not
+use the Licensed Work for a commercial purpose (as defined below) without a commercial license.
+
+You must conspicuously display this License on each original or modified copy of the Licensed
+Work. If you receive the Licensed Work in original or modified form from a party other than the
+Licensor or its affiliated entities, you should assume that your use of the Licensed Work is
+subject to the terms of this License, unless you have a separate written agreement with the
+Licensor.
+
+Any use of the Licensed Work in violation of this License will automatically terminate your
+rights under this License for the current and all other versions of the Licensed Work.
+
+"Commercial use" is any use of the Licensed Work for the purpose of commercial advantage or
+monetary compensation, including (without limitation) offering it as a hosted or managed service,
+embedding it in a commercial product, or using it to provide a paid service.
+
+This License does not grant you the right to use any trademark, service mark, logo, or other
+intellectual property of the Licensor.
+
+THE LICENSED WORK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE
+AND NONINFRINGEMENT. IN NO EVENT SHALL THE LICENSOR BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE LICENSED WORK OR THE USE OR OTHER DEALINGS IN THE LICENSED WORK.
