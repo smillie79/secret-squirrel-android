@@ -1,7 +1,7 @@
 # Secret Squirrel — Privacy policy
 
-**Last updated:** 26 December 2026 (version 0.4.7 (29))
-**Canonical public version:** https://comsend.com.au/secret-squirrel/privacy/
+**Last updated:** 26 December 2026 (version 0.4.8 (30))
+**Canonical public version:** https://secret.comsend.com.au/privacy/
 
 Secret Squirrel is a separate, local-first private messaging app from White Rabbit
 Project (trading as Comsend), Cairns, Queensland, Australia. This policy explains what
