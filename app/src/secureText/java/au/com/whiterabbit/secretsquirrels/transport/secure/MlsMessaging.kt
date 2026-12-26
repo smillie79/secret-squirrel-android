@@ -16,12 +16,13 @@ class MlsWipePendingException(message: String) : IllegalStateException(message)
 /**
  * Internet-only MLS outbox/inbox and encrypted message-store wiring.
  *
- * [MlsStateStore] owns the OpenMLS client/group state. Outbox and inbox stores
- * persist sealed wire envelopes; [MlsMessageStore] persists each encrypted
- * message record as its own sealed SQLite row. State-changing operations write
- * an encrypted write-ahead journal ([MlsStateJournal]) before replacing the
- * individual stores, then replay it idempotently on the next open. Corrupt
- * journals and missing/invalidated Keystore keys fail closed.
+ * [MlsStateStore] owns the OpenMLS client/group state in a Rust-owned SQLCipher
+ * database. Every mutating FFI entry point commits one SQLite transaction, so
+ * MLS state no longer needs an export or write-ahead journal. Outbox and inbox
+ * stores persist sealed wire envelopes; [MlsMessageStore] persists each
+ * encrypted message record as its own sealed SQLite row. The retired 0.4.0
+ * journal ([MlsStateJournal]) is read only once during the state migration and
+ * deleted afterwards. Missing/invalidated Keystore keys fail closed.
  */
 class MlsMessaging(
     context: Context,
@@ -86,16 +87,19 @@ class MlsMessaging(
                 throw IllegalStateException("Keystore key deletion failed")
             }
 
-            val remaining = listOf(
-                stateFileName, outboxFileName, inboxFileName, journalFileName, messagesFileName,
-                SecureGroupStore.DEFAULT_FILE_NAME, MlsStateStore.setupMarkerName(stateFileName)
-            ).flatMap { name ->
+            val remaining = buildList {
+                addAll(stateStore.remainingFiles())
+                addAll(messages.remainingFiles())
                 listOf(
-                    File(appContext.filesDir, name),
-                    File(appContext.filesDir, "$name.bak"),
-                    File(appContext.filesDir, "$name.new")
-                )
-            }.filter { it.exists() } + messages.remainingFiles()
+                    outboxFileName, inboxFileName, journalFileName, SecureGroupStore.DEFAULT_FILE_NAME
+                ).flatMap { name ->
+                    listOf(
+                        File(appContext.filesDir, name),
+                        File(appContext.filesDir, "$name.bak"),
+                        File(appContext.filesDir, "$name.new")
+                    )
+                }.filter { it.exists() }.forEach { add(it) }
+            }.distinct()
             if (remaining.isNotEmpty()) {
                 throw IllegalStateException(
                     "Identity wipe incomplete: " + remaining.joinToString(",") { it.name }
@@ -149,42 +153,35 @@ class MlsMessaging(
                 "Identity wipe pending for $handle; complete MlsMessaging.wipeIdentity first"
             )
         }
-        recoverJournalIfPresent()
-        stateStore.loadOrCreate()
-    }
-
-    private fun recoverJournalIfPresent() {
-        val entry = journal.load(identityEpoch) ?: return
-        stateStore.saveSealed(entry.stateSealed)
-        outbox.save(identityEpoch, entry.outbox)
-        inbox.save(identityEpoch, entry.inbox)
-        messages.save(identityEpoch, entry.messages)
-        journal.clear()
+        // 0.4.0 wrote a sealed write-ahead journal holding the MLS state blob and
+        // the queues. Before the one-shot SQLCipher migration, replay any such
+        // journal into the queues and hand its sealed state to the migration.
+        val pendingLegacyJournal =
+            if (!stateStore.hasDatabase()) journal.load(identityEpoch) else null
+        if (pendingLegacyJournal != null) {
+            outbox.save(identityEpoch, pendingLegacyJournal.outbox)
+            inbox.save(identityEpoch, pendingLegacyJournal.inbox)
+            messages.save(identityEpoch, pendingLegacyJournal.messages)
+        }
+        val opened = stateStore.loadOrCreate(pendingLegacyJournal?.stateSealed)
+        // Once the database opens, any legacy blob or journal is spent.
+        if (journal.exists()) journal.clear()
+        opened
     }
 
     /**
-     * Journal-first commit across state, outbox, message ledger and inbox.
-     * The optional crash points preserve the historical boundary semantics:
+     * Persists the queue/ledger side of an operation. MLS group state was
+     * already committed atomically by the FFI call that produced it; the
+     * retired MlsStateJournal no longer participates in normal operation.
      */
     private fun commit(
-        stateSealed: ByteArray,
         newOutbox: List<MlsEnvelope>,
         newInbox: List<MlsEnvelope>,
         newMessages: List<MlsMessageRecord>,
     ) {
-        val entry = MlsStateJournal.Entry(
-            identityEpoch = identityEpoch,
-            stateSealed = stateSealed,
-            outbox = newOutbox,
-            inbox = newInbox,
-            messages = newMessages
-        )
-        journal.save(entry)
-        stateStore.saveSealed(stateSealed)
         outbox.save(identityEpoch, newOutbox)
         messages.save(identityEpoch, newMessages)
         inbox.save(identityEpoch, newInbox)
-        journal.clear()
     }
 
     private fun encryptControlEnvelope(
@@ -243,7 +240,6 @@ class MlsMessaging(
     @Synchronized
     fun createKeyPackage(): ByteArray {
         val keyPackage = client.createKeyPackage()
-        stateStore.save(client)
         return keyPackage
     }
 
@@ -254,7 +250,6 @@ class MlsMessaging(
         peerFingerprint: String
     ): FfiGroupStart {
         val start = client.createGroup(peerKeyPackage, peerHandle, peerFingerprint)
-        stateStore.save(client)
         return start
     }
 
@@ -285,7 +280,6 @@ class MlsMessaging(
         peerFingerprints: List<String>
     ): FfiGroupStart {
         val start = client.createGroupMulti(peerKeyPackages, peerHandles, peerFingerprints)
-        stateStore.save(client)
         return start
     }
 
@@ -297,28 +291,24 @@ class MlsMessaging(
         peerFingerprints: List<String>
     ): FfiMembershipChange {
         val change = client.addMembers(groupId, peerKeyPackages, peerHandles, peerFingerprints)
-        stateStore.save(client)
         return change
     }
 
     @Synchronized
     fun removeGroupMember(groupId: String, fingerprint: String): FfiMembershipChange {
         val change = client.removeMember(groupId, fingerprint)
-        stateStore.save(client)
         return change
     }
 
     @Synchronized
     fun leaveGroup(groupId: String): FfiMembershipChange {
         val change = client.leaveGroup(groupId)
-        stateStore.save(client)
         return change
     }
 
     @Synchronized
     fun commitPendingGroup(groupId: String): FfiMembershipChange {
         val change = client.commitPending(groupId)
-        stateStore.save(client)
         return change
     }
 
@@ -365,7 +355,6 @@ class MlsMessaging(
             }
         }
         commit(
-            stateSealed = stateStore.exportSealed(client),
             newOutbox = queued,
             newInbox = inbox.load(identityEpoch),
             newMessages = ledger
@@ -461,9 +450,7 @@ class MlsMessaging(
                 )
             )
         }
-        val sealedState = stateStore.exportSealed(client)
         commit(
-            stateSealed = sealedState,
             newOutbox = queued,
             newInbox = inbox.load(identityEpoch),
             newMessages = ledger,
@@ -504,9 +491,7 @@ class MlsMessaging(
                 }
             }
         }
-        val sealedState = stateStore.exportSealed(client)
         commit(
-            stateSealed = sealedState,
             newOutbox = queued,
             newInbox = inbox.load(identityEpoch),
             newMessages = ledger,
@@ -575,7 +560,6 @@ class MlsMessaging(
             if (ledger.any { it.envelopeId == envelope.id }) {
                 val remaining = queued.toMutableList().also { it.removeAt(index) }
                 commit(
-                    stateSealed = stateStore.exportSealed(client),
                     newOutbox = outbox.load(identityEpoch),
                     newInbox = remaining,
                     newMessages = ledger
@@ -601,7 +585,6 @@ class MlsMessaging(
                             "welcome" -> {
                                 val remaining = queued.toMutableList().also { it.removeAt(index) }
                                 commit(
-                                    stateSealed = stateStore.exportSealed(client),
                                     newOutbox = outbox.load(identityEpoch),
                                     newInbox = remaining,
                                     newMessages = ledger
@@ -618,7 +601,6 @@ class MlsMessaging(
                                     val remaining = queued.toMutableList().also { it.removeAt(index) }
                                     val updatedLedger = applyReceipt(ledger, control)
                                     commit(
-                                        stateSealed = stateStore.exportSealed(client),
                                         newOutbox = outbox.load(identityEpoch),
                                         newInbox = remaining,
                                         newMessages = updatedLedger
@@ -666,7 +648,6 @@ class MlsMessaging(
                                     }
                                 }
                                 commit(
-                                    stateSealed = stateStore.exportSealed(client),
                                     newOutbox = newOutbox,
                                     newInbox = remaining,
                                     newMessages = newLedger,
@@ -678,7 +659,6 @@ class MlsMessaging(
                             "commit", "proposal" -> {
                                 val remaining = queued.toMutableList().also { it.removeAt(index) }
                                 commit(
-                                    stateSealed = stateStore.exportSealed(client),
                                     newOutbox = outbox.load(identityEpoch),
                                     newInbox = remaining,
                                     newMessages = ledger
@@ -689,7 +669,6 @@ class MlsMessaging(
                             "own" -> {
                                 val remaining = queued.toMutableList().also { it.removeAt(index) }
                                 commit(
-                                    stateSealed = stateStore.exportSealed(client),
                                     newOutbox = outbox.load(identityEpoch),
                                     newInbox = remaining,
                                     newMessages = ledger
@@ -769,7 +748,6 @@ class MlsMessaging(
         }
         ledger[index] = record.copy(state = MlsDeliveryState.DELIVERED)
         commit(
-            stateSealed = stateStore.exportSealed(client),
             newOutbox = outbox.load(identityEpoch),
             newInbox = inbox.load(identityEpoch),
             newMessages = ledger
@@ -805,7 +783,6 @@ class MlsMessaging(
             }
         }
         commit(
-            stateSealed = stateStore.exportSealed(client),
             newOutbox = newOutbox,
             newInbox = inbox.load(identityEpoch),
             newMessages = ledger
@@ -815,7 +792,7 @@ class MlsMessaging(
 
     @Synchronized
     fun saveState() {
-        stateStore.save(client)
+        // MLS state is committed transactionally inside each FFI mutation.
     }
 
     override fun close() {

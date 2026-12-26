@@ -1,20 +1,20 @@
 # Secret Squirrel
 
-Private messaging, calls, photos and attachments for Android. Production is 0.4.0 (22) on Google Play: encrypted one-to-one text messaging and multi-person group chats over the internet (OpenMLS, RFC 9420), plus testing slices for Top Secret (embedded Tor) and a LoRa radio link (Meshtastic + MeshCore). The 0.4.x line is active development.
+Private messaging, calls, photos and attachments for Android. Production is 0.4.1 (23) on Google Play: encrypted one-to-one text messaging and multi-person group chats over the internet (OpenMLS, RFC 9420), plus testing slices for Top Secret (embedded Tor) and a LoRa radio link (Meshtastic + MeshCore). The 0.4.x line is active development.
 
 ## Release status
 
 | Channel | Git ref | Version | What it is |
 |---|---|---|---|
-| **Production** | `main`, tag `v0.4.0` | **0.4.0 (22)** on Play production | Encrypted one-to-one text over the internet (OpenMLS, RFC 9420; push wakes; three-node failover; relay-synced blocks); secret.comsend.com.au only. Testing slices in the same build: Top Secret (embedded Tor) switch + status; LoRa radio hybrid (Meshtastic + MeshCore companion radios). No in-app agree screens. |
-| **Testing (beta / internal)** | same commit as production | 0.4.0 (22) | Same build on Play open testing (beta) and internal testing. |
-| **Feature branches** | `development/0.3.5-no-agree`, `development/0.3.6-meshcore`, `development/0.3.7-secret-domain`, `development/0.3.8-settings-copy` | 0.3.5 (18) → 0.3.8 (21) + 0.4.0 work | 0.3.5 agree-screen removal; 0.3.6 MeshCore hybrid; 0.3.7 secret.comsend.com.au only; 0.3.8 Settings copy fix; 0.4.0 group-chat scope + Stage A Rust multi-group engine on top. |
+| **Production** | `main`, tag `v0.4.1` | **0.4.1 (23)** on Play production | Encrypted one-to-one text and multi-person group chats (up to 16 members, up to 8 encrypted chats per identity) over the internet (OpenMLS, RFC 9420; push wakes; three-node failover; relay-synced blocks); MLS state in a Rust-owned transactional SQLCipher database; secret.comsend.com.au only. Testing slices in the same build: Top Secret (embedded Tor) switch + status; LoRa radio hybrid (Meshtastic + MeshCore companion radios). No in-app agree screens. |
+| **Testing (beta / internal)** | same commit as production | 0.4.1 (23) | Same build on Play open testing (beta) and internal testing. |
+| **Feature branches** | `development/0.3.5-no-agree`, `development/0.3.6-meshcore`, `development/0.3.7-secret-domain`, `development/0.3.8-settings-copy` | 0.3.5 (18) → 0.3.8 (21) + 0.4.0 work | 0.3.5 agree-screen removal; 0.3.6 MeshCore hybrid; 0.3.7 secret.comsend.com.au only; 0.3.8 Settings copy fix; 0.4.0 group-chat scope + Stage A Rust multi-group engine; 0.4.1 Stage B SQLCipher transactional storage on top. |
 | **Frozen 0.2.8 preview** | `release/0.2.8`, tag `v0.2.8` (`6bef9a4`) | 0.2.8 (10) | Local-first preview: encrypted on-device vault, local chats, directory search and Nearby discovery. No message relay. |
 | **Tor lab / experiments** | `development/0.3.0-torlab`, `experiment/*` | lab only | Tor text lab, offline connectivity and other experiments — not released. |
 
 - **App name:** Secret Squirrel
 - **Package:** `au.com.whiterabbit.secretsquirrels`
-- **Production status:** 0.4.0 (22) on Google Play production (also beta and internal) — encrypted one-to-one text messaging over the internet with OpenMLS (RFC 9420), automatic key exchange, content-free push wakes with a 15-minute fallback, three-node Australian relay/directory failover, relay-synced blocks, a 60-digit safety number, and secret.comsend.com.au only (certificate pinning for secret.comsend.com.au only). Testing slices in the same build: Settings → Top Secret (embedded Tor client, status only — onion gateway routing not connected yet) and Settings → LoRa radio (Meshtastic + MeshCore companion radios over BLE, LoRa test messages; LoRa hardware required).
+- **Production status:** 0.4.1 (23) on Google Play production (also beta and internal) — encrypted one-to-one text messaging and multi-person group chats (up to 16 members, up to 8 encrypted chats per identity) over the internet with OpenMLS (RFC 9420), automatic key exchange, content-free push wakes with a 15-minute fallback, three-node Australian relay/directory failover, relay-synced blocks, a 60-digit safety number, and secret.comsend.com.au only (certificate pinning for secret.comsend.com.au only). From 0.4.1, MLS group state and ratchets live in a Rust-owned transactional SQLCipher database on the phone; its random 32-byte key is wrapped by Android Keystore AES-256-GCM, and the 0.4.0 sealed state blob is migrated once and deleted. Testing slices in the same build: Settings → Top Secret (embedded Tor client, status only — onion gateway routing not connected yet) and Settings → LoRa radio (Meshtastic + MeshCore companion radios over BLE, LoRa test messages; LoRa hardware required).
 - **Development strategy:** `docs/ROADMAP-TO-SIGNAL.md` (stage acceptance criteria and 16-loop mapping) and `docs/adr/0001-e2ee-protocol-library.md` (E2EE library/licence decision gate).
 - **Platform:** Android 10+ (minSdk 29), compile/target SDK 36
 - **Licence:** [Business Source License 1.1](LICENSE) (Change License: MIT on 2030-12-26)
@@ -84,7 +84,7 @@ See [docs/SPEC.md](docs/SPEC.md) and [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md
 
 - Complete the OpenMLS (RFC 9420) 0.3.0 integration spike: licensing review, Android arm64-v8a/x86_64 build, RFC 9420 vectors, two-device encrypted exchange, temporary relay, offline recovery and production verification. Library selection is recorded in ADR-0001; no library dependency is committed to the default app yet (candidate builds opt in through `tools/torrelay/torcandidate.gradle`).
 - The production candidate branch `production-candidate/0.3.0` adds the minimal internet encrypted-text path over the existing `comsend.com.au` directory/relay service (OpenMLS, automatic key-package pairing, identity-key signed relay requests, per-row encrypted SQLite ledger, foreground sync plus JobScheduler periodic background sync). It is on Play internal testing only and does not change the 0.2.8 production claim; see `docs/0.3.0-INTERNET-TEXT.md` for scope and remaining gates. The earlier Tor candidate is retained at `production-candidate/0.3.0-tor-text` and `docs/0.3.0-TOR-TEXT-CANDIDATE.md`.
-- 0.4.0 (22) is production on `main` (tag `v0.4.0`); 0.2.8 stays frozen at `6bef9a4` on `release/0.2.8`.
+- 0.4.1 (23) is production on `main` (tag `v0.4.1`); 0.2.8 stays frozen at `6bef9a4` on `release/0.2.8`.
 - Message relay for encrypted envelope delivery, abuse-report transmission, IP recording/restriction and server-enforced blocks (the directory is connected for people search only; relay-side Friends-only enforcement is not built yet).
 - Comsend bridge and Comsend-side opt-in discovery, with enforced Comsend-side recording of mixed chats and only the documented data withheld.
 - Peer-to-peer WebRTC voice/video calls with authenticated signalling; no recording anywhere.
@@ -97,6 +97,12 @@ Requirements: JDK 17 or newer, Android SDK platform 36 and build-tools 36, and t
 ```bash
 ./gradlew testDebugUnitTest lintDebug assembleDebug
 ./gradlew connectedDebugAndroidTest   # requires an emulator or device
+```
+
+The OpenMLS/SQLCipher native library (`libss_mls.so`, arm64-v8a + x86_64) is rebuilt with vendored OpenSSL on Android:
+
+```bash
+ANDROID_HOME=/opt/android-sdk PATH="$HOME/.cargo/bin:$PATH" spike/openmls/scripts/build-android.sh
 ```
 
 Release signing material is supplied only through environment variables (`SS_KEYSTORE`, `SS_KS_PASS`, `SS_KS_ALIAS`), never committed:

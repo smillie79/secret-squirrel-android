@@ -313,6 +313,41 @@ pub fn ffi_import_client_state(state: Vec<u8>) -> Result<Arc<MlsFfiClient>, FfiE
     }))
 }
 
+/// Open an existing SQLCipher-backed MLS engine. `key` is the 32-byte database
+/// master key (wrapped at rest by the Android Keystore).
+#[uniffi::export]
+pub fn ffi_open_engine(db_path: String, key: Vec<u8>) -> Result<Arc<MlsFfiClient>, FfiError> {
+    Ok(Arc::new(MlsFfiClient {
+        inner: Mutex::new(MlsClient::open_db(&db_path, &key)?),
+    }))
+}
+
+/// Create a brand-new SQLCipher-backed MLS engine for `handle` at `db_path`.
+#[uniffi::export]
+pub fn ffi_create_engine(
+    db_path: String,
+    key: Vec<u8>,
+    handle: String,
+) -> Result<Arc<MlsFfiClient>, FfiError> {
+    Ok(Arc::new(MlsFfiClient {
+        inner: Mutex::new(MlsClient::create_db(&db_path, &key, &handle)?),
+    }))
+}
+
+/// One-shot migration of a legacy 0.4.0 `export_state` blob into a new
+/// SQLCipher database at `db_path`. The legacy blob is plaintext JSON; the
+/// caller decrypts it from the old sealed file first and zeroes it afterwards.
+#[uniffi::export]
+pub fn ffi_migrate_legacy_state(
+    db_path: String,
+    key: Vec<u8>,
+    legacy_state: Vec<u8>,
+) -> Result<Arc<MlsFfiClient>, FfiError> {
+    Ok(Arc::new(MlsFfiClient {
+        inner: Mutex::new(MlsClient::migrate_legacy(&db_path, &key, &legacy_state)?),
+    }))
+}
+
 #[uniffi::export]
 pub fn ffi_inspect_key_package(bytes: Vec<u8>) -> Result<FfiPublicIdentity, FfiError> {
     Ok(inspect_key_package(&bytes)?.into())

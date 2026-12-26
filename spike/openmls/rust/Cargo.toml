@@ -14,7 +14,6 @@ openmls = "=0.9.2"
 openmls_traits = "=0.6.0"
 openmls_rust_crypto = "=0.6.0"
 openmls_basic_credential = "=0.6.0"
-openmls_memory_storage = { version = "=0.6.0", features = ["persistence"] }
 openmls_sqlite_storage = "=0.3.0"
 rusqlite = { version = "=0.37.0", features = ["bundled-sqlcipher"] }
 tls_codec = { version = "0.5", features = ["derive", "mls"] }
@@ -25,6 +24,12 @@ base64 = "0.22"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 uniffi = { version = "=0.33.0", default-features = false, features = ["macro-scaffolding"] }
+
+# SQLCipher needs a crypto backend. Host builds link the system OpenSSL;
+# Android has no OpenSSL in the NDK, so the app build compiles a vendored
+# OpenSSL static library through openssl-src for the mobile targets only.
+[target.'cfg(target_os = "android")'.dependencies]
+rusqlite = { version = "=0.37.0", features = ["bundled-sqlcipher-vendored-openssl"] }
 
 [features]
 bindgen = ["uniffi/cli", "uniffi/cargo-metadata"]
