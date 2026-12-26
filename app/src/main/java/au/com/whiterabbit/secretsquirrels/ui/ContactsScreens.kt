@@ -341,7 +341,7 @@ internal fun MainActivity.renderFirstContact(contactId: String): LinearLayout {
                     idCard.addView(Ui.muted(this, "Safety number — compare it with ${contact.label()} in person or on a call you already trust.", 12f))
                 } else {
                     idCard.addView(Ui.body(this, "No key fingerprint yet", 15f))
-                    idCard.addView(Ui.muted(this, "No key fingerprint was shared for this contact. Ask them for their invite link or QR code, or verify the safety number once the relay is connected.", 12f))
+                    idCard.addView(Ui.muted(this, "No key fingerprint was shared for this contact. Ask them for their invite link, or scan the code on their Invite screen.", 12f))
                 }
                 col.addView(idCard)
                 val warn = Ui.card(this, 14)
