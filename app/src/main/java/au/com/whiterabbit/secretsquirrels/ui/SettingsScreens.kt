@@ -340,7 +340,7 @@ internal fun MainActivity.renderSettings(): LinearLayout {
             "unknown"
         }
         about.addView(settingRow("App version", versionLabel, null) {
-            Ui.alert(this, "Secret Squirrel", "Version $versionLabel\nPackage au.com.whiterabbit.secretsquirrels\n\nEncrypted one-to-one text messaging over the internet with OpenMLS, content-free push wakes with periodic fallback, directory search and opt-in Nearby discovery. One encrypted contact per identity in this build; text only; no calls or encrypted attachments. Reports stay on this phone, blocks sync to the relay, and there is no independent security review yet.")
+            Ui.alert(this, "Secret Squirrel", "Version $versionLabel\nPackage au.com.whiterabbit.secretsquirrels\n\nEncrypted private and group text messaging over the internet with OpenMLS, content-free push wakes with periodic fallback, directory search and opt-in Nearby discovery. Up to 8 encrypted chats per identity; text only; no calls or encrypted attachments. Reports stay on this phone, blocks sync to the relay, and there is no independent security review yet.")
         })
         col.addView(about)
 

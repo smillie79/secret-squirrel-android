@@ -217,7 +217,7 @@ internal fun MainActivity.renderSecurityExplainer(): LinearLayout {
             col.addView(image)
             val sections = listOf(
                 "Locked on your phone" to "Your messages, photos and voice notes are encrypted on your device before they are stored on this phone. Your local history is encrypted at rest with keys held in Android Keystore.",
-                "Only you can read your local vault" to "Your vault keys stay in Android Keystore on this phone. Encrypted text messages are protected end-to-end with OpenMLS between Secret Squirrel users. This is an early 0.3.x build with one encrypted contact per identity; no independent security review has been completed, so do not treat it as equivalent to an audited messenger.",
+                "Only you can read your local vault" to "Your vault keys stay in Android Keystore on this phone. Encrypted text messages are protected end-to-end with OpenMLS between Secret Squirrel users. An identity can have up to 8 encrypted chats. No independent security review of this version has been completed, so do not treat it as equivalent to an audited messenger.",
                 "We do not keep a copy" to "The relay holds an encrypted envelope only until acknowledged or its 7-day expiry, then deletes it. There is no server-side chat history, no contact upload and no advertising profile. In 0.3.2+ an opaque Google Firebase Cloud Messaging push token is mapped to your handle for content-free wake delivery only.",
                 "No recovery or cloud backup" to "Your identity and messages are cached encrypted on this phone only. If you clear Secret Squirrel's storage in Android settings, uninstall the app, or lose or reset the phone, your chats are gone; we cannot reset or restore them. You can save your own copy of chats, media or contacts from Settings — saved files are no longer protected by Secret Squirrel.",
                 "Optional phone and email" to "No phone number or email is needed. If you add them in Edit profile they stay encrypted on this phone; the directory stores only a keyed lookup hash and only when you turn on that discovery switch, which is off by default.",
@@ -234,7 +234,7 @@ internal fun MainActivity.renderSecurityExplainer(): LinearLayout {
                 card.addView(Ui.body(this, body, 14f).apply { setPadding(0, dp(5), 0, 0) })
                 col.addView(card)
             }
-            col.addView(Ui.muted(this, "This 0.3.x build connects the Secret Squirrel directory and encrypted one-to-one text relay. Blocks are synced to the relay in 0.3.2; calls, encrypted attachments, report transmission, server-side reports/IP restrictions and multiple encrypted contacts are not connected yet.", 12f))
+            col.addView(Ui.muted(this, "This version connects the Secret Squirrel directory and the encrypted relay for private and group text. Blocks are synced to the relay. Calls, encrypted attachments, report transmission and server-side reports/IP restrictions are not connected yet.", 12f))
         }
     }
 
