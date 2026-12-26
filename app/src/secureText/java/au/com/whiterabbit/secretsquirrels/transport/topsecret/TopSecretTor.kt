@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import au.com.whiterabbit.secretsquirrels.transport.TopSecretPhases
 import au.com.whiterabbit.secretsquirrels.transport.TopSecretPhases.Phase
 import au.com.whiterabbit.secretsquirrels.transport.TopSecretTransport
@@ -101,7 +102,7 @@ object TopSecretTor : TopSecretTransport {
     override fun setEnabled(context: Context, enabled: Boolean) {
         val ctx = context.applicationContext
         appContext = ctx
-        prefs(ctx).edit().putBoolean(KEY_ENABLED, enabled).apply()
+        prefs(ctx).edit { putBoolean(KEY_ENABLED, enabled) }
         if (enabled) start(ctx) else stop(ctx)
     }
 
@@ -134,7 +135,8 @@ object TopSecretTor : TopSecretTransport {
             bound = false
         }
         service = null
-        runCatching { ctx.stopService(Intent(ctx, TorService::class.java)) }
+        val stopIntent = Intent(ctx, TorService::class.java)
+        runCatching { ctx.stopService(stopIntent) }
         unregisterStatusReceiver(ctx)
         phase = Phase.OFF
         notifyChanged()

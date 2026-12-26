@@ -152,9 +152,10 @@ internal class MlsMessageStore(
         try {
             val result = ArrayList<MlsMessageRecord>()
             val seen = HashSet<String>()
-            db.rawQuery(
+            val cursor = db.rawQuery(
                 "SELECT envelope_id, sealed FROM $TABLE ORDER BY seq ASC", null
-            ).use { cursor ->
+            )
+            try {
                 while (cursor.moveToNext()) {
                     val envelopeId = cursor.getString(0)
                     val sealed = cursor.getBlob(1)
@@ -199,6 +200,8 @@ internal class MlsMessageStore(
                         plain.fill(0)
                     }
                 }
+            } finally {
+                cursor.close()
             }
             return result
         } catch (error: MlsMessageStoreCorruptException) {

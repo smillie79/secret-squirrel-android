@@ -226,6 +226,90 @@ class HopEngineTest {
     }
 
     @Test
+    fun queuedPreferLoRaRouteRechecksCurrentPolicyBeforeRadioUse() {
+        // Sequence: Prefer LoRa -> queue -> switch to Internet only -> resume delivery.
+        val queuedRoute = BearerRouter.routeForText(
+            policy = SecureRoutePolicy.PREFER_LORA,
+            loraConnected = true,
+            plaintextBytes = 32
+        )
+        assertEquals(Bearer.LORA, queuedRoute)
+        assertEquals(
+            OutboxDispatch.LORA_THEN_RELAY,
+            BearerRouter.outboxDispatch(
+                policy = SecureRoutePolicy.PREFER_LORA,
+                loraConnected = true,
+                loraEligible = true,
+                isControlReceipt = false,
+                queuedOnLoRa = true
+            )
+        )
+        // After switching to Internet only the queued envelope must go via relay,
+        // even though the radio is still connected and the stored route was LORA.
+        assertEquals(
+            OutboxDispatch.RELAY_ONLY,
+            BearerRouter.outboxDispatch(
+                policy = SecureRoutePolicy.INTERNET_ONLY,
+                loraConnected = true,
+                loraEligible = true,
+                isControlReceipt = false,
+                queuedOnLoRa = true
+            )
+        )
+        assertEquals(
+            OutboxDispatch.RELAY_ONLY,
+            BearerRouter.outboxDispatch(
+                policy = SecureRoutePolicy.INTERNET_ONLY,
+                loraConnected = true,
+                loraEligible = true,
+                isControlReceipt = true,
+                queuedOnLoRa = true
+            )
+        )
+        // AUTO uses relay first; only eligible app texts may fall back; group/oversize stay relay.
+        assertEquals(
+            OutboxDispatch.RELAY_THEN_LORA,
+            BearerRouter.outboxDispatch(
+                policy = SecureRoutePolicy.AUTO,
+                loraConnected = true,
+                loraEligible = true,
+                isControlReceipt = false,
+                queuedOnLoRa = false
+            )
+        )
+        assertEquals(
+            OutboxDispatch.RELAY_ONLY,
+            BearerRouter.outboxDispatch(
+                policy = SecureRoutePolicy.AUTO,
+                loraConnected = true,
+                loraEligible = false,
+                isControlReceipt = false,
+                queuedOnLoRa = true
+            )
+        )
+        assertEquals(
+            OutboxDispatch.RELAY_ONLY,
+            BearerRouter.outboxDispatch(
+                policy = SecureRoutePolicy.PREFER_LORA,
+                loraConnected = false,
+                loraEligible = true,
+                isControlReceipt = false,
+                queuedOnLoRa = true
+            )
+        )
+        assertEquals(
+            OutboxDispatch.LORA_THEN_RELAY,
+            BearerRouter.outboxDispatch(
+                policy = SecureRoutePolicy.PREFER_LORA,
+                loraConnected = true,
+                loraEligible = false,
+                isControlReceipt = true,
+                queuedOnLoRa = true
+            )
+        )
+    }
+
+    @Test
     fun hostSimulationAvoidsJammedChannel() {
         val txKey = ByteArray(32) { (it + 17).toByte() }
         val rxKey = txKey.copyOf()

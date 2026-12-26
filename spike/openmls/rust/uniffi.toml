@@ -1,3 +1,7 @@
 [bindings.kotlin]
 package_name = "au.com.whiterabbit.secretsquirrels.mls"
 cdylib_name = "ss_mls"
+# Target Android minSdk 29. The default JVM cleaner references java.lang.ref.Cleaner
+# (API 33) and triggers Android lint NewApi; the Android configuration uses the JNA
+# cleaner below API 34 and android.system.SystemCleaner on API 34+.
+android = true

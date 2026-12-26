@@ -1,20 +1,26 @@
-# Secure-text candidate build tools
+# Production messaging profile and relay tools
 
-The 0.3.0 production candidate now uses **internet-only encrypted messaging**
+The 0.4.x production messaging profile uses **internet encrypted messaging**
 through the Secret Squirrel directory/relay service at
-`https://comsend.com.au/secret-squirrel/api/v1/relay/`. No Tor, Orbot, onion,
-manual relay token or manual fingerprint entry is required.
+`https://secret.comsend.com.au/` (`comsend.com.au` relay API). No Tor, Orbot,
+onion, manual relay token or manual fingerprint entry is required. Top Secret
+starts the embedded Tor client and shows status only; message routing over Tor
+is not connected yet.
 
-The Tor WebSocket gateway/configurator in this directory is retained only as
-historical test harness and is not used by the 0.3.0 internet candidate.
+The property name `-PssTorCandidate=true` is kept for build compatibility. It
+enables the production messaging profile in `tools/torrelay/torcandidate.gradle`;
+CI runs it as the mandatory `production` job on `main` with all candidate
+instrumentation. The Tor WebSocket gateway/configurator in this directory is
+retained only as historical test harness and is not used by the production
+profile.
 
 ## Build and verify
 
 ```bash
-# Candidate debug build (separate .candidate package, version 0.3.0-candidate, code 12)
+# Side-by-side debug build (separate .candidate package, 0.4.4-candidate, code 26)
 ./gradlew -PssTorCandidate=true :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 
-# Play internal-testing build under the production application id (0.3.0, code 12)
+# Production-profile build under the production application id (0.4.4, code 26)
 SS_KEYSTORE=/root/wr-upload.jks \
 SS_KS_ALIAS=key0 \
 SS_KS_PASS="$(cat /root/.wr-upload-keystore-pass)" \
@@ -24,9 +30,12 @@ python3 tools/torrelay/verify_apk.py --mode play-internal \
   --apk app/build/outputs/apk/release/app-release.apk
 ```
 
-The candidate adds OpenMLS bindings/JNA and source sets from
-`app/src/secureText/java`; default builds stay local-only and exclude
-`libss_mls.so`. No `.torcandidate-local` configuration directory is needed.
+The production profile adds OpenMLS bindings/JNA, the embedded Tor client and
+source sets from `app/src/secureText/java`; default builds stay the frozen
+local-only 0.2.8 preview and exclude `libss_mls.so`. No `.torcandidate-local`
+configuration directory is needed. UniFFI Kotlin bindings are generated with
+`[bindings.kotlin] android = true` in `spike/openmls/rust/uniffi.toml` so
+minSdk 29 remains lint-clean.
 
 ## Relay service
 
@@ -51,7 +60,7 @@ identities (handle + MLS fingerprint), key packages (max 5 per handle) and
 opaque envelopes (max 200 pending, max 12 KiB ciphertext each, 7-day TTL).
 Unregistering a profile removes its relay identity, packages and envelopes.
 
-## Legacy Tor test harness (not used by 0.3.0 internet candidate)
+## Legacy Tor test harness (not used by the production messaging profile)
 
 `gateway.py`, `configure.py`, `test_gateway.py` and `requirements.txt` are the
 previous candidate-only Tor relay experiments. `gateway.py` uses per-handle

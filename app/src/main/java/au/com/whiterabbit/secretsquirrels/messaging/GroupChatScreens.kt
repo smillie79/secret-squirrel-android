@@ -81,13 +81,14 @@ private fun MainActivity.promptGroupName(selected: List<Contact>) {
         hint = "Group name (stays on this phone)"
         setSingleLine(true)
         inputType = InputType.TYPE_CLASS_TEXT
-        setText("Group")
+        setText(R.string.group_default_name)
     }
     AlertDialog.Builder(this)
         .setTitle("Name the group")
         .setView(input)
         .setPositiveButton("Create") { _, _ ->
-            val name = input.text.toString().trim().take(64).ifBlank { "Group" }
+            val name = input.text.toString().trim().take(64)
+                .ifBlank { getString(R.string.group_default_name) }
             createSecureGroup(name, selected)
         }
         .setNegativeButton("Cancel", null)

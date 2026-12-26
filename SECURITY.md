@@ -12,18 +12,18 @@ Please include a clear description, affected version and reproduction steps. Do 
 
 This repository contains the Android client for Secret Squirrel. The relay service, production configuration, signing keys and Play credentials are separate and are not published here.
 
-Secret Squirrel is pre-release: the Secret Squirrel directory is live at `https://comsend.com.au/secret-squirrel/api/` for people search; the message relay, Comsend bridge and end-to-end transport are not implemented yet. The app requests `INTERNET` for directory lookups and opt-in same-Wi-Fi nearby discovery, and has no location or contacts permission. Do not test any White Rabbit service without permission.
+Production 0.4.x is live on Google Play: the Secret Squirrel directory is live at `https://comsend.com.au/secret-squirrel/api/`, and the encrypted message relay at `secret.comsend.com.au` carries OpenMLS (RFC 9420) end-to-end encrypted one-to-one and group text between Secret Squirrel users. The Comsend bridge, abuse-report transmission, encrypted attachments and calls are not connected; Top Secret starts an embedded Tor client and shows status only (onion-gateway routing is not connected), and LoRa/HF radio remain testing/beta slices. The app requests `INTERNET` for the directory, relay and opt-in same-Wi-Fi nearby discovery, and has no location or contacts permission; Bluetooth permissions are requested only when pairing a LoRa radio. Do not test any White Rabbit service without permission.
 
 ## Local data and cache
 
 - Messages, photos, voice notes, files, call events and contacts are cached only in Secret Squirrel's encrypted private storage on the phone. There is no server copy, cloud backup or hidden second copy.
 - Clearing Secret Squirrel's storage in Android settings, or uninstalling the app, deletes the local chat history together with the identity and keys. It cannot be undone; only files the user explicitly saved or exported remain.
-- There is no account recovery and no backup restore. Once the relay is connected, reports are the only time conversation content leaves the phone for review.
+- There is no account recovery and no backup restore. The relay carries only opaque MLS ciphertext and routing metadata for message delivery; abuse reports are not transmitted in 0.4.x (they stay on the phone), so no plaintext conversation content is sent for review.
 - An encrypted photo chosen during onboarding is removed if onboarding is abandoned: leaving onboarding deletes it immediately and startup cleanup removes any unreferenced encrypted media.
 
 ## Certificate pinning and rotation plan
 
-- The app requests `INTERNET` permission for HTTPS directory lookups to `comsend.com.au` and for opt-in local-network nearby discovery. The message relay is not connected. Android applies the platform pin set below, and `CertificatePinner.pinnedSocketFactory()` additionally enforces the same pins fail-closed on the directory connection.
+- The app requests `INTERNET` permission for HTTPS directory and relay traffic to `comsend.com.au` / `secret.comsend.com.au` and for opt-in local-network nearby discovery. The production relay is live across three Australian nodes and carries opaque MLS ciphertext only, deleted on acknowledgement or after 7 days. Android applies the platform pin set below, and `CertificatePinner.pinnedSocketFactory()` additionally enforces the same pins fail-closed on the directory connection.
 - `app/src/main/res/xml/network_security_config.xml` (referenced from `AndroidManifest.xml`) sets `cleartextTrafficPermitted="false"` and a SHA-256 SPKI `<pin-set>` with expiry **2027-12-31** for `white-rabbit.com.au` and `comsend.com.au` (including subdomains). `CertificatePinner.kt` mirrors the same pin set in code and is shown in Settings → "How Secret Squirrel protects you".
 - The two pins are the Let's Encrypt root SPKI hashes: **ISRG Root X2** (primary) `diGVwiVYbubAI3RW4hB9xU8e/CH2GnkuvVFZE8zmgzI=` and **ISRG Root X1** (backup) `C5+lpZ7tcVwmwQIMcRtPbsQtWLABXhQzejna0wHFr8M=`. This is CA-set root pinning until a dedicated relay endpoint exists; a root pin limits trust to the Let's Encrypt hierarchies but is broader than a service-specific leaf or intermediate pin.
 - **Fail-closed expiry:** Android's platform pin-set stops enforcing after its expiration date. The app's own trust manager checks the validated chain (including the trust anchor) and **refuses** a pin mismatch or any pinned connection after `2027-12-31T00:00:00Z` until an app update rotates the pin set.
@@ -43,11 +43,11 @@ Secret Squirrel is pre-release: the Secret Squirrel directory is live at `https:
 - **Friends only** is on by default. Only contacts marked as friends or admitted through an invite link can start a chat or call; discovery switches do not override this. Contacts discovered through the directory, Nearby or a bare handle are created as non-friends and are not admitted until the user explicitly adds them as a friend.
 - Invite links carry a random 128-bit token and expire after 7 days. "Revoke & create new invite" marks old invites revoked and creates a fresh token. Expired or malformed token links are rejected. An invite that names a saved handle with a different fingerprint must be explicitly confirmed before the saved key changes.
 - Existing saved contacts default to friends on upgrade so existing conversations are not cut off. Removing a friend leaves existing messages readable but blocks new messages and calls until they are added back or an invite is accepted.
-- In this local preview the policy is enforced on-device. The future relay/directory must enforce Friends only and invite expiry server-side before accepting a connection.
+- Friends only and invite expiry are enforced on-device in the app; synced block lists are enforced at the relay. Server-side Friends-only enforcement and invite expiry at the relay remain planned.
 
 ## Comsend mixed chats
 
-- Secret Squirrel ↔ Secret Squirrel conversations are stored locally on-device in this preview. The E2EE message transport is not connected yet (planned for 0.3.0); do not treat 0.2.8 as providing operational end-to-end encrypted messaging or Signal-equivalent security.
+- Secret Squirrel ↔ Secret Squirrel text conversations use OpenMLS end-to-end encryption over HTTPS to the production relay in 0.4.x (the frozen 0.2.8 preview is local-only). Do not treat Secret Squirrel as equivalent to an audited messenger; see the security-assessment scope in the README.
 - **Chats with Comsend users are not end-to-end encrypted. Comsend keeps a record of everything you send.**
 - Mixed Comsend chats are opt-in. The app shows a plain warning before adding a Comsend contact or accepting a mixed chat, shows **"Not private · recorded by Comsend"** in the chat header, and repeats the warning on the Comsend discovery switch (off by default).
 - Secret Squirrel does not send Comsend your own phone number, email address or other Secret Squirrel chats. Do not rely on anonymity in a mixed chat: what you send can identify you, your `#handle` is the same across chats, and the bridge will see network details such as IP addresses needed to deliver messages.
@@ -55,6 +55,6 @@ Secret Squirrel is pre-release: the Secret Squirrel directory is live at `https:
 
 ## Status
 
-- Current version: **0.2.8** (local-first preview; directory live, message relay not connected)
+- Current version: **0.4.4 (26)** (production; directory and encrypted relay live; Top Secret status-only; LoRa/HF testing/beta; 0.2.8 remains a frozen local-only preview)
 - Package: `au.com.whiterabbit.secretsquirrels`
 - All Secret Squirrel policies: <https://comsend.com.au/secret-squirrel/>

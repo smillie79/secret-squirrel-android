@@ -57,8 +57,12 @@ jobs:
       - name: OSV direct dependency check
         run: python3 scripts/check_dependencies.py
 
-      - name: Two consecutive clean verification runs (loop 13)
+      - name: Two consecutive clean default-preview verification runs (loop 13)
         run: python3 tools/ss-devtools/check.py --runs 2
+
+      - name: Verify default preview build excludes OpenMLS
+        run: python3 tools/torrelay/verify_apk.py --mode default \
+          --apk app/build/outputs/apk/debug/app-debug.apk
 
       - name: Validate JVM report and lint review
         run: |
@@ -83,10 +87,12 @@ jobs:
             app/build/test-results/testDebugUnitTest
           if-no-files-found: ignore
 
-  torcandidate:
-    if: startsWith(github.ref, 'refs/heads/production-candidate/')
+  production:
+    name: Production messaging (0.4.x) verification
+    # Mandatory on main and PRs to main; also runs for production-candidate branches.
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/production-candidate/') || (github.event_name == 'pull_request' && github.base_ref == 'main')
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
 
@@ -129,17 +135,26 @@ jobs:
       - name: Build OpenMLS Android libraries and bindings
         run: spike/openmls/scripts/build-android.sh
 
-      - name: Verify default build stays local-only and excludes OpenMLS
+      - name: Verify generated UniFFI Kotlin bindings target Android
         run: |
-          ./gradlew :app:assembleDebug --console=plain
-          python3 tools/torrelay/verify_apk.py --mode default \
-            --apk app/build/outputs/apk/debug/app-debug.apk
+          binding=spike/openmls/bindings/kotlin/au/com/whiterabbit/secretsquirrels/mls/ss_mls.kt
+          test -f "$binding"
+          grep -q "AndroidSystemCleaner" "$binding"
+          ! grep -q "java.lang.ref.Cleaner.create" "$binding"
+          test -f spike/openmls/jniLibs/arm64-v8a/libss_mls.so
+          test -f spike/openmls/jniLibs/x86_64/libss_mls.so
 
-      - name: Build, unit-test and lint encrypted messaging candidate
+      - name: Two consecutive clean production verification runs
+        run: python3 tools/ss-devtools/check.py --runs 2 --production
+
+      - name: Verify production APK identity and native libraries
+        run: python3 tools/torrelay/verify_apk.py --mode play-internal \
+          --apk app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Validate production JVM report and lint review
         run: |
-          ./gradlew -PssTorCandidate=true :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug --console=plain
-          python3 tools/torrelay/verify_apk.py --mode candidate \
-            --apk app/build/outputs/apk/debug/app-debug.apk
+          python3 scripts/validate_test_reports.py unit --production
+          python3 scripts/check_lint_policy.py
 
       - name: Enable KVM for Android emulator
         run: |
@@ -147,7 +162,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Candidate transport, encryption and wipe instrumentation (API 34)
+      - name: Production messaging instrumentation (all candidate tests, API 34)
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -157,15 +172,17 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-metrics
           script: >-
-            ./gradlew -PssTorCandidate=true :app:connectedDebugAndroidTest
-            -Pandroid.testInstrumentationRunnerArguments.class=au.com.whiterabbit.secretsquirrels.transport.secure.MlsMessageStoreInstrumentedTest,au.com.whiterabbit.secretsquirrels.transport.secure.SecureTextTransportInstrumentedTest,au.com.whiterabbit.secretsquirrels.transport.SecureTextBridgeInstrumentedTest,au.com.whiterabbit.secretsquirrels.messaging.SecureSyncConfigStoreInstrumentedTest,au.com.whiterabbit.secretsquirrels.LocalWipeInstrumentedTest,au.com.whiterabbit.secretsquirrels.LaunchSmokeTest
+            ./gradlew -PssTorCandidate=true -PssTorPlayInternal=true :app:connectedDebugAndroidTest
             --console=plain
 
-      - name: Upload encrypted messaging candidate evidence
+      - name: Validate production instrumentation reports
+        run: python3 scripts/validate_test_reports.py instrumentation --production
+
+      - name: Upload production evidence
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: secret-squirrel-securetext-candidate-${{ github.sha }}
+          name: secret-squirrel-production-evidence-${{ github.sha }}
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             app/build/reports/lint-results-debug.txt

@@ -36,11 +36,15 @@ object MediaFiles {
 
     fun displayName(context: Context, uri: Uri): String? {
         return try {
-            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (idx >= 0) cursor.getString(idx) else null
-                } else null
+            val cursor = context.contentResolver.query(
+                uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
+            ) ?: return null
+            try {
+                if (!cursor.moveToFirst()) return null
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) cursor.getString(idx) else null
+            } finally {
+                cursor.close()
             }
         } catch (e: Exception) {
             null
@@ -50,18 +54,20 @@ object MediaFiles {
     @Throws(IOException::class)
     fun readLimited(context: Context, uri: Uri, maxBytes: Int): ByteArray {
         val input = context.contentResolver.openInputStream(uri) ?: throw IOException("no stream")
-        input.use { stream ->
+        try {
             val out = ByteArrayOutputStream()
             val buf = ByteArray(8192)
             var total = 0
             while (true) {
-                val read = stream.read(buf)
+                val read = input.read(buf)
                 if (read < 0) break
                 total += read
                 if (total > maxBytes) throw IOException("too large")
                 out.write(buf, 0, read)
             }
             return out.toByteArray()
+        } finally {
+            input.close()
         }
     }
 

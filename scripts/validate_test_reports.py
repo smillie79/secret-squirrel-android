@@ -57,6 +57,27 @@ MANDATORY_CASES = {
     },
 }
 
+# Additional mandatory evidence for the 0.4.x production messaging profile
+# (-PssTorCandidate=true -PssTorPlayInternal=true). The default local-only preview
+# does not compile the secureText test source sets, so these are checked separately.
+PRODUCTION_MANDATORY_CASES = {
+    "unit": {
+        f"{PKG}.transport.secure.hopping.HopEngineTest#queuedPreferLoRaRouteRechecksCurrentPolicyBeforeRadioUse",
+    },
+    "instrumentation": {
+        f"{PKG}.transport.secure.MlsMessageStoreInstrumentedTest#encryptedRowsRoundTripFailClosedAndNeverStorePlaintextOnDisk",
+        f"{PKG}.transport.secure.MlsStateMigrationInstrumentedTest#legacy040SealedBlobMigratesToSqlCipherAndSurvivesReopen",
+        f"{PKG}.transport.secure.MlsStateMigrationInstrumentedTest#freshIdentityUsesSqlCipherAndFailsClosedIfDatabaseDisappears",
+        f"{PKG}.transport.secure.SecureTextLoRaBridgeInstrumentedTest#bridgeQueuesMlsEnvelopeAndPassesThroughPlainLoRaText",
+        f"{PKG}.transport.secure.SecureTextLoRaBridgeInstrumentedTest#routePolicyDefaultsToAutoAndPersists",
+        f"{PKG}.transport.secure.SecureTextLoRaBridgeInstrumentedTest#loraRawSendFailsClosedWithoutRadio",
+        f"{PKG}.transport.secure.SecureTextTransportInstrumentedTest#automaticPairingSendReceiveReceiptsReadStateBackgroundImportRestartAndWipe",
+        f"{PKG}.transport.secure.SecureTextTransportInstrumentedTest#queuedPreferLoRaMessageUsesRelayAfterSwitchingToInternetOnly",
+        f"{PKG}.transport.SecureTextBridgeInstrumentedTest#candidateBuildLoadsTransportThroughBridgeAndWipesIt",
+        f"{PKG}.messaging.SecureSyncConfigStoreInstrumentedTest#sealedConfigRoundTripsAndDeleteRemovesFileKeyAndSidecars",
+    },
+}
+
 OPTIONAL_SKIPS = {
     "unit": set(),
     "instrumentation": {
@@ -84,11 +105,16 @@ def _base_name(name: str) -> str:
     return name.split("[", 1)[0]
 
 
-def validate_report_paths(paths: list[str], kind: str) -> str:
+def validate_report_paths(
+    paths: list[str], kind: str, production: bool = False
+) -> str:
     if kind not in MANDATORY_CASES:
         raise ValidationError(f"unknown report kind: {kind}")
     if not paths:
         raise ValidationError(f"{KIND_LABELS[kind]} reports are missing (no XML files).")
+    mandatory = MANDATORY_CASES[kind] | (
+        PRODUCTION_MANDATORY_CASES[kind] if production else set()
+    )
 
     tests = failures = errors = skipped = 0
     case_records: list[tuple[str, str]] = []
@@ -200,7 +226,7 @@ def validate_report_paths(paths: list[str], kind: str) -> str:
         )
 
     passed_keys = {key for key, status in case_records if status == "pass"}
-    missing_mandatory = sorted(MANDATORY_CASES[kind] - passed_keys)
+    missing_mandatory = sorted(mandatory - passed_keys)
     if missing_mandatory:
         raise ValidationError(
             "Mandatory test case(s) missing or not passing: "
@@ -212,14 +238,14 @@ def validate_report_paths(paths: list[str], kind: str) -> str:
         f"{report_count} report files; {tests} tests, {passed} passed, "
         f"{failures} failures, {errors} errors, {skipped} skipped "
         f"(optional: {optional_summary}); "
-        f"{len(MANDATORY_CASES[kind])} mandatory test cases verified"
+        f"{len(mandatory)} mandatory test cases verified"
     )
 
 
-def validate_kind(kind: str, root: str = ".") -> str:
+def validate_kind(kind: str, root: str = ".", production: bool = False) -> str:
     pattern = str(Path(root) / DEFAULT_PATTERNS[kind])
     paths = glob.glob(pattern, recursive=True)
-    return validate_report_paths(paths, kind)
+    return validate_report_paths(paths, kind, production=production)
 
 
 def _write_suite(
@@ -397,6 +423,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("kind", nargs="?", choices=sorted(MANDATORY_CASES), help="report kind to validate")
     parser.add_argument("--root", default=".", help="project root for default report paths")
+    parser.add_argument("--production", action="store_true",
+                        help="also require the 0.4.x production messaging test cases")
     parser.add_argument("--self-test", action="store_true", help="run synthetic validation self-tests")
     args = parser.parse_args()
     try:
@@ -405,7 +433,7 @@ def main() -> int:
             return 0
         if not args.kind:
             parser.error("provide a report kind or --self-test")
-        print(validate_kind(args.kind, args.root))
+        print(validate_kind(args.kind, args.root, production=args.production))
         return 0
     except ValidationError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
