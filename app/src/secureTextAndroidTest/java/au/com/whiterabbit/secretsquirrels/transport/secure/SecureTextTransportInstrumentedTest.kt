@@ -18,7 +18,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import au.com.whiterabbit.secretsquirrels.transport.secure.carry.SealedBagStore
 import au.com.whiterabbit.secretsquirrels.transport.secure.carry.CarryBridge
+import au.com.whiterabbit.secretsquirrels.transport.secure.carry.CarrySession
 import au.com.whiterabbit.secretsquirrels.transport.secure.carry.CarryParcel
 import au.com.whiterabbit.secretsquirrels.transport.secure.carry.Mailbag
 import org.junit.runner.RunWith
@@ -1169,6 +1171,76 @@ class SecureTextTransportInstrumentedTest {
         )
     }
 
+    /** Two phones connecting, the way the Bluetooth link does it. */
+    private fun connect(dialler: CarryBridge, answerer: CarryBridge, today: Int) {
+        val server = java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress())
+        val answering = Thread {
+            server.accept().use {
+                CarrySession.run(it.getInputStream(), it.getOutputStream(), false, 2, answerer, today)
+            }
+        }.apply { start() }
+        java.net.Socket(server.inetAddress, server.localPort).use {
+            CarrySession.run(it.getInputStream(), it.getOutputStream(), true, 1, dialler, today)
+        }
+        answering.join(5000)
+        server.close()
+    }
+
+    @Test
+    fun threePhonesEvenWhenEveryAppIsClosedInBetween() {
+        val today = CarryParcel.dayOf(System.currentTimeMillis())
+        val keptA = SealedBagStore(contextA)
+        val keptB = SealedBagStore(contextB)
+        val keptC = SealedBagStore(contextC)
+        // Every use opens the bag from storage again, as if the app had just started.
+        fun phoneA(bag: CarryBridge = CarryBridge(store = keptA)) =
+            SecureTextTransportImpl(relay, keyAliasA, loraConnected = { false }, carry = { bag })
+        fun phoneC(bag: CarryBridge = CarryBridge(store = keptC)) =
+            SecureTextTransportImpl(relay, keyAliasC, loraConnected = { false }, carry = { bag })
+        val peerA = SecureTextPeer(handleA, phoneA().localFingerprint(contextA, handleA)!!)
+        val peerC = SecureTextPeer(handleC, phoneC().localFingerprint(contextC, handleC)!!)
+        assertTrue(phoneC().sync(contextC, handleC, false, listOf(peerA)).ok)
+        assertEquals(1, phoneA().pairContacts(contextA, handleA, listOf(peerC)))
+        assertTrue(phoneC().sync(contextC, handleC, false, listOf(peerA)).ok)
+
+        relay.offline += listOf(handleA, handleC)
+        val queued = phoneA().queueText(contextA, handleA, handleC, peerC.fingerprint, "I survived, Mum")
+        assertTrue(queued.ok)
+        phoneA().sync(contextA, handleA, false, listOf(peerC))
+
+        connect(CarryBridge(store = keptA), CarryBridge(store = keptB), today) // B walks past A
+        connect(CarryBridge(store = keptB), CarryBridge(store = keptC), today) // B reaches C
+        val got = phoneC().sync(contextC, handleC, false, listOf(peerA)).inbound
+        assertEquals(listOf("I survived, Mum"), got.map { it.text })
+        phoneC().scrubInbound(contextC, handleC, got.map { it.envelopeId })
+
+        connect(CarryBridge(store = keptC), CarryBridge(store = keptB), today)
+        connect(CarryBridge(store = keptB), CarryBridge(store = keptA), today)
+        phoneA().sync(contextA, handleA, false, listOf(peerC))
+        assertEquals(
+            "delivered",
+            phoneA().statuses(contextA, handleA).first { it.envelopeId == queued.envelopeId }.state
+        )
+        // C's bag is read again after every restart; the message must not show twice.
+        assertTrue(
+            phoneC().sync(contextC, handleC, false, listOf(peerA)).inbound.none { it.text == "I survived, Mum" }
+        )
+    }
+
+    @Test
+    fun internetOnlyKeepsMessagesOutOfOtherPeoplesPhones() {
+        val bag = CarryBridge()
+        val phoneA = SecureTextTransportImpl(relay, keyAliasA, loraConnected = { false }, carry = { bag })
+        val peerB = SecureTextPeer(handleB, "")
+        assertTrue(transportB.sync(contextB, handleB, false, emptyList()).ok)
+        assertEquals(1, phoneA.pairContacts(contextA, handleA, listOf(peerB)))
+        SecureRouteStore.set(contextA, SecureRoutePolicy.INTERNET_ONLY)
+        relay.offline += handleA
+        assertTrue(phoneA.queueText(contextA, handleA, handleB, "", "internet only").ok)
+        phoneA.sync(contextA, handleA, false, listOf(peerB))
+        assertEquals(0, bag.bag.size())
+    }
+
     @Test
     fun someoneWhoAddsYouBackWeeksLaterStillGetsYourMessage() {
         var now = System.currentTimeMillis()
@@ -1209,8 +1281,8 @@ class SecureTextTransportInstrumentedTest {
         val bagA = CarryBridge()
         val bagC = CarryBridge()
         val stranger = CarryBridge()
-        val phoneA = SecureTextTransportImpl(relay, keyAliasA, loraConnected = { false }, carry = bagA)
-        val phoneC = SecureTextTransportImpl(relay, keyAliasC, loraConnected = { false }, carry = bagC)
+        val phoneA = SecureTextTransportImpl(relay, keyAliasA, loraConnected = { false }, carry = { bagA })
+        val phoneC = SecureTextTransportImpl(relay, keyAliasC, loraConnected = { false }, carry = { bagC })
         val peerA = SecureTextPeer(handleA, phoneA.localFingerprint(contextA, handleA)!!)
         val peerC = SecureTextPeer(handleC, phoneC.localFingerprint(contextC, handleC)!!)
         assertTrue(phoneC.sync(contextC, handleC, false, listOf(peerA)).ok)

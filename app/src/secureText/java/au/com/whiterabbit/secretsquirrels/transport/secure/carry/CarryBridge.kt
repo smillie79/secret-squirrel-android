@@ -1,13 +1,34 @@
 package au.com.whiterabbit.secretsquirrels.transport.secure.carry
 
+/** Where a mailbag is kept while the app is closed. */
+interface BagStore {
+    fun load(): ByteArray?
+    fun save(bag: ByteArray)
+    fun delete()
+}
+
 /**
- * Joins the encrypted message queue to the mailbag. The Bluetooth link will call [received]
- * and read [bag]; nothing in the released app creates one of these yet.
+ * Joins the encrypted message queue to the mailbag. Links (Bluetooth now, others later)
+ * swap parcels through [CarrySession]; the message queue calls [send] and [drainInbound].
  */
-class CarryBridge(val bag: Mailbag = Mailbag()) {
+class CarryBridge(val bag: Mailbag = Mailbag(), private val store: BagStore? = null) {
     private val inbound = ArrayDeque<CarryParcel>()
 
-    /** The same message always makes the same parcel on a given day, so retries add nothing. */
+    /** Called after everything was wiped, so a running link can stop. */
+    @Volatile
+    var onCleared: (() -> Unit)? = null
+
+    init {
+        val saved = store?.let { runCatching { it.load() }.getOrNull() }
+        if (saved != null && bag.restore(saved)) {
+            // The app may have closed after a parcel arrived but before it was opened.
+            // Opening one twice is harmless: the message queue already ignores repeats.
+            inbound.addAll(bag.carriedParcels())
+        }
+    }
+
+    /** The same message always makes the same parcel, so retries add nothing. */
+    @Synchronized
     fun send(
         senderFingerprint: String,
         recipientFingerprint: String,
@@ -15,27 +36,42 @@ class CarryBridge(val bag: Mailbag = Mailbag()) {
         nowMs: Long
     ) {
         val today = CarryParcel.dayOf(nowMs)
-        val already = bag.parcelsFor(emptySet(), today).any { it.ciphertext.contentEquals(ciphertext) }
-        if (already) return
-        CarryParcel.create(senderFingerprint, recipientFingerprint, ciphertext, today)
-            ?.let { bag.addOwn(it) }
+        if (bag.holdsOwn(ciphertext, today)) return
+        val parcel = CarryParcel.create(senderFingerprint, recipientFingerprint, ciphertext, today)
+            ?: return
+        bag.addOwn(parcel)
+        save()
     }
 
-    fun received(parcels: List<CarryParcel>, today: Int) {
+    /** Returns how many of these parcels were new to this phone. */
+    @Synchronized
+    fun received(parcels: List<CarryParcel>, today: Int): Int {
         val fresh = bag.accept(parcels, today)
+        if (fresh.isEmpty()) return 0
         synchronized(inbound) {
             inbound.addAll(fresh)
             while (inbound.size > MAX_INBOUND) inbound.removeFirst()
         }
+        save()
+        return fresh.size
     }
 
     fun drainInbound(): List<CarryParcel> = synchronized(inbound) {
         inbound.toList().also { inbound.clear() }
     }
 
+    @Synchronized
     fun clear() {
         bag.clear()
         synchronized(inbound) { inbound.clear() }
+        runCatching { store?.delete() }
+        onCleared?.invoke()
+    }
+
+    private fun save() {
+        val target = store ?: return
+        // A full disk must not stop a message being passed on.
+        runCatching { target.save(bag.encode()) }
     }
 
     private companion object {

@@ -85,7 +85,7 @@ It has its own identity, keys, contact list and local vault, separate from Comse
 - **32 encrypted chats** (was 8), and messages can arrive up to 64 places late (was 5), including in existing chats.
 - **An open chat refreshes** when a background sync brings in a message.
 - **Top Secret sends relay and directory traffic through Tor.** No direct fallback. Off by default; needs testing on phones and against the live relay.
-- **Phone-to-phone carrying, groundwork only.** Parcel format, mailbag and queue hooks with tests. No Bluetooth link yet, so nothing uses it.
+- **Phone-to-phone carrying over Bluetooth, test builds only** (`-PssCarry=true`, Android 12+). When a message cannot go out, nearby phones carry it, sealed, until one meets the person it is for. New links plug in through `CarryLink` and `CarrySession`. The code, service and permissions are absent from normal builds.
 - Phones still on 0.4.9 keep the limit of 8, so update both sides before testing.
 
 ## Implemented in 0.4.9
@@ -172,7 +172,7 @@ The only published static APK security assessment is the Mad Hatter Project asse
 
 See [docs/SPEC.md](docs/SPEC.md) and [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
 
-- A Tor onion address for the relay (0.5.0 reaches the normal address through Tor), and the Bluetooth link for phone-to-phone carrying.
+- A Tor onion address for the relay (0.5.0 reaches the normal address through Tor), and letting a carrying phone hand messages to the relay when it finds signal.
 - HF experimental transport remains withheld from release pending reliability validation, correct frequency/bandwidth selection for encrypted payloads and TEK/KEK separation and rotation; no live HF radio stack exists. See [HF experimental transport (withheld from release)](#hf-experimental-transport-withheld-from-release).
 - LoRa RF channel hopping, offline LoRa rendezvous and group chat over LoRa.
 - Abuse-report transmission, IP recording/restriction and server-side reports (reports stay on the phone in 0.4.9; blocked accounts sync to the relay and relay-enforced block lists are live).

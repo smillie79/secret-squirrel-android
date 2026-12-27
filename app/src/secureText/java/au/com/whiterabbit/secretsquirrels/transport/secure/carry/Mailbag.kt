@@ -1,5 +1,11 @@
 package au.com.whiterabbit.secretsquirrels.transport.secure.carry
 
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.IOException
+
 /**
  * The parcels one phone is carrying: its own, and other people's.
  *
@@ -17,12 +23,18 @@ class Mailbag(
     private val carried = LinkedHashMap<String, CarryParcel>()
     private val seen = LinkedHashSet<String>()
 
+    /** Goes up whenever there is something new to pass on. */
+    @Volatile
+    var version = 0L
+        private set
+
     @Synchronized
     fun addOwn(parcel: CarryParcel) {
         if (parcel.id in own) return
         carried.remove(parcel.id)
         remember(parcel.id)
         own[parcel.id] = parcel
+        version++
         while (own.size > maxOwn) own.remove(own.keys.first())
     }
 
@@ -43,6 +55,7 @@ class Mailbag(
             carried[parcel.id] = parcel
             fresh.add(parcel)
         }
+        if (fresh.isNotEmpty()) version++
         return fresh
     }
 
@@ -51,12 +64,70 @@ class Mailbag(
     fun parcelsFor(otherHasSeen: Set<String>, today: Int): List<CarryParcel> {
         dropExpired(today)
         return (own.values.reversed() + carried.values.reversed())
-            .filter { it.id !in otherHasSeen }
+            .filter { shortId(it.id) !in otherHasSeen }
             .take(maxPerMeeting)
     }
 
+    /** Short ids of everything held, plus the most recent parcels seen before. */
     @Synchronized
-    fun seenIds(): Set<String> = seen.toSet()
+    fun seenIds(): Set<String> =
+        (own.keys + carried.keys + seen.toList().takeLast(MAX_SEEN_SENT)).map { shortId(it) }.toSet()
+
+    @Synchronized
+    fun holdsOwn(ciphertext: ByteArray, today: Int): Boolean {
+        dropExpired(today)
+        return own.values.any { it.ciphertext.contentEquals(ciphertext) }
+    }
+
+    @Synchronized
+    fun carriedParcels(): List<CarryParcel> = carried.values.toList()
+
+    /** Everything needed to carry on after the app has been closed. */
+    @Synchronized
+    fun encode(): ByteArray {
+        val bytes = ByteArrayOutputStream()
+        DataOutputStream(bytes).use { out ->
+            out.writeByte(FORMAT)
+            for (group in listOf(own.values, carried.values)) {
+                out.writeInt(group.size)
+                for (parcel in group) {
+                    out.writeShort(parcel.bytes.size)
+                    out.write(parcel.bytes)
+                }
+            }
+            out.writeInt(seen.size)
+            seen.forEach { out.writeUTF(it) }
+        }
+        return bytes.toByteArray()
+    }
+
+    /** Replaces the contents with a saved bag. False, and empty, when it cannot be read. */
+    @Synchronized
+    fun restore(saved: ByteArray): Boolean {
+        clear()
+        return try {
+            DataInputStream(ByteArrayInputStream(saved)).use { input ->
+                if (input.readByte().toInt() != FORMAT) throw IOException("unknown format")
+                for ((group, limit) in listOf(own to maxOwn, carried to maxCarried)) {
+                    val count = input.readInt()
+                    if (count !in 0..limit) throw IOException("bad count")
+                    repeat(count) {
+                        val raw = ByteArray(input.readUnsignedShort()).also { input.readFully(it) }
+                        val parcel = CarryParcel.parse(raw) ?: throw IOException("bad parcel")
+                        group[parcel.id] = parcel
+                    }
+                }
+                val count = input.readInt()
+                if (count !in 0..MAX_SEEN) throw IOException("bad count")
+                repeat(count) { seen.add(input.readUTF()) }
+            }
+            version++
+            true
+        } catch (_: IOException) {
+            clear()
+            false
+        }
+    }
 
     @Synchronized
     fun size(): Int = own.size + carried.size
@@ -80,6 +151,11 @@ class Mailbag(
 
     companion object {
         private const val MAX_SEEN = 4000
+        private const val MAX_SEEN_SENT = 1000
+        private const val FORMAT = 1
+
+        /** Eight bytes is plenty to tell parcels apart and halves what phones must swap. */
+        fun shortId(id: String): String = id.take(16)
 
         /** Two phones swapping parcels. Each side gives what it held before they met. */
         fun meet(a: CarryBridge, b: CarryBridge, today: Int) {
