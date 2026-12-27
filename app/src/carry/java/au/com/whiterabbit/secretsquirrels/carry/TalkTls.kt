@@ -12,7 +12,7 @@ import javax.net.ssl.*
  * fingerprints out of band. The private trust manager is scoped to this one socket. */
 internal object TalkTls {
     private const val alias="ss_field_talk_temp"
-    @Synchronized fun handshake(raw:Socket,client:Boolean):Pair<SSLSocket,String>{
+    @Synchronized fun handshake(raw:Socket,client:Boolean,invite:String=""):Pair<SSLSocket,String>{
         val store=KeyStore.getInstance("AndroidKeyStore").apply{load(null)}
         val generator=KeyPairGenerator.getInstance("EC","AndroidKeyStore")
         generator.initialize(KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY)
@@ -23,7 +23,7 @@ internal object TalkTls {
         val key=generator.generateKeyPair()
         try {
             val certificate=store.getCertificate(alias) as X509Certificate
-            return TalkChannel.open(raw,client,key,certificate)
+            return TalkChannel.open(raw,client,key,certificate,invite)
         }finally {store.deleteEntry(alias)}
     }
 }

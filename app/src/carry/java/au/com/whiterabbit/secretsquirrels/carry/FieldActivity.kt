@@ -207,18 +207,20 @@ class FieldActivity:Activity(){
         }
         button("Wi-Fi Direct • scan both"){begin("Direct")}
         peers=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL};root.addView(peers)
-        label("Wi-Fi Aware • copy A’s random code onto B in person. Use only for this run.")
-        pin=EditText(this).apply{
-            setSingleLine();inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            setText(List(16){"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[rng.nextInt(32)]}.joinToString(""))
-        };root.addView(pin)
-        button("Aware • A publishes"){begin("Publish")}
-        button("Aware • B joins"){begin("Join")}
-        if(!env.synthetic){
-            label("First contact • use only between two approved contacts in person. Copy a fresh code privately. Confirm safety numbers afterwards.")
-            env.picker(this,root)
-            button("Pair • A publishes"){begin("PairPublish")}
-            button("Pair • B joins"){begin("PairJoin")}
+        if(aware){
+            label("Wi-Fi Aware • copy A’s random code onto B in person. Use only for this run.")
+            pin=EditText(this).apply{
+                setSingleLine();inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                setText(List(16){"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[rng.nextInt(32)]}.joinToString(""))
+            };root.addView(pin)
+            button("Aware • A publishes"){begin("Publish")}
+            button("Aware • B joins"){begin("Join")}
+            if(!env.synthetic){
+                label("First contact • use only between two approved contacts in person. Copy a fresh code privately. Confirm safety numbers afterwards.")
+                env.picker(this,root)
+                button("Pair • A publishes"){begin("PairPublish")}
+                button("Pair • B joins"){begin("PairJoin")}
+            }
         }
         button("Stop field link"){halt()}
         if(env.synthetic){

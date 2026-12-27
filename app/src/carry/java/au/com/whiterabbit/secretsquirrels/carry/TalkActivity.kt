@@ -47,16 +47,26 @@ class TalkActivity:Activity(){
         if(!s.startsWith("Peer •") && !s.startsWith("You •"))Toast.makeText(this,s.take(65),Toast.LENGTH_SHORT).show()
     }
     private fun fingerprint(data:ByteArray)=MessageDigest.getInstance("SHA-256").digest(data).take(8).joinToString(""){"%02x".format(it)}
+    private fun newInvite():String {
+        val rng=SecureRandom()
+        // Direct-only starters advertise that capability in the first character.
+        val prefix=if(awareAvailable())"A" else "D"
+        return prefix+List(15){"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[rng.nextInt(32)]}.joinToString("")
+    }
     private fun close(reason:String){
         val old=active;active=null
-        if(old!=null)picked=null
+        if(old!=null){
+            picked=null
+            pin.setText(newInvite())
+        }
         old?.close()
         wifi?.stop();wifi=null
         peers.removeAllViews();state.text=reason
         confirm.visibility=View.GONE;setup.visibility=View.VISIBLE;controls.visibility=View.GONE
     }
     private fun allowed()=env.bridge.allowed()
-    private inner class Call(val route:String){
+    private inner class Call(var route:String,val invite:String=""){
+        @Volatile var connected=false
         @Volatile var socket:Socket?=null
         @Volatile var writer:Thread?=null
         @Volatile var audio:TalkAudio?=null
@@ -66,7 +76,7 @@ class TalkActivity:Activity(){
         private val sessionNumber=++sessionCounter
         private val since=SystemClock.elapsedRealtime()
         private val times=ConcurrentHashMap<Long,Long>()
-        private fun event(name:String,id:Long=0,type:Int=0,bytes:Int=0,delay:Long=-1){
+        fun event(name:String,id:Long=0,type:Int=0,bytes:Int=0,delay:Long=-1){
             if(events.length<500000)events.append("${SystemClock.elapsedRealtime()-since},$route,$name,$id,$type,$bytes,$delay,$sessionNumber\n")
         }
         private var burst=0
@@ -77,8 +87,7 @@ class TalkActivity:Activity(){
             event("closed")
             ready=false;approved.countDown();audio?.close();writer?.interrupt()
             val old=socket
-            Thread {runCatching{if(old!=null)picked=null
-        old?.close()}}.start()
+            Thread {runCatching{old?.close()}}.start()
         }
         fun send(k:Int,data:ByteArray){
             check(ready && current())
@@ -88,12 +97,15 @@ class TalkActivity:Activity(){
         fun session(raw:Socket,client:Boolean){
             socket=raw
             check(current())
-            val (tls,code)=TalkTls.handshake(raw,client)
+            connected=true
+            event("tls_start")
+            val (tls,code)=TalkTls.handshake(raw,client,invite)
+            event("compare")
             tls.use{
                 check(current())
                 ui{
                     peers.removeAllViews()
-                    state.text="Compare every group in person\n$code\nIf different, disconnect."
+                    state.text="$route • Compare every group in person\n$code\nIf different, disconnect."
                     confirm.visibility=View.VISIBLE
                 }
                 check(approved.await(90,TimeUnit.SECONDS) && current())
@@ -161,6 +173,14 @@ class TalkActivity:Activity(){
             }
         }
     }
+    private fun awareAvailable()=packageManager.hasSystemFeature("android.hardware.wifi.aware") &&
+        getSystemService(android.net.wifi.aware.WifiAwareManager::class.java)?.isAvailable==true
+    private fun directAvailable()=packageManager.hasSystemFeature("android.hardware.wifi.direct")
+    private lateinit var awareBox:LinearLayout
+    override fun onResume(){
+        super.onResume()
+        awareBox.visibility=if(awareAvailable())View.VISIBLE else View.GONE
+    }
     private fun start(route:String){
         close("Starting $route…")
         if(!allowed()){state.text="Internet only • local links disabled";return}
@@ -169,7 +189,15 @@ class TalkActivity:Activity(){
             requestPermissions(arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES),3)
             state.text="Grant Nearby devices, then retry";return
         }
-        val call=Call(route);active=call;setup.visibility=View.GONE
+        val auto=route.startsWith("Auto")
+        val host=route=="AutoStart"
+        val invite=pin.text.toString().trim()
+        if(auto && !invite.matches(Regex("[A-Za-z0-9]{16}"))){
+            state.text="Copy the 16-character invitation exactly";return
+        }
+        val plan=if(auto)TalkPlan.routes(host,awareAvailable() && !invite.startsWith("D"),directAvailable()) else listOf(route)
+        if(plan.isEmpty()){state.text="No supported nearby link available";return}
+        val call=Call(plan.first(),if(auto)invite else "");active=call;setup.visibility=View.GONE
         note=null;received=null;log.text=""
         if(radio){
             val cm=getSystemService(ConnectivityManager::class.java)
@@ -190,12 +218,36 @@ class TalkActivity:Activity(){
             }.start()
             return
         }
-        val link=FieldWifi(this,env.bridge,{if(active===call)state.text=it},
-            {s,task->button(peers,s){peers.removeAllViews();task()}},
-            {_,s->if(active===call)close("Disconnected • $s")})
-        wifi=link
-        link.talk={s,c->call.session(s,c)}
-        if(route=="Direct")link.direct() else link.aware(route=="Publish",pin.text.toString())
+        fun attempt(index:Int){
+            if(active!==call)return
+            if(!allowed()){close("Internet only • local links disabled");return}
+            val path=plan[index]
+            call.route=path
+            call.event("attempt_"+(index+1))
+            val link=FieldWifi(this,env.bridge,{if(active===call)state.text=it},
+                {s,task->if(active===call)button(peers,s){peers.removeAllViews();task()}},
+                {_,reason->if(active===call){
+                    if(index<plan.lastIndex && TalkPlan.retry(path,reason,call.connected)){
+                        call.event("retry")
+                        state.text="Trying another local link…"
+                        main.postDelayed({attempt(index+1)},900)
+                    }else {
+                        val message=when(reason){
+                            "EOFException"->"Peer closed the link"
+                            "SocketTimeoutException"->"Connection timed out"
+                            "IllegalArgumentException","IllegalStateException","SocketException"->"Link failed • disconnect both phones and try again"
+                            else->reason
+                        }
+                        close("Disconnected • $message")
+                    }
+                }})
+            wifi=link
+            link.trace={call.event(it)}
+            link.autoAttempt=if(auto)index+1 else 0
+            link.talk={s,c->call.session(s,c)}
+            if(path=="Direct")link.direct() else link.aware(path=="Publish",invite)
+        }
+        attempt(0)
     }
     private fun hold(label:String,note:Boolean){
         val btn=button(controls,label){}
@@ -224,7 +276,7 @@ class TalkActivity:Activity(){
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(48,110,48,145)}
         setContentView(ScrollView(this).apply{setBackgroundColor(0xff0b1921.toInt());addView(root)})
-        text(root,"SECRET SQUIRREL    /    TALK 04",15f).setTextColor(0xffe7c86a.toInt())
+        text(root,"SECRET SQUIRREL    /    TALK R2",15f).setTextColor(0xffe7c86a.toInt())
         state=text(root,"Choose a link on both phones",18f).apply{setTextColor(0xff74eed0.toInt())}
         confirm=button(root,"Both screens match"){
             active?.approved?.countDown();confirm.visibility=View.GONE;state.text="Waiting for peer confirmation…"
@@ -233,15 +285,19 @@ class TalkActivity:Activity(){
         button(root,"Disconnect"){close("Disconnected")}
         setup=box(root)
         text(setup,"Foreground test only. Separate from MLS chats. Use throwaway data. Enable Wi-Fi and Location services for discovery.")
-        button(setup,"Wi-Fi Direct • scan both"){start("Direct")}
-        text(setup,"Aware • privately copy A’s code onto B first.")
+        text(setup,"Copy the starter’s 16 characters privately onto the second phone. Tap Start and Join together. If prompted, only the starter invites. Always compare both screens.")
         pin=EditText(this).apply{
             setSingleLine();inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            val r=SecureRandom()
-            setText(List(16){"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[r.nextInt(32)]}.joinToString(""))
+            isSaveEnabled=false
+            setText(newInvite())
         };setup.addView(pin)
-        button(setup,"Aware • A publishes"){start("Publish")}
-        button(setup,"Aware • B joins"){start("Join")}
+        button(setup,"Auto • Start"){start("AutoStart")}
+        button(setup,"Auto • Join"){start("AutoJoin")}
+        text(setup,"Manual tests • single attempt, no fallback")
+        if(directAvailable())button(setup,"Wi-Fi Direct • scan both"){start("Direct")}
+        awareBox=box(setup)
+        button(awareBox,"Aware • A publishes"){start("Publish")}
+        button(awareBox,"Aware • B joins"){start("Join")}
         text(setup,"ESP32 + nRF24 trial • join the matching node hotspot first.")
         button(setup,"Node A • TLS client"){start("Node A")}
         button(setup,"Node B • TLS server"){start("Node B")}

@@ -17,9 +17,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal class FieldWifi(private val ctx: Context, private val bridge: CarryBridge,
     private val status: (String)->Unit, private val offer:(String,()->Unit)->Unit,
     private val finish:(CarrySession.Outcome?,String)->Unit) {
+    var trace:(String)->Unit={}
+    var autoAttempt=0
     var talk: ((Socket,Boolean)->Unit)? = null
     var pair: ((Socket, Boolean)->Unit)? = null
-    private val port get()=if(talk!=null)42854 else if(bridge.synthetic)42851 else 42850
+    private val port get()=if(talk!=null)42856 else if(bridge.synthetic)42851 else 42850
     private val h=Handler(Looper.getMainLooper())
     private val cm=ctx.getSystemService(ConnectivityManager::class.java)
     private var p2p: WifiP2pManager?=null
@@ -45,13 +47,17 @@ internal class FieldWifi(private val ctx: Context, private val bridge: CarryBrid
             runCatching { ch.close() }
         }
     }
-    private fun fail(text:String) { if(!closed.get()) { stop(); finish(null,text) } }
+    private fun fail(text:String) { if(!closed.get()) {
+        trace("failed_"+text.replace(Regex("[^A-Za-z0-9_]"),"_"))
+        stop(); finish(null,text)
+    } }
     private fun guard(block:()->Unit) {
         if(!closed.get())try { block() } catch(e:Exception){fail(e.javaClass.simpleName)}
     }
     private fun exchange(client:Boolean, open:()->Socket) {
         if(running || closed.get())return
         running=true
+        trace("transport_ready")
         status("Opening local channel…")
         Thread {
             try {
@@ -91,16 +97,18 @@ internal class FieldWifi(private val ctx: Context, private val bridge: CarryBrid
             guard {
                 m.requestConnectionInfo(ch){info->guard {
                     if(info.groupFormed && !running){
-                        m.requestGroupInfo(ch){group->guard {
+                        m.requestGroupInfo(ch){group->guard requestGroupInfoSafe@{
                             if(group!=null && !running){
-                                val owner=requireNotNull(info.groupOwnerAddress)
+                                val owner=info.groupOwnerAddress ?: return@requestGroupInfoSafe
                                 if(info.isGroupOwner && group.clientList.size!=1) {
                                     if(group.clientList.size>1)fail("Expected one client")
                                 } else exchange(!info.isGroupOwner){
+                                    trace("direct_interface")
                                     val link=NetworkInterface.getByName(group.getInterface())
                                         .interfaceAddresses.first { it.address is Inet4Address && matches(it,owner) }
                                     if(info.isGroupOwner){
                                         val server=ServerSocket()
+                                        trace("direct_listen")
                                         listener=server
                                         if(closed.get()){server.close();error("Cancelled")}
                                         server.reuseAddress=true
@@ -110,6 +118,7 @@ internal class FieldWifi(private val ctx: Context, private val bridge: CarryBrid
                                             if(!matches(link,it.inetAddress)){it.close();error("Wrong interface")}
                                         }
                                     }else connect { s ->
+                                        trace("direct_connect")
                                         s.bind(InetSocketAddress(link.address,0))
                                         s.connect(InetSocketAddress(owner,port),1300)
                                     }
@@ -134,10 +143,19 @@ internal class FieldWifi(private val ctx: Context, private val bridge: CarryBrid
                 h.postDelayed({poll()},1500)
             }
         }
-        m.requestConnectionInfo(ch){info->guard {
-            if(info.groupFormed)fail("Disconnect the existing Wi-Fi Direct group first")
-            else m.discoverPeers(ch,actions {status("Scan on both. Only A taps Invite.");poll()})
-        }}
+        // Group teardown is asynchronous. Never remove a pre-existing user group.
+        fun scan(remaining:Int) {
+            m.requestConnectionInfo(ch){info->guard {
+                if(!info.groupFormed) {
+                    trace("direct_scanning")
+                    m.discoverPeers(ch,actions {status("Scan on both. Only the starter taps Invite.");poll()})
+                } else if(remaining>0) {
+                    status("Waiting for previous Direct group to close…")
+                    h.postDelayed({guard{scan(remaining-1)}},500)
+                } else fail("Disconnect the existing Wi-Fi Direct group first")
+            }}
+        }
+        scan(8)
     }
     private fun matches(a:InterfaceAddress,b:InetAddress):Boolean {
         val x=a.address.address; val y=b.address; val n=a.networkPrefixLength.toInt()
@@ -155,14 +173,31 @@ internal class FieldWifi(private val ctx: Context, private val bridge: CarryBrid
         error("Connect timeout")
     }
     fun aware(publish:Boolean,pass:String)=guard {
-        val m=requireNotNull(ctx.getSystemService(WifiAwareManager::class.java))
-        require(m.isAvailable && pass.matches(Regex("[A-Za-z0-9]{12,32}")))
-        val service=if(talk!=null)"SS-Talk-05" else if(bridge.synthetic)"SS-Field-050-r2" else if(pair!=null)"SS-Pair-050-r2" else "SS-Carry-050-r2"
+        val m=ctx.getSystemService(WifiAwareManager::class.java)
+        if(m?.isAvailable!=true){fail("Aware unavailable");return@guard}
+        if(!pass.matches(Regex("[A-Za-z0-9]{12,32}"))){fail("Use 12–32 letters or digits");return@guard}
+        val early=talk!=null
+        val timeout=Runnable { if(!running)fail("Aware discovery timeout") }
+        if(autoAttempt>0)h.postDelayed(timeout,18000)
+        fun pathPending(){
+            if(autoAttempt==0)return
+            h.removeCallbacks(timeout)
+            h.postDelayed({if(!running)fail("Aware setup timeout")},20000)
+        }
+        val service=if(talk!=null)"SS-Talk-06-$autoAttempt" else if(bridge.synthetic)"SS-Field-050-r2" else if(pair!=null)"SS-Pair-050-r2" else "SS-Carry-050-r2"
         val cb=object: DiscoverySessionCallback(){
-            override fun onPublishStarted(s:PublishDiscoverySession){if(closed.get())s.close() else discovery=s}
+            override fun onPublishStarted(s:PublishDiscoverySession){
+                if(closed.get()){s.close();return}
+                discovery=s
+                if(early)guard { request(null) }
+            }
             override fun onSubscribeStarted(s:SubscribeDiscoverySession){if(closed.get())s.close() else discovery=s}
             override fun onSessionConfigFailed()=fail("Aware configuration failed")
-            private val gate=AwareGate<PeerHandle>(publish,::request){peer,data->
+            private val gate=AwareGate<PeerHandle>(publish,{peer->
+                trace("aware_peer")
+                pathPending()
+                if(!publish || !early)request(peer)
+            }){peer,data->
                 discovery!!.sendMessage(peer,data.single().toInt(),data)
             }
             override fun onServiceDiscovered(peer:PeerHandle,info:ByteArray?,filter:MutableList<ByteArray>?)=guard {
@@ -172,9 +207,11 @@ internal class FieldWifi(private val ctx: Context, private val bridge: CarryBrid
             override fun onMessageReceived(peer:PeerHandle,data:ByteArray)=guard {
                 gate.received(peer,data)
             }
-            private fun request(peer:PeerHandle){
-                status("Aware peer discovered • waiting for private data path")
-                val spec=WifiAwareNetworkSpecifier.Builder(discovery!!,peer).setPskPassphrase(pass)
+            private fun request(peer:PeerHandle?){
+                status(if(peer==null)"Publishing • waiting for joiner" else "Waiting for private data path")
+                val spec=if(peer==null) WifiAwareNetworkSpecifier.Builder(discovery as PublishDiscoverySession)
+                    else WifiAwareNetworkSpecifier.Builder(discovery!!,peer)
+                spec.setPskPassphrase(pass)
                 if(publish){
                     listener=ServerSocket(0,1,InetAddress.getByName("::")).apply {soTimeout=25000}
                     spec.setPort(listener!!.localPort)
@@ -182,12 +219,12 @@ internal class FieldWifi(private val ctx: Context, private val bridge: CarryBrid
                 val request=NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI_AWARE)
                     .setNetworkSpecifier(spec.build()).build()
                 val cb=object:ConnectivityManager.NetworkCallback(){
-                    override fun onUnavailable()=fail("Aware unavailable")
+                    override fun onUnavailable(){if(!running)fail("Aware unavailable")}
                     override fun onCapabilitiesChanged(network:Network,c:NetworkCapabilities)=guard {
                         val info=c.transportInfo as? WifiAwareNetworkInfo
                         val addr=info?.peerIpv6Addr
                         if(addr!=null && (publish || info.port>0))exchange(!publish){
-                            if(publish)listener!!.accept().also {
+                            if(publish)listener!!.use { it.accept() }.also {
                                 if(it.inetAddress!=addr){it.close();error("Unexpected peer")}
                             } else connect({ network.socketFactory.createSocket() }){
                                 it.connect(InetSocketAddress(addr,info.port),1500)
@@ -197,6 +234,7 @@ internal class FieldWifi(private val ctx: Context, private val bridge: CarryBrid
                 }
                 callback=cb
                 cm.requestNetwork(request,cb,h)
+                trace("aware_request_submitted")
             }
         }
         m.attach(object:AttachCallback(){

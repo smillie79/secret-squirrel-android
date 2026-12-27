@@ -29,3 +29,18 @@ internal class AwareGate<P:Any>(
         }
     }
 }
+
+/** Lab-only Auto plan. Each role is attempted once. Never retry a connected socket. */
+internal object TalkPlan {
+    fun routes(host:Boolean,aware:Boolean,direct:Boolean):List<String> = buildList {
+        if(aware) {
+            add(if(host)"Publish" else "Join")
+            add(if(host)"Join" else "Publish")
+        }
+        if(direct)add("Direct")
+    }
+    fun retry(current:String,reason:String,connected:Boolean):Boolean =
+        !connected && current in listOf("Publish","Join") &&
+        reason in setOf("Aware unavailable","Aware attach failed","Aware handshake failed",
+            "Aware configuration failed","Aware discovery timeout","Aware setup timeout")
+}

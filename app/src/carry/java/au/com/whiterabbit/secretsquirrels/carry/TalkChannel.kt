@@ -8,7 +8,7 @@ import javax.net.ssl.*
 /** Peer identity is conditional on comparing both screens before sending READY. */
 internal object TalkChannel {
     private const val alias="field"
-    fun open(raw:Socket,client:Boolean,key:KeyPair,certificate:X509Certificate):Pair<SSLSocket,String>{
+    fun open(raw:Socket,client:Boolean,key:KeyPair,certificate:X509Certificate,invite:String=""):Pair<SSLSocket,String>{
         val identity=object:X509ExtendedKeyManager(){
             override fun chooseClientAlias(k:Array<out String>?,i:Array<out Principal>?,s:Socket?)=alias
             override fun chooseServerAlias(k:String?,i:Array<out Principal>?,s:Socket?)=if(k=="EC")alias else null
@@ -37,6 +37,9 @@ internal object TalkChannel {
         tls.startHandshake()
         val peer=tls.session.peerCertificates.single().encoded
         val digest=MessageDigest.getInstance("SHA-256")
+        // Bind Auto's comparison to the same invitation even on Direct fallback.
+        // The invitation is never written to the socket or the CSV.
+        if(invite.isNotEmpty())digest.update(("TalkR2/Auto/"+invite).toByteArray(Charsets.UTF_8))
         digest.update(if(client)certificate.encoded else peer)
         val code=digest.digest(if(client)peer else certificate.encoded)
             .take(16).joinToString(""){"%02X".format(it)}.chunked(4).joinToString(" ")
