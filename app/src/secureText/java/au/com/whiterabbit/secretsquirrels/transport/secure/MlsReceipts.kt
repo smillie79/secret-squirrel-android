@@ -53,3 +53,13 @@ internal object MlsReceipts {
         return MlsReceipt(type, id)
     }
 }
+
+/** Caller must obtain sender and group from the authenticated MLS result.
+ * Unknown historical group IDs cannot establish this binding. */
+internal object ReceiptBinding {
+    fun matches(target:String, original:String, expectedPeer:String, originalGroup:String,
+                sender:String, group:String, fingerprint:String, memberFingerprint:String?):Boolean =
+        target==original && originalGroup.isNotBlank() && originalGroup==group &&
+        sender.isNotBlank() && expectedPeer.equals(sender,true) &&
+        fingerprint.isNotBlank() && fingerprint.equals(memberFingerprint,true)
+}

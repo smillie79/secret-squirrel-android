@@ -1,0 +1,88 @@
+SECRET SQUIRREL   /   MLS R4   /   0.5.0-mls.4   /   Android 13+ ARM64
+Field experiment only. Single direction, disposable test identities, one fresh message
+per clean trial. CarryR4.apk installs as au.com.whiterabbit.secretsquirrels.field.r4.
+Do not use for emergencies or real messages. No internet relay, chat import, automatic
+boot receiver, GPS or external radio. Internet permission supports local Direct sockets.
+Do not import production data. The lab has no PIN. Keep devices physically controlled.
+
+01   Establish the two-party group in person
+Install the SAME signed APK on all three phones. Close earlier labs. Pick fixed roles.
+S24 = Origin. Blackview = Carrier. Pixel 9 = Destination. Use USB debugging only on
+a trusted host if required, without USB tethering. No phone needs a SIM or a router.
+Tap Enable local links on each. If changing roles clear only R4 storage on all devices.
+Initial pairing uses Wi-Fi Direct. Turn on Wi-Fi without joining a network, enable
+Location for discovery, keep Bluetooth off. Leave the carrier out of this step.
+Tap Scan for pairing on both endpoints, grant Nearby devices and retry if prompted.
+Scroll below the buttons. Only Origin taps Invite for the correct phone. Accept on
+Destination. If pairing fails after a partial setup, clear R4 storage on both endpoints
+and repeat. A residual Direct group may need disconnecting first.
+Show safety number on both. Compare all 60 digits in person. Only if identical tap
+All groups match on each. If different stop and clear the two lab identities.
+This is the trust step. Do not trust a Wi-Fi device name alone.
+
+02   Isolation and baseline
+End Direct. Enable airplane mode on all phones. Explicitly switch Wi-Fi off. No router,
+mobile data, VPN active network or tethering. Do not disable a required VPN. If blocked,
+record that and stop. Bluetooth only on the active pair. Grant Nearby devices and
+notifications, then tap Start BLE again. A foreground service will continue for up to
+15 min with notification. Tap Stop link on each after every leg. Wait for BLE off.
+Only carry disposable generated data. If storage fails, do not count a pass.
+Use a 180 s timeout after the second tap. Keep phones 1 m apart. Record missed
+attempts. For the initial trial leave screens awake. Export files locally.
+Do not run both endpoints on BLE at once. Reset only between independent trials.
+
+03   One complete run (new empty bags)
+A. Origin only: Queue a fresh MLS test message ONCE. Record the random test text for
+comparison on the destination in person. Record outbound ledger ID and QUEUED status.
+Save ciphertext hashes as origin.txt. These are linkable evidence. Do not publish.
+B. Origin and Carrier: Start BLE on both. Expect carrier accepted 1. Stop both. Inspect
+saved ciphertext on carrier. Save hashes as carrier-out.txt. On Origin use Process
+parcels and check still QUEUED. Disable Bluetooth on Origin.
+C. Carrier and Destination: exchange then stop. Destination taps Process parcels.
+Check the exact message and ID. This step creates the MLS delivery receipt. Expect
+held 2. Save destination.txt. The carrier cannot generate this receipt by tapping a
+button. Do not count the BLE handoff or the destination display as sender confirmation.
+D. With Origin still isolated, exchange again between Destination and Carrier. Stop.
+Carrier should now hold 2. Save carrier-back.txt. Disable Destination Bluetooth.
+E. Check Origin is still QUEUED before enabling its Bluetooth. Carrier and Origin
+exchange and stop. On Origin tap Process parcels. Require DELIVERED on the ORIGINAL
+outbound ID and zero rejected. Save home.txt. This is delivery, not a read receipt.
+F. Repeat the last exchange. Expect zero fresh parcels and unchanged state. Restart
+Origin and process again. No duplicate ledger entry. Export timing CSV from each.
+Run locally:
+python3 compare.py origin.txt carrier-out.txt destination.txt carrier-back.txt home.txt
+This compares saved ciphertext hash sets. It cannot authenticate a receipt by itself.
+The app checks the decrypted-at-rest bag for a test prefix and checks the carrier has
+no endpoint engine database. This limited inspection cannot prove absence of plaintext
+in every possible location. Do not copy keys, app databases or message text into logs.
+
+04   Fresh runs
+Export evidence before clearing R4 storage on ALL THREE phones. Repeat 01–03 for each.
+Reboot: after B, isolate Origin and restart the carrier phone. Unlock, reopen R4,
+recheck isolation, inspect the same bag, compare hash, manually start BLE for C.
+Screen off: start BLE on the carrier while visible, lock its screen, wait 60 s, then
+start the other phone. Record notification, timeout and elapsed time. Service stops
+on reboot. Battery % is coarse. Compare equal 15-minute idle and active runs on battery
+power off USB at similar starting charge. Blank battery change is inconclusive.
+Roles: repeat with Pixel carrying to Blackview. Keep S24 as Origin initially.
+Negative: disable local links with a parcel held. Verify BLE stops, restart stays
+blocked until re-enabled, and no new parcel arrives. Compare with link enabled.
+End: stop links, disable local links, save reports locally and clear R4 app storage.
+Restore original network settings. Close USB debugging if temporary.
+
+Build and scope
+0008 applies after 0007 with git am. Only this lab APK was built. The patch also
+tightens the shared MLS receipt code. Outbound legacy records without a group ID
+cannot advance by receipt. Test existing conversations and group chat separately
+before any merge. The live Play app is unchanged. This build does not claim atomic
+recovery from killing the app during a database write or long-term unattended use.
+Use Linux, Bash, JDK 21, Rust 1.94, NDK r28c, host OpenSSL headers, zip/unzip and
+the existing R3 JARS directory (Kotlin 2.2.10, JUnit 4.13.2, Hamcrest 1.3, R8 8.12.22,
+Android 36 android.jar and build tools 35 in android-15). Use absolute paths.
+Set and export ANDROID_NDK_HOME, JARS, DEPS (dependency folder) and OUT (fresh build
+directory). Run from repository root:
+bash tools/field/r4/prepare.sh
+bash tools/field/r4/native-test.sh
+bash tools/field/r4/build.sh
+Local builds create their own signing key under OUT. Keep OUT private. A differently
+signed APK cannot update the supplied R4 package. No signing secrets are included.
