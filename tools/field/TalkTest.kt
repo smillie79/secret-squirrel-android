@@ -1,0 +1,87 @@
+package au.com.whiterabbit.secretsquirrels.carry
+
+import org.junit.Test
+import org.junit.Assert.*
+import java.io.*
+import java.net.*
+import java.security.*
+import java.security.cert.X509Certificate
+import java.util.concurrent.*
+import kotlin.random.Random
+
+class TalkTest {
+    private fun encode(f:TalkWire.Frame):ByteArray{
+        val dst=ByteArrayOutputStream()
+        TalkWire.write(DataOutputStream(dst),f)
+        return dst.toByteArray()
+    }
+    private fun read(b:ByteArray)=TalkWire.read(DataInputStream(b.inputStream()))
+    @Test fun sizes(){
+        for((kind,max) in listOf(1 to 2048,2 to 512,3 to 65536,4 to 65536)){
+            val frame=TalkWire.Frame(kind,3,Random(3).nextBytes(max))
+            assertArrayEquals(frame.data,read(encode(frame)).data)
+            assertThrows(IOException::class.java){encode(frame.copy(data=ByteArray(max+1)))}
+            assertThrows(IOException::class.java){encode(frame.copy(data=ByteArray(0)))}
+        }
+    }
+    @Test fun invalid(){
+        val good=encode(TalkWire.Frame(1,2,byteArrayOf(10)))
+        for(n in 0 until good.size)assertThrows(IOException::class.java){read(good.copyOf(n))}
+        for(i in listOf(0,4,13))assertThrows(IOException::class.java){read(good.copyOf().apply{this[i]=127})}
+    }
+    @Test fun ack(){
+        val q=TalkWire.Queue()
+        val id=q.send(TalkWire.TEXT,"ready".toByteArray())
+        assertFalse(q.confirmed(id+1));assertEquals(id,q.next().id)
+        assertTrue(q.confirmed(id));assertFalse(q.confirmed(id))
+        repeat(8){q.send(4,byteArrayOf(1))}
+        assertThrows(IOException::class.java){q.send(1,byteArrayOf(1))}
+    }
+    @Test fun limitVoiceBacklog(){
+        val q=TalkWire.Queue()
+        repeat(24){q.send(2,byteArrayOf(it.toByte()))}
+        assertThrows(IOException::class.java){q.send(2,byteArrayOf(1))}
+        repeat(24){assertEquals(it.toByte(),q.next().data.single())}
+    }
+    @Test fun note(){
+        val packets=List(490){Random(it).nextBytes(35)}
+        val data=TalkWire.pack(packets)
+        val after=TalkWire.unpack(data)
+        packets.indices.forEach { assertArrayEquals(packets[it],after[it]) }
+        assertThrows(IOException::class.java){TalkWire.unpack(data.copyOf(data.size-1))}
+        assertThrows(IllegalArgumentException::class.java){TalkWire.unpack(byteArrayOf(0,0))}
+        assertThrows(IllegalArgumentException::class.java){TalkWire.pack(List(501){byteArrayOf(1)})}
+    }
+    @Test(timeout=25000) fun tlsDuplex(){
+        val executor=Executors.newSingleThreadExecutor()
+        fun side(socket:Socket,client:Boolean):String{
+            val path=File(System.getProperty("test.keys"),if(client)"a.p12" else "b.p12")
+            val keys=KeyStore.getInstance("PKCS12")
+            val pass="testonly".toCharArray()
+            path.inputStream().use{keys.load(it,pass)}
+            val cert=keys.getCertificate("peer") as X509Certificate
+            val kp=KeyPair(cert.publicKey,keys.getKey("peer",pass) as PrivateKey)
+            val (tls,code)=TalkChannel.open(socket,client,kp,cert)
+            tls.use {
+                assertEquals("TLSv1.3",tls.session.protocol)
+                val source=DataInputStream(it.inputStream);val sink=DataOutputStream(it.outputStream)
+                for(i in 1..100){
+                    val kind=if(i==1)TalkWire.READY else if(i==2)TalkWire.DATA else TalkWire.LIVE
+                    val payload=Random(i).nextBytes(if(i==1)0 else if(i==2)65536 else 30)
+                    val f=TalkWire.Frame(kind,i.toLong(),payload)
+                    val received=if(client){TalkWire.write(sink,f);TalkWire.read(source)}
+                        else TalkWire.read(source).also {TalkWire.write(sink,it)}
+                    assertEquals(f.id,received.id);assertArrayEquals(payload,received.data)
+                }
+            }
+            return code
+        }
+        try{
+            ServerSocket(0,1,InetAddress.getLoopbackAddress()).use {listener->
+                val other=executor.submit(Callable{listener.accept().use{side(it,false)}})
+                val code=Socket(listener.inetAddress,listener.localPort).use{side(it,true)}
+                assertEquals(39,code.length);assertEquals(code,other.get(5,TimeUnit.SECONDS))
+            }
+        }finally{executor.shutdownNow()}
+    }
+}

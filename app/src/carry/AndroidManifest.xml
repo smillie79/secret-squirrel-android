@@ -10,6 +10,9 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE"/>
     <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" android:usesPermissionFlags="neverForLocation"/>
     <application>
+        <activity android:name="au.com.whiterabbit.secretsquirrels.carry.TalkActivity"
+            android:exported="false" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:theme="@android:style/Theme.Material.NoActionBar"/>
         <activity android:name="au.com.whiterabbit.secretsquirrels.carry.FieldActivity"
             android:exported="false" android:theme="@android:style/Theme.Material.NoActionBar"/>
         <service

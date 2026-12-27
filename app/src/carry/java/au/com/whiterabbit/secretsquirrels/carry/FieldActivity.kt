@@ -175,6 +175,10 @@ class FieldActivity:Activity(){
         label(if(env.synthetic)"Offline test parcels" else "Encrypted mailbag",25f)
         label(if(env.synthetic)"Random test data only. Match the sender’s ID against Received on the other phone. Keep the app open."
             else "Start only with consenting test phones. Nearby peers can receive sealed parcels and see inventory IDs. Bluetooth operates separately in the carry service.")
+        button("Talk lab • chat, voice and files"){
+            halt()
+            startActivity(Intent(this,TalkActivity::class.java))
+        }
         val pm=packageManager
         val aware=pm.hasSystemFeature(PackageManager.FEATURE_WIFI_AWARE) &&
             getSystemService(WifiAwareManager::class.java)?.isAvailable==true

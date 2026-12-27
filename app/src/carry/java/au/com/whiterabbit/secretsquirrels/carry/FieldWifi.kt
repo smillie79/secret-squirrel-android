@@ -17,8 +17,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal class FieldWifi(private val ctx: Context, private val bridge: CarryBridge,
     private val status: (String)->Unit, private val offer:(String,()->Unit)->Unit,
     private val finish:(CarrySession.Outcome?,String)->Unit) {
+    var talk: ((Socket,Boolean)->Unit)? = null
     var pair: ((Socket, Boolean)->Unit)? = null
-    private val port=if(bridge.synthetic)42851 else 42850
+    private val port get()=if(talk!=null)42854 else if(bridge.synthetic)42851 else 42850
     private val h=Handler(Looper.getMainLooper())
     private val cm=ctx.getSystemService(ConnectivityManager::class.java)
     private var p2p: WifiP2pManager?=null
@@ -59,6 +60,11 @@ internal class FieldWifi(private val ctx: Context, private val bridge: CarryBrid
                     socket=it
                     check(!closed.get())
                     it.soTimeout=15000
+                    talk?.let { conversation ->
+                        h.removeCallbacksAndMessages(null)
+                        conversation(it,client)
+                        return@use CarrySession.Outcome(0,0,0)
+                    }
                     pair?.let { pairing ->
                         pairing(it,client)
                         return@use CarrySession.Outcome(0,0,0)
@@ -151,7 +157,7 @@ internal class FieldWifi(private val ctx: Context, private val bridge: CarryBrid
     fun aware(publish:Boolean,pass:String)=guard {
         val m=requireNotNull(ctx.getSystemService(WifiAwareManager::class.java))
         require(m.isAvailable && pass.matches(Regex("[A-Za-z0-9]{12,32}")))
-        val service=if(bridge.synthetic)"SS-Field-050" else if(pair!=null)"SS-Pair-050" else "SS-Carry-050"
+        val service=if(talk!=null)"SS-Talk-04" else if(bridge.synthetic)"SS-Field-050" else if(pair!=null)"SS-Pair-050" else "SS-Carry-050"
         val cb=object: DiscoverySessionCallback(){
             override fun onPublishStarted(s:PublishDiscoverySession){if(closed.get())s.close() else discovery=s}
             override fun onSubscribeStarted(s:SubscribeDiscoverySession){if(closed.get())s.close() else discovery=s}
