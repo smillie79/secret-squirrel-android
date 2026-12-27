@@ -19,7 +19,7 @@ zipalign -f 4 base.apk aligned.apk
 if [ ! -e test.jks ]; then
     umask 077
     openssl rand -hex 24 > pass
-    keytool -genkeypair -alias field -keyalg RSA -keystore test.jks -storepass:file pass -validity 365 -dname CN=FieldLab
+    keytool -genkeypair -alias field -keyalg RSA -keystore test.jks -storepass:file pass -validity 365 -dname CN=FieldLabR2
 fi
-apksigner sign --ks test.jks --ks-pass file:pass --out Squirrel-Talk-0.5.0-r1.apk aligned.apk
-apksigner verify --verbose Squirrel-Talk-0.5.0-r1.apk
+apksigner sign --ks test.jks --ks-pass file:pass --out TalkR2.apk aligned.apk
+apksigner verify --verbose TalkR2.apk

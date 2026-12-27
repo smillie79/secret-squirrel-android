@@ -10,6 +10,23 @@ import java.util.concurrent.*
 import kotlin.random.Random
 
 class TalkTest {
+    @Test fun autoSkipsAbsentRadios(){
+        assertEquals(listOf("Direct"),TalkPlan.routes(true,false,true))
+        assertEquals(emptyList<String>(),TalkPlan.routes(false,false,false))
+        assertEquals(listOf("Join","Publish"),TalkPlan.routes(false,true,false))
+    }
+    @Test fun rolesReverseExactlyOnce(){
+        assertEquals(listOf("Publish","Join","Direct"),TalkPlan.routes(true,true,true))
+        assertEquals(listOf("Join","Publish","Direct"),TalkPlan.routes(false,true,true))
+    }
+    @Test fun retryIsLimitedToPreConnectionFailures(){
+        assertTrue(TalkPlan.retry("Join","Aware unavailable",false))
+        assertTrue(TalkPlan.retry("Publish","Aware discovery timeout",false))
+        assertFalse(TalkPlan.retry("Publish","Aware unavailable",true))
+        assertFalse(TalkPlan.retry("Direct","Aware unavailable",false))
+        assertFalse(TalkPlan.retry("Join","SSLHandshakeException",false))
+        assertFalse(TalkPlan.retry("Join","Cancelled",false))
+    }
     @Test fun awareWaitsForPublisherSubmission() {
         val events=mutableListOf<String>()
         val pub=AwareGate<String>(true,{events.add("publish")}){p,b->
@@ -79,7 +96,10 @@ class TalkTest {
         assertThrows(IllegalArgumentException::class.java){TalkWire.unpack(byteArrayOf(0,0))}
         assertThrows(IllegalArgumentException::class.java){TalkWire.pack(List(501){byteArrayOf(1)})}
     }
-    @Test(timeout=25000) fun tlsDuplex(){
+    @Test(timeout=25000) fun tlsDuplex()=duplex("","")
+    @Test(timeout=30000) fun sameAutoInvite()=duplex("ABCDEFGHIJKLMNOP","ABCDEFGHIJKLMNOP")
+    @Test(timeout=30000) fun wrongAutoInvite()=duplex("ABCDEFGHIJKLMNOP","ABCDEFGHIJKLMNOP".reversed())
+    private fun duplex(a:String,b:String){
         val executor=Executors.newSingleThreadExecutor()
         fun side(socket:Socket,client:Boolean):String{
             val path=File(System.getProperty("test.keys"),if(client)"a.p12" else "b.p12")
@@ -88,11 +108,11 @@ class TalkTest {
             path.inputStream().use{keys.load(it,pass)}
             val cert=keys.getCertificate("peer") as X509Certificate
             val kp=KeyPair(cert.publicKey,keys.getKey("peer",pass) as PrivateKey)
-            val (tls,code)=TalkChannel.open(socket,client,kp,cert)
+            val (tls,code)=TalkChannel.open(socket,client,kp,cert,if(client)a else b)
             tls.use {
                 assertEquals("TLSv1.3",tls.session.protocol)
                 val source=DataInputStream(it.inputStream);val sink=DataOutputStream(it.outputStream)
-                for(i in 1..100){
+                for(i in 1..(if(a.isEmpty())100 else 1)){
                     val kind=if(i==1)TalkWire.READY else if(i==2)TalkWire.DATA else TalkWire.LIVE
                     val payload=Random(i).nextBytes(if(i==1)0 else if(i==2)65536 else 30)
                     val f=TalkWire.Frame(kind,i.toLong(),payload)
@@ -107,7 +127,7 @@ class TalkTest {
             ServerSocket(0,1,InetAddress.getLoopbackAddress()).use {listener->
                 val other=executor.submit(Callable{listener.accept().use{side(it,false)}})
                 val code=Socket(listener.inetAddress,listener.localPort).use{side(it,true)}
-                assertEquals(39,code.length);assertEquals(code,other.get(5,TimeUnit.SECONDS))
+                assertEquals(39,code.length);assertEquals(a==b,code==other.get(5,TimeUnit.SECONDS))
             }
         }finally{executor.shutdownNow()}
     }
