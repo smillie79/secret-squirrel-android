@@ -7,6 +7,57 @@ import org.junit.Test
 import kotlin.random.Random
 
 class FieldTest {
+    private class TestDisk:BagStore {
+        val key=javax.crypto.KeyGenerator.getInstance("AES").apply{init(256)}.generateKey()
+        var bytes:ByteArray?=null
+        override fun save(bag:ByteArray){bytes=FieldSeal.seal(key,bag)}
+        override fun load()=bytes?.let { FieldSeal.open(key,it) }
+        override fun delete(){bytes=null}
+        fun restart()=CarryBridge(store=this,synthetic=true)
+    }
+    @Test fun sealedStoreRejectsTampering(){
+        val disk=TestDisk()
+        val data=Random.nextBytes(512)
+        disk.save(data)
+        val first=disk.bytes!!
+        disk.save(data)
+        assertFalse(first.contentEquals(disk.bytes!!))
+        assertArrayEquals(data,disk.load())
+        disk.bytes!![22]=(disk.bytes!![22].toInt() xor 1).toByte()
+        assertThrows(javax.crypto.AEADBadTagException::class.java){disk.load()}
+    }
+    @Test fun threePhonesWithRestartAndEcho(){
+        val a=TestDisk();val b=TestDisk();val c=TestDisk()
+        val payload=Random.nextBytes(128)
+        a.restart().send("field-a","field-b",payload,0)
+        val expected=CarryParcel.create("field-a","field-b",payload,0)!!
+        Mailbag.meet(a.restart(),b.restart(),0)
+        assertEquals(expected.id,b.restart().bag.carriedParcels().single().id)
+        Mailbag.meet(b.restart(),c.restart(),0)
+        val atC=c.restart().bag.carriedParcels().single()
+        assertArrayEquals(expected.bytes,atC.bytes)
+        val echo=FieldProbe.echoFor(atC,0)!!
+        c.restart().send("echo-b","echo-a",echo,0)
+        Mailbag.meet(c.restart(),b.restart(),0)
+        Mailbag.meet(b.restart(),a.restart(),0)
+        assertEquals(expected.id,FieldProbe.echoId(a.restart().bag.carriedParcels().single()))
+        a.restart().clear()
+        assertEquals(0,a.restart().bag.size())
+    }
+    @Test fun noEchoLoopsOrExpiredProbes(){
+        val original=CarryParcel.create("field-a","field-b",ByteArray(128),0)!!
+        val echo=CarryParcel.create("echo-b","echo-a",FieldProbe.echoFor(original,0)!!,0)!!
+        assertNull(FieldProbe.echoFor(original,8))
+        assertNull(FieldProbe.echoFor(echo,0))
+        assertNull(FieldProbe.echoFor(parcel,1))
+        assertNull(FieldProbe.echoId(original))
+    }
+    @Test fun twentyDistinctProbesRemainUnique(){
+        val a=TestDisk().restart();val b=TestDisk()
+        repeat(20){a.send("batch-$it","other",Random.nextBytes(256),0)}
+        repeat(3){Mailbag.meet(a,b.restart(),0)}
+        assertEquals(20,b.restart().bag.carriedParcels().map{it.id}.toSet().size)
+    }
     private val parcel=CarryParcel.create("first","second",ByteArray(1024){it.toByte()},1)!!
     @Test fun blockExistingBagAndInventory() {
         var enabled=true

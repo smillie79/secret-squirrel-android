@@ -11,6 +11,7 @@ internal class FieldEnvironment(context: Context) {
     private val app = context.applicationContext
     val bridge = requireNotNull(CarryHub.bridge(app))
     val synthetic = false
+    fun storageStatus()=""
     fun received() { Thread { SecureBackgroundSync.syncAndNotify(app) }.start() }
     private lateinit var picker: Spinner
     private lateinit var me: String
