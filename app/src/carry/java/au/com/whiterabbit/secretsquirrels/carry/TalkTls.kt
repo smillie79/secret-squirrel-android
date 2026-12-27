@@ -17,7 +17,8 @@ internal object TalkTls {
         val generator=KeyPairGenerator.getInstance("EC","AndroidKeyStore")
         generator.initialize(KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY)
             .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
-            .setDigests(KeyProperties.DIGEST_SHA256,KeyProperties.DIGEST_SHA384,KeyProperties.DIGEST_SHA512)
+            // TLS supplies a precomputed digest to the temporary EC signing key.
+            .setDigests(KeyProperties.DIGEST_NONE,KeyProperties.DIGEST_SHA256,KeyProperties.DIGEST_SHA384,KeyProperties.DIGEST_SHA512)
             .build())
         val key=generator.generateKeyPair()
         try {

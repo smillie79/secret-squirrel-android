@@ -10,6 +10,33 @@ import java.util.concurrent.*
 import kotlin.random.Random
 
 class TalkTest {
+    @Test fun awareWaitsForPublisherSubmission() {
+        val events=mutableListOf<String>()
+        val pub=AwareGate<String>(true,{events.add("publish")}){p,b->
+            assertEquals("B",p);assertArrayEquals(byteArrayOf(6),b);events.add("ready")
+        }
+        val sub=AwareGate<String>(false,{events.add("join")}){p,b->
+            assertEquals("A",p);assertArrayEquals(byteArrayOf(5),b);events.add("hello")
+        }
+        sub.discovered("A");sub.discovered("C")
+        assertEquals(listOf("hello"),events)
+        pub.received("B",byteArrayOf(5));pub.received("C",byteArrayOf(5))
+        assertEquals(listOf("hello","publish","ready"),events)
+        repeat(2){sub.received("A",byteArrayOf(6))}
+        assertEquals(listOf("hello","publish","ready","join"),events)
+    }
+    @Test fun awareRejectsUnexpectedPeerAndFrames() {
+        val sub=AwareGate<String>(false,{fail("unexpected request")}){_,_->}
+        sub.received("A",byteArrayOf(6));sub.discovered("A")
+        sub.received("C",byteArrayOf(6))
+        sub.received("A",byteArrayOf(6,0));sub.received("A",byteArrayOf(5))
+        val pub=AwareGate<String>(true,{fail("unexpected request")}){_,_->fail("unexpected reply")}
+        pub.discovered("B");pub.received("B",byteArrayOf(6));pub.received("B",byteArrayOf())
+    }
+    @Test fun awareNeverAcknowledgesFailedSubmission() {
+        val pub=AwareGate<String>(true,{throw SecurityException()}){_,_->fail("false ready")}
+        assertThrows(SecurityException::class.java){pub.received("B",byteArrayOf(5))}
+    }
     private fun encode(f:TalkWire.Frame):ByteArray{
         val dst=ByteArrayOutputStream()
         TalkWire.write(DataOutputStream(dst),f)

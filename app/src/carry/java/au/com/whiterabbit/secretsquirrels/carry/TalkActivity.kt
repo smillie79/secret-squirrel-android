@@ -29,7 +29,8 @@ class TalkActivity:Activity(){
     private lateinit var confirm:Button
     private var wifi:FieldWifi?=null
     @Volatile private var active:Call?=null
-    private val events=StringBuffer("elapsed_ms,route,event,id,type,bytes,ack_ms\n")
+    private val events=StringBuffer("elapsed_ms,route,event,id,type,bytes,ack_ms,session\n")
+    private var sessionCounter=0
     private var note:ByteArray?=null
     private var picked:ByteArray?=null
     private var received:ByteArray?=null
@@ -48,6 +49,7 @@ class TalkActivity:Activity(){
     private fun fingerprint(data:ByteArray)=MessageDigest.getInstance("SHA-256").digest(data).take(8).joinToString(""){"%02x".format(it)}
     private fun close(reason:String){
         val old=active;active=null
+        if(old!=null)picked=null
         old?.close()
         wifi?.stop();wifi=null
         peers.removeAllViews();state.text=reason
@@ -61,10 +63,11 @@ class TalkActivity:Activity(){
         @Volatile var ready=false
         val approved=CountDownLatch(1)
         val queue=TalkWire.Queue()
+        private val sessionNumber=++sessionCounter
         private val since=SystemClock.elapsedRealtime()
         private val times=ConcurrentHashMap<Long,Long>()
         private fun event(name:String,id:Long=0,type:Int=0,bytes:Int=0,delay:Long=-1){
-            if(events.length<500000)events.append("${SystemClock.elapsedRealtime()-since},$route,$name,$id,$type,$bytes,$delay\n")
+            if(events.length<500000)events.append("${SystemClock.elapsedRealtime()-since},$route,$name,$id,$type,$bytes,$delay,$sessionNumber\n")
         }
         private var burst=0
         private var start=0L
@@ -74,7 +77,8 @@ class TalkActivity:Activity(){
             event("closed")
             ready=false;approved.countDown();audio?.close();writer?.interrupt()
             val old=socket
-            Thread {runCatching{old?.close()}}.start()
+            Thread {runCatching{if(old!=null)picked=null
+        old?.close()}}.start()
         }
         fun send(k:Int,data:ByteArray){
             check(ready && current())
@@ -88,6 +92,7 @@ class TalkActivity:Activity(){
             tls.use{
                 check(current())
                 ui{
+                    peers.removeAllViews()
                     state.text="Compare every group in person\n$code\nIf different, disconnect."
                     confirm.visibility=View.VISIBLE
                 }

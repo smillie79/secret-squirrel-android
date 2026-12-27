@@ -1,7 +1,7 @@
-SECRET SQUIRREL   /   TALK 04   /   0.5.0 EXPERIMENT
+SECRET SQUIRREL   /   TALK 05   /   0.5.0 EXPERIMENT
 
 FIRST TEST • TWO PHONES, NO COMPANION BOARDS
-1. Install the same Squirrel-Talk-0.5.0.apk on two Android 13+ test phones. It updates the standalone Squirrel Field package (version code 2). Save existing field logs first. Leave the Play app installed. Use throwaway content and consenting participants.
+1. Install the same Squirrel-Talk-0.5.0-r1.apk on two Android 13+ test phones. It updates the standalone Squirrel Field package (version code 3). Save existing field logs first. Leave the Play app installed. Use throwaway content and consenting participants.
 2. For the isolation test disable SIMs/eSIMs, enable airplane mode, enable Wi-Fi without joining a router and enable Location services for discovery. Keep Bluetooth off. Open Squirrel Field → Talk lab on both. Grant Nearby devices and tap the action again if prompted.
 3. Choose Wi-Fi Direct on both. Tap Invite on A only. B accepts the system dialog. If a previous Direct group exists, disconnect it in Android Wi-Fi settings before retrying.
 4. Compare all eight groups of characters on the two screens in person. Only if every group matches, tap Both screens match on BOTH phones. If anything differs, disconnect. There is no automatic trusted identity or link to the MLS contacts list.
@@ -14,3 +14,25 @@ FIRST TEST • TWO PHONES, NO COMPANION BOARDS
 LIMITS
 This is a foreground two-person test channel. Both parties must compare the TLS 1.3 session code. It uses fresh self-signed identities with no PKI or automatic account authentication. No chat history, contact trust, group voice, full-duplex calling, background media, automatic retries across transports, persistent file resume, internet relay or emergency dispatch. It does not send files or voice over LoRa. The previous Field functions remain separate. Talk closes on leaving the screen. Timings are local elapsed milliseconds relative to each connection attempt. An ACK means the peer received the frame in memory, not that someone read, heard or saved it. Types 1 text, 2 Opus packet, 3 note, 4 binary, 5 ACK, 6 end-of-talk. ACK timing starts when writing to TLS. A live burst ACK covers the end marker only. CSV is capped at approximately 500,000 characters and contains no chat text, audio, file content or verification codes.
 The standalone tester was built and signed. Physical Android radio, microphone, Opus playback, firmware and complete app integration tests are outstanding. Do not use for confidential or emergency traffic.
+
+R1 RETEST • run on the standalone .field package only
+Use version code 3 on every device. Aware discovery names changed for Talk, Field, Pair and Carry.
+Install with adb install -r Squirrel-Talk-0.5.0-r1.apk or open the APK locally.
+This build uses the original supplied FieldLab signer. Locally signed diagnostic builds
+may require removing only the test .field package after exporting any logs.
+
+First repeat steps 2–9 on the S24 and Pixel 9. Use USB debugging or disconnect ADB.
+Record attempts including failures. Check the code matches on both phones in each session
+and changes on a fresh connection. Stop and investigate any repeat across fresh sessions.
+Do not record the code itself. Save each CSV before leaving Talk. The final session column
+is local to that activity and increments on each attempt. Re-select files for new sessions.
+
+Repeat Aware 10 times per publisher, swapping roles. Include publisher-first and joiner-first
+starts, a wrong passphrase and cancellation during discovery followed by a clean retry.
+Record time to matching screens and whether a probe arrived and was acknowledged.
+The publisher sends its reply after requestNetwork returns. Android may still be preparing
+the path. This ordering needs physical checks and does not guarantee a successful connection.
+
+Third phone: use each pair separately, third phone idle. Then let the third phone discover
+without joining. Confirm only the two intended devices compare codes and exchange data.
+A third device must never receive test content. Talk is one-to-one.
