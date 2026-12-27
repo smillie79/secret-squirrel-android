@@ -1,0 +1,72 @@
+SECRET SQUIRREL   /   CARRY R3   /   ANDROID 13+
+Use Squirrel Carry R3 on all phones. Stay on the first screen. Talk is separate.
+This standalone lab sends random synthetic data and manual echoes. Anyone in this lab
+can echo a parcel. This cannot prove recipient identity or MLS delivery. Android Keystore
+AES-GCM protects the saved bag on each phone. No background service. Do not rely on
+this experiment for emergencies. The new BLE service is isolated from R1/R2.
+
+01   Prepare
+Install CarryR3.apk on each phone. No need to uninstall other versions. Close other labs.
+Keep the Pixel on the same trusted USB host throughout. No USB tethering or network bridge.
+Authorise debugging only on that host. Other phones can be operated by hand.
+Optional server commands from this folder (Python 3, adb on PATH, one USB device)
+  python3 bench.py check
+  python3 bench.py install
+  python3 bench.py open
+  python3 bench.py restart
+Restart force-stops ONLY R3 after confirmation. Save its CSV first. This is a process
+restart. For a separate full reboot trial restart the Pixel normally, unlock and reopen.
+Run check again after reboot. No helper changes radios, VPN, or security settings.
+Use airplane mode, explicitly switch Wi-Fi OFF, Bluetooth ON. Keep Location consistent.
+Do not disable a required VPN. If an active network remains, log BLOCKED separately.
+Grant Nearby devices and repeat the button if prompted. Keep screens awake and unlocked.
+Keep the third phone's lab stopped and Bluetooth off in two-phone tests. Record prior
+settings and restore them afterwards, including any VPN. Disable debugging if temporary.
+
+02   First test (no Blackview)     S24 -> Pixel 9
+Reset test bag on both. Confirm held 0. Put phones 1 m apart, same positions each run.
+Queue fresh test parcel on S24 once. Record the displayed 12 hex characters.
+Tap Bluetooth LE on both within two seconds. Use a 180-second cutoff from the second tap.
+Stop field link on both. Tap Show received IDs on Pixel. Match the ID and check accepted
+and held counts. Save CSV from both. An empty exchange is not a delivery.
+Restart Pixel with bench.py restart. Reopen Show received IDs. Check that same ID
+and held 1 remain. Reconnect without clearing. Expect zero newly accepted duplicates.
+Stop both. On Pixel only, Return test echo. Start BLE again. Stop both. On S24 check
+Show received IDs displays echo and the same 12 characters. Save both CSVs again.
+
+03   Paired trials
+Follow Trials.csv. Do the first two directions with Blackview powered down or BLE off.
+For each independent run clear both test bags, queue one new parcel and test one way.
+Alternate who taps first. Leave at least 30 seconds between scan starts. Count every
+valid timeout. Mark operator and setup errors separately. The parcel sender may be the
+BLE dialler or listener. Compare connected_in / connected_out separately for both phones.
+Keep the same spacing, screen state and USB power. Repeat outliers with Pixel unplugged
+if feasible to check the effect of charging. Differences point to pair or role effects,
+not necessarily faulty hardware. Five repeats per direction are an initial screen.
+
+04   Two hops and a return echo
+Reset all bags ONCE. S24 queues a fresh probe. Keep destination Bluetooth off.
+S24 -> Pixel. Verify ID. Stop, export, then turn S24 Bluetooth off. Restart Pixel.
+Confirm ID after unlock. Enable Blackview Bluetooth. Pixel -> Blackview. Verify ID.
+Stop both. Return test echo on Blackview ONLY. Exchange Blackview -> Pixel. Check echo.
+Stop and isolate Blackview. Enable S24 and exchange Pixel -> S24. Verify echo ID on S24.
+Repeat with Pixel as destination and Blackview as carrier. Test full reboot separately.
+Never reset between hops. A failed restore is a failure, not a new empty test.
+Extra duplicate test: fresh empty pair, Queue 20 once, transfer, reconnect twice.
+Expect held 20, no new acceptances on reconnect. Only six recent IDs display.
+
+05   Evidence
+Field CSV stays in memory until exported. Export before quitting, rotating or restarting.
+Each Save CSV includes previous rows from that activity. Use only the last export for
+each activity lifetime. Keep exports separate by phone and run. Copy files to the host.
+  python3 bench.py analyse pixel.csv s24.csv > summary.csv
+Times are local milliseconds. first_seen is first matching advertisement and can be
+absent on the answering side. dial_to_connect is outbound only. first_transfer includes
+inventory and local storage. Totals include all exchanges per attempt. Blank means
+unobserved. Never subtract timestamps across phones. Confirm IDs separately.
+Report pair, first tap, direction, matching IDs, failures, median successful times,
+duplicate counts, pre/post-restart held counts and echo match. Reset test bags at end.
+
+Developers: apply 0007-Carry-R3.patch over 0001 through 0006 with git am.
+Use tools/field/test.sh and tools/field/build-local.sh with absolute JARS and OUT.
+This package tests the standalone synthetic bridge. No production database migration.

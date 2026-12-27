@@ -67,10 +67,14 @@ internal class BluetoothLink(
     private var scanner: BluetoothLeScanner? = null
 
     private val active = java.util.concurrent.ConcurrentHashMap.newKeySet<BluetoothSocket>()
+    private val detected=AtomicBoolean()
+    var trace:(String,Long)->Unit={_,_->}
+    private fun mark(name:String){ if(bridge.synthetic)trace(name,SystemClock.elapsedRealtime()) }
     var fault: (String) -> Unit = {}
     private val serviceId = if (bridge.synthetic)
-        ParcelUuid(UUID.fromString("85628cf5-e6bd-4237-ad8c-894fcc6f8aed")) else SERVICE
+        ParcelUuid(UUID.fromString("85628cf5-e6bd-4237-ad8c-894fcc6f8af3")) else SERVICE
     private val advertiseCallback = object : AdvertiseCallback() {
+        override fun onStartSuccess(settings:AdvertiseSettings){mark("advertising")}
         override fun onStartFailure(errorCode: Int) { fault("Advertising failed $errorCode") }
     }
 
@@ -133,7 +137,7 @@ internal class BluetoothLink(
                 advertiseCallback
             )
             advertiser = target
-        }
+        }.onFailure { if(bridge.synthetic)fault("Advertise start failed") }
     }
 
     private fun listen(target: BluetoothLeScanner?) {
@@ -145,13 +149,15 @@ internal class BluetoothLink(
                 scanCallback
             )
             scanner = target
-        }
+            mark("scan_started")
+        }.onFailure { if(bridge.synthetic)fault("Scan start failed") }
     }
 
     private fun heard(result: ScanResult) {
         if (!bridge.allowed() || server == null) return
         val hello = result.scanRecord?.getManufacturerSpecificData(NO_MANUFACTURER) ?: return
         if (hello.size != 5) return
+        if(detected.compareAndSet(false,true))mark("first_seen")
         val fields = ByteBuffer.wrap(hello)
         val channel = fields.get().toInt() and 0xFF
         val other = fields.getInt()
@@ -171,10 +177,11 @@ internal class BluetoothLink(
     }
 
     private fun dial(device: BluetoothDevice, channel: Int, other: Int) {
+        mark("dial")
         val met = runCatching {
             meet(device.createInsecureL2capChannel(channel), dialled = true)
         }.isSuccess
-        if (!met) planner.failed(other, SystemClock.elapsedRealtime())
+        if (!met) {mark("dial_failed");planner.failed(other, SystemClock.elapsedRealtime())}
     }
 
     private fun answer(listening: BluetoothServerSocket) {
@@ -191,7 +198,7 @@ internal class BluetoothLink(
             }
             answerer.execute {
                 try {
-                    runCatching { meet(socket, dialled = false) }
+                    runCatching { meet(socket, dialled = false) }.onFailure { mark("answer_failed") }
                 } finally {
                     answering.set(false)
                 }
@@ -216,10 +223,12 @@ internal class BluetoothLink(
         try {
             socket.use {
                 if (dialled) it.connect()
+                mark(if(dialled)"connected_out" else "connected_in")
                 val outcome = CarrySession.run(
                     it.inputStream, it.outputStream, dialled, nonce, bridge,
                     CarryParcel.dayOf(System.currentTimeMillis())
                 )
+                mark("transfer_done")
                 planner.met(outcome.otherNonce, bridge.bag.version, SystemClock.elapsedRealtime())
                 onMeeting(outcome)
             }

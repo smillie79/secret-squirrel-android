@@ -9,7 +9,7 @@ sed '/^import /d; /Shared preferences/,$d' app/src/main/java/$p/lora/LoRaRoutePo
 cp="$j/kotlin-stdlib-2.2.10.jar:$j/junit-4.13.2.jar:$j/hamcrest-core-1.3.jar"
 java -cp "$j/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -classpath "$cp" -d "$out/tests.jar" \
  "$out/Policy.kt" app/src/secureText/java/$p/transport/secure/hopping/*.kt app/src/secureTextTest/java/$p/transport/secure/hopping/*.kt \
- app/src/main/java/$p/lora/{LoraProtocol,MeshCoreProto,MeshtasticProto}.kt app/src/test/java/$p/lora/*.kt app/src/carry/java/$p/carry/{AwareGate,FieldModels,PairWire,TalkChannel,TalkWire}.kt \
+ app/src/main/java/$p/lora/{LoraProtocol,MeshCoreProto,MeshtasticProto}.kt app/src/test/java/$p/lora/*.kt app/src/carry/java/$p/carry/{FieldProbe,AwareGate,FieldModels,PairWire,TalkChannel,TalkWire}.kt \
  app/src/main/java/$p/transport/InternetRoute.kt app/src/test/java/$p/transport/InternetRouteTest.kt \
  $(find app/src/secureText/java/$p/transport/secure/carry -name '*.kt' ! -name CarryHub.kt) \
  app/src/secureTextTest/java/$p/transport/secure/carry/*.kt tools/field/FieldTest.kt tools/field/TalkTest.kt

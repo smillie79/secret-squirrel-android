@@ -64,9 +64,10 @@ class FieldActivity:Activity(){
         if(mode=="BLE" && rest.isNotEmpty())timer.postDelayed(attemptTimeout,30000)
     }
     private var sound:SoundCheck?=null
+    private var attempt=0
     private var started=0L
     private var mode="idle"
-    private val log=StringBuilder("event_epoch_ms,link,elapsed_ms,outcome,accepted_local,given,held,battery_pct\n")
+    private val log=StringBuilder("event_epoch_ms,link,elapsed_ms,outcome,accepted_local,given,held,battery_pct,attempt\n")
     private fun label(s:String,size:Float=15f)=TextView(this).also {
         it.text=s;it.textSize=size;it.setTextColor(Color.rgb(221,232,240))
         it.setPadding(0,18,0,18);root.addView(it)
@@ -85,8 +86,9 @@ class FieldActivity:Activity(){
             if(result=="exchange"){fallback=emptyList();timer.removeCallbacks(attemptTimeout)}
         }
         val elapsed=SystemClock.elapsedRealtime()-started
-        log.append("${System.currentTimeMillis()},$mode,$elapsed,$result,${o?.received?:0},${o?.given?:0},${env.bridge.bag.size()},${getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)}\n")
+        log.append("${System.currentTimeMillis()},$mode,$elapsed,$result,${o?.received?:0},${o?.given?:0},${env.bridge.bag.size()},${getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)},$attempt\n")
         state.text="$mode • $result • ${elapsed} ms\nAccepted here ${o?.received?:0}   Given ${o?.given?:0}   Held ${env.bridge.bag.size()}"
+        if(env.synthetic)state.append("\n"+env.storageStatus())
         if(result!="stopped")Toast.makeText(this,"$mode • $result",Toast.LENGTH_SHORT).show()
         if(o!=null && o.received>0)env.received()
     }
@@ -100,7 +102,7 @@ class FieldActivity:Activity(){
     }
     private fun begin(kind:String,rest:List<PathKind> = emptyList()){
         halt()
-        if(!env.bridge.allowed()){state.text="Internet only • local exchange paused";return}
+        if(!env.bridge.allowed()){state.text=if(env.synthetic)env.storageStatus() else "Internet only • local exchange paused";return}
         val bt=kind=="BLE"
         val perms=if(bt)arrayOf(Manifest.permission.BLUETOOTH_SCAN,Manifest.permission.BLUETOOTH_CONNECT,
             Manifest.permission.BLUETOOTH_ADVERTISE) else arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES)
@@ -115,18 +117,34 @@ class FieldActivity:Activity(){
         if(bt && getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter?.isEnabled!=true){
             state.text="Enable Bluetooth";return
         }
-        if(env.synthetic && (getSystemService(ConnectivityManager::class.java).activeNetwork!=null ||
-            Settings.Global.getInt(contentResolver,Settings.Global.AIRPLANE_MODE_ON,0)!=1)){
-            state.text="Enable airplane mode, then only the radio being tested. Disconnect routers.";return
+        if(env.synthetic){
+            val cm=getSystemService(ConnectivityManager::class.java)
+            val net=cm.activeNetwork
+            val blocked=when{
+                Settings.Global.getInt(contentResolver,Settings.Global.AIRPLANE_MODE_ON,0)!=1 -> "Turn on Airplane Mode"
+                bt && applicationContext.getSystemService(WifiManager::class.java).isWifiEnabled -> "Turn Wi-Fi off for BLE isolation"
+                net!=null && cm.getNetworkCapabilities(net)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)==true -> "VPN active • isolation unverified"
+                net!=null -> "Active network • disconnect router or tethering"
+                else -> null
+            }
+            if(blocked!=null){state.text=blocked;return}
         }
+        attempt++
         fallback=rest
         mode=kind;started=SystemClock.elapsedRealtime();record("started")
         if(bt){
             val token=started
+            val trial=attempt
             bluetooth=BluetoothLink(applicationContext,env.bridge){o->runOnUiThread {
-                if(mode=="BLE" && token==started) record("exchange",o)
+                if(mode=="BLE" && trial==attempt) record("exchange",o)
             }}.also { link ->
-                link.fault={reason->runOnUiThread { if(mode=="BLE"){record("failed");state.append("\n$reason")} }}
+                link.trace={stage,at->runOnUiThread {
+                    if(mode=="BLE" && trial==attempt && log.length<500000)
+                        log.append("${System.currentTimeMillis()},BLE,${at-token},$stage,0,0,${env.bridge.bag.size()},,$trial\n")
+                }}
+                link.fault={reason->runOnUiThread { if(mode=="BLE" && trial==attempt){
+                    record("failed");state.append("\n$reason")
+                } }}
                 link.start()
             }
         } else {
@@ -172,7 +190,7 @@ class FieldActivity:Activity(){
         root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(46,110,46,140)}
         setContentView(ScrollView(this).apply{setBackgroundColor(0xff101b30.toInt());addView(root)})
         label("SECRET SQUIRREL   /   FIELD   0.5.0").setTextColor(0xffe7c86a.toInt())
-        label(if(env.synthetic)"Offline test parcels" else "Encrypted mailbag",25f)
+        label(if(env.synthetic)"R3 • Offline test parcels" else "Encrypted mailbag",25f)
         label(if(env.synthetic)"Random test data only. Match the sender’s ID against Received on the other phone. Keep the app open."
             else "Start only with consenting test phones. Nearby peers can receive sealed parcels and see inventory IDs. Bluetooth operates separately in the carry service.")
         button("Talk lab • chat, voice and files"){
@@ -186,21 +204,46 @@ class FieldActivity:Activity(){
         state=label("Ready • local exchange only",17f)
         state.setTextColor(0xff65e5cc.toInt())
         if(env.synthetic){
-            val ids=label("No test parcels yet")
+            val ids=label("${env.storageStatus()} • held ${env.bridge.bag.size()}")
+            fun showBag(){
+                val items=env.bridge.bag.carriedParcels()
+                val day=CarryParcel.dayOf(System.currentTimeMillis())
+                ids.text="${env.storageStatus()} • held ${env.bridge.bag.size()}"+
+                    "\nReceived • "+items.filterNot{it.expired(day)}.takeLast(6).joinToString("  "){
+                        FieldProbe.echoId(it)?.let { id->"echo "+id.take(12) } ?: it.id.take(12)
+                    }
+            }
             button("Queue fresh test parcel"){
                 val payload=ByteArray(128).also(rng::nextBytes)
                 val now=System.currentTimeMillis()
                 env.bridge.send("field-a","field-b",payload,now)
                 val id=CarryParcel.create("field-a","field-b",payload,CarryParcel.dayOf(now))!!.id
-                ids.text="Last sent ID  "+id.take(12)
+                ids.text=if(env.bridge.allowed()) "Last sent ID  "+id.take(12)+" • "+env.storageStatus() else env.storageStatus()
             }
             button("Queue 20 test parcels"){
                 val now=System.currentTimeMillis()
                 repeat(20){env.bridge.send("batch-$it","other",ByteArray(256).also(rng::nextBytes),now)}
-                state.text="Queued 20 • held ${env.bridge.bag.size()}"
+                state.text="Held ${env.bridge.bag.size()} • ${env.storageStatus()}"
             }
-            button("Show received IDs"){
-                state.text="Received • "+env.bridge.bag.carriedParcels().takeLast(6).joinToString("  "){it.id.take(12)}
+            button("Show received IDs"){showBag()}
+            button("Return test echo • destination only"){
+                halt()
+                val now=System.currentTimeMillis()
+                val today=CarryParcel.dayOf(now)
+                val echoes=env.bridge.bag.carriedParcels().mapNotNull{ FieldProbe.echoFor(it,today) }
+                if(echoes.size!=1)state.text="Need exactly one fresh single probe • reset between runs"
+                else {
+                    val data=echoes.single()
+                    env.bridge.send("echo-b","echo-a",data,now)
+                    state.text=if(env.bridge.allowed())"Echo for "+String(data,Charsets.US_ASCII).drop(6).take(12)+" • "+env.storageStatus() else env.storageStatus()
+                }
+            }
+            button("Reset test bag"){
+                halt()
+                android.app.AlertDialog.Builder(this).setMessage("Delete all synthetic parcels and duplicate history on this phone?")
+                    .setNegativeButton("Cancel",null).setPositiveButton("Delete"){_,_->
+                        env.bridge.clear();showBag();state.text=env.storageStatus()
+                    }.show()
             }
             button("Auto trial • BLE / Direct"){auto()}
             button("Bluetooth LE • start both"){begin("BLE")}
