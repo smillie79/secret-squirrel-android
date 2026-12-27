@@ -1228,6 +1228,28 @@ class SecureTextTransportInstrumentedTest {
     }
 
     @Test
+    fun offlineFirstContactWithNoRelay() {
+        relay.offline += listOf(handleA,handleB)
+        val epoch=SecureTextTransportImpl.IDENTITY_EPOCH
+        MlsMessaging(contextA,handleA,epoch,keyAliasA).use { a ->
+            MlsMessaging(contextB,handleB,epoch,keyAliasB).use { b ->
+                val fa=a.identity().fingerprint
+                val fb=b.identity().fingerprint
+                val start=a.createGroup(b.createKeyPackage(),handleB,fb)
+                b.receive(listOf(MlsEnvelope.create(handleA,handleB,MlsEnvelope.KIND_WELCOME,start.welcome,epoch,fa)))
+                assertTrue(b.drainInbox().joinedGroups.isNotEmpty())
+                assertNotNull(b.directGroupIdFor(handleA,fa))
+                val msg=a.encryptAndQueue(handleB,"offline first".toByteArray())
+                b.receive(listOf(msg))
+                assertEquals("offline first",String(b.drainInbox().messages.single().plaintext))
+                val back=b.encryptAndQueue(handleA,"offline reply".toByteArray())
+                a.receive(listOf(back))
+                assertEquals("offline reply",String(a.drainInbox().messages.single().plaintext))
+            }
+        }
+    }
+
+    @Test
     fun internetOnlyKeepsMessagesOutOfOtherPeoplesPhones() {
         val bag = CarryBridge()
         val phoneA = SecureTextTransportImpl(relay, keyAliasA, loraConnected = { false }, carry = { bag })

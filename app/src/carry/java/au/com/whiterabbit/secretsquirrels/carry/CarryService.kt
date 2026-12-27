@@ -34,6 +34,13 @@ import java.util.concurrent.atomic.AtomicBoolean
  * shows only counts, never names or messages.
  */
 class CarryService : Service() {
+    private val prefs by lazy {
+        getSharedPreferences(au.com.whiterabbit.secretsquirrels.lora.SecureRouteStore.PREFS_NAME, MODE_PRIVATE)
+    }
+    private val preferenceListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        links.forEach { it.refresh() }
+        show()
+    }
     private var links: List<CarryLink> = emptyList()
     private var bridge: CarryBridge? = null
     private var meetings = 0
@@ -54,6 +61,7 @@ class CarryService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        prefs.registerOnSharedPreferenceChangeListener(preferenceListener)
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, "Phone-to-phone messages", NotificationManager.IMPORTANCE_LOW)
         )
@@ -89,6 +97,7 @@ class CarryService : Service() {
     }
 
     override fun onDestroy() {
+        prefs.unregisterOnSharedPreferenceChangeListener(preferenceListener)
         runCatching { unregisterReceiver(bluetoothChanged) }
         getSystemService(AlarmManager::class.java).cancel(refreshIntent())
         bridge?.onCleared = null
@@ -137,7 +146,7 @@ class CarryService : Service() {
 
     private fun note(): Notification {
         val on = getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter?.isEnabled == true
-        val text = if (on) {
+        val text = if (bridge?.allowed() == false) "Paused • Internet only" else if (on) {
             "Swapped with nearby phones $meetings times. Carrying ${bridge?.bag?.size() ?: 0}."
         } else {
             "Turn Bluetooth on to pass messages without signal."

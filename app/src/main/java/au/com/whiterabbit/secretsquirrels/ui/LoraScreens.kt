@@ -34,6 +34,18 @@ internal fun MainActivity.renderLora(): LinearLayout {
             12f
         ).apply { setPadding(0, dp(6), 0, dp(10)) })
 
+        if (au.com.whiterabbit.secretsquirrels.transport.PhoneCarry.included(this) &&
+            android.os.Build.VERSION.SDK_INT >= 33) {
+            col.addView(settingRow("Offline field tests", "Wi-Fi Direct / Aware", null) {
+                val candidates = data.contacts.filter { !it.isComsend() && !it.blocked &&
+                    !it.keyChanged && (it.isFriend || it.invited) && it.handle.isNotBlank() }.take(200)
+                startActivity(android.content.Intent().setClassName(packageName,
+                    "au.com.whiterabbit.secretsquirrels.carry.FieldActivity")
+                    .putExtra("me", handle)
+                    .putExtra("peers", candidates.map { it.handle }.toTypedArray())
+                    .putExtra("pins", candidates.map { it.secureTextFingerprint }.toTypedArray()))
+            })
+        }
         val consent = Ui.card(this, 8)
         consent.addView(settingSwitchRow(
             "LoRa radio (testing)",

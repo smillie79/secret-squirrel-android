@@ -33,40 +33,44 @@ object CarrySession {
         bridge: CarryBridge,
         today: Int
     ): Outcome {
+        bridge.checkLink()
         val inp = DataInputStream(BufferedInputStream(input))
         val out = DataOutputStream(BufferedOutputStream(output))
         // The two sides take turns, so neither can block the other by writing at once.
         if (dialled) sendHello(out, nonce, bridge)
-        val (otherNonce, otherHas) = readHello(inp)
+        val (otherNonce, otherHas) = readHello(inp, bridge)
         if (!dialled) sendHello(out, nonce, bridge)
         val give = bridge.bag.parcelsFor(otherHas, today)
         val received: Int
         if (dialled) {
             received = bridge.received(readParcels(inp, bridge.bag.maxPerMeeting), today)
-            sendParcels(out, give)
+            sendParcels(out, give, bridge)
             if (inp.read() != DONE) throw IOException("The other phone did not confirm")
         } else {
-            sendParcels(out, give)
+            sendParcels(out, give, bridge)
             received = bridge.received(readParcels(inp, bridge.bag.maxPerMeeting), today)
+            bridge.checkLink()
             out.writeByte(DONE)
             out.flush()
             // Let the dialling side hang up, so the confirmation is not cut off.
             runCatching { inp.read() }
         }
+        bridge.checkLink()
         return Outcome(otherNonce, received, give.size)
     }
 
     private fun sendHello(out: DataOutputStream, nonce: Int, bridge: CarryBridge) {
+        bridge.checkLink()
         val ids = bridge.bag.seenIds()
-        out.writeInt(MAGIC)
+        out.writeInt(if (bridge.synthetic) 0x53535431 else MAGIC)
         out.writeInt(nonce)
         out.writeShort(ids.size)
         for (id in ids) out.writeLong(java.lang.Long.parseUnsignedLong(id, 16))
         out.flush()
     }
 
-    private fun readHello(inp: DataInputStream): Pair<Int, Set<String>> {
-        if (inp.readInt() != MAGIC) throw IOException("Not a Secret Squirrel phone")
+    private fun readHello(inp: DataInputStream, bridge: CarryBridge): Pair<Int, Set<String>> {
+        if (inp.readInt() != (if (bridge.synthetic) 0x53535431 else MAGIC)) throw IOException("Not a Secret Squirrel phone")
         val nonce = inp.readInt()
         val count = inp.readUnsignedShort()
         if (count > MAX_IDS) throw IOException("Too many ids")
@@ -75,9 +79,11 @@ object CarrySession {
         return nonce to ids
     }
 
-    private fun sendParcels(out: DataOutputStream, parcels: List<CarryParcel>) {
+    private fun sendParcels(out: DataOutputStream, parcels: List<CarryParcel>, bridge: CarryBridge) {
+        bridge.checkLink()
         out.writeShort(parcels.size)
         for (parcel in parcels) {
+            bridge.checkLink()
             out.writeShort(parcel.bytes.size)
             out.write(parcel.bytes)
         }

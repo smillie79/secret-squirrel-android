@@ -5,7 +5,13 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE"/>
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" android:usesPermissionFlags="neverForLocation"/>
     <application>
+        <activity android:name="au.com.whiterabbit.secretsquirrels.carry.FieldActivity"
+            android:exported="false" android:theme="@android:style/Theme.Material.NoActionBar"/>
         <service
             android:name="au.com.whiterabbit.secretsquirrels.carry.CarryService"
             android:exported="false"

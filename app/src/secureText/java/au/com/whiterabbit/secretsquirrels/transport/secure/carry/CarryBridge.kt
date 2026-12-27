@@ -11,7 +11,12 @@ interface BagStore {
  * Joins the encrypted message queue to the mailbag. Links (Bluetooth now, others later)
  * swap parcels through [CarrySession]; the message queue calls [send] and [drainInbound].
  */
-class CarryBridge(val bag: Mailbag = Mailbag(), private val store: BagStore? = null) {
+class CarryBridge(val bag: Mailbag = Mailbag(), private val store: BagStore? = null,
+    val synthetic: Boolean = false, private val permitted: () -> Boolean = { true }) {
+    fun allowed(): Boolean = permitted()
+    fun checkLink() {
+        if (!allowed()) throw java.io.IOException("Local carrying disabled")
+    }
     private val inbound = ArrayDeque<CarryParcel>()
 
     /** Called after everything was wiped, so a running link can stop. */
@@ -35,6 +40,7 @@ class CarryBridge(val bag: Mailbag = Mailbag(), private val store: BagStore? = n
         ciphertext: ByteArray,
         nowMs: Long
     ) {
+        if (!allowed()) return
         val today = CarryParcel.dayOf(nowMs)
         if (bag.holdsOwn(ciphertext, today)) return
         val parcel = CarryParcel.create(senderFingerprint, recipientFingerprint, ciphertext, today)
@@ -46,6 +52,7 @@ class CarryBridge(val bag: Mailbag = Mailbag(), private val store: BagStore? = n
     /** Returns how many of these parcels were new to this phone. */
     @Synchronized
     fun received(parcels: List<CarryParcel>, today: Int): Int {
+        if (!allowed()) return 0
         val fresh = bag.accept(parcels, today)
         if (fresh.isEmpty()) return 0
         synchronized(inbound) {
