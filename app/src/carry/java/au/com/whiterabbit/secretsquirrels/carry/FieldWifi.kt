@@ -120,7 +120,7 @@ internal class FieldWifi(private val ctx: Context, private val bridge: CarryBrid
                 }}
                 if(!invited)m.requestPeers(ch){peers->guard {
                     peers.deviceList.forEach { d ->
-                        if(shown.add(d.deviceAddress))offer("Invite "+d.deviceName){
+                        if(!running && !invited && shown.add(d.deviceAddress))offer("Invite "+d.deviceName){
                             guard {
                                 if(!invited && !running){
                                     invited=true
@@ -157,23 +157,20 @@ internal class FieldWifi(private val ctx: Context, private val bridge: CarryBrid
     fun aware(publish:Boolean,pass:String)=guard {
         val m=requireNotNull(ctx.getSystemService(WifiAwareManager::class.java))
         require(m.isAvailable && pass.matches(Regex("[A-Za-z0-9]{12,32}")))
-        val service=if(talk!=null)"SS-Talk-04" else if(bridge.synthetic)"SS-Field-050" else if(pair!=null)"SS-Pair-050" else "SS-Carry-050"
+        val service=if(talk!=null)"SS-Talk-05" else if(bridge.synthetic)"SS-Field-050-r2" else if(pair!=null)"SS-Pair-050-r2" else "SS-Carry-050-r2"
         val cb=object: DiscoverySessionCallback(){
             override fun onPublishStarted(s:PublishDiscoverySession){if(closed.get())s.close() else discovery=s}
             override fun onSubscribeStarted(s:SubscribeDiscoverySession){if(closed.get())s.close() else discovery=s}
             override fun onSessionConfigFailed()=fail("Aware configuration failed")
+            private val gate=AwareGate<PeerHandle>(publish,::request){peer,data->
+                discovery!!.sendMessage(peer,data.single().toInt(),data)
+            }
             override fun onServiceDiscovered(peer:PeerHandle,info:ByteArray?,filter:MutableList<ByteArray>?)=guard {
-                if(!publish && !invited) {
-                    invited=true
-                    discovery!!.sendMessage(peer,1,byteArrayOf(5))
-                    request(peer)
-                }
+                gate.discovered(peer)
             }
             override fun onMessageSendFailed(id:Int)=fail("Aware handshake failed")
             override fun onMessageReceived(peer:PeerHandle,data:ByteArray)=guard {
-                if(publish && !invited && data.contentEquals(byteArrayOf(5))){
-                    invited=true;request(peer)
-                }
+                gate.received(peer,data)
             }
             private fun request(peer:PeerHandle){
                 status("Aware peer discovered • waiting for private data path")
