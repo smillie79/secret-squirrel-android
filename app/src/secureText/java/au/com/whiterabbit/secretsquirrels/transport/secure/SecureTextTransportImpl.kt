@@ -41,8 +41,8 @@ internal class SecureTextTransportImpl(
     private val loraConnected: () -> Boolean = { LoraRadio.phase == LoraRadio.Phase.CONNECTED },
     private val loraSend: (ByteArray) -> Boolean = { LoraRadio.sendRawPayload(it) },
     private val autoCommitProposals: Boolean = true,
-    /** Phone-to-phone carrying. Null keeps it out of the app until its radio is proven. */
-    private val carry: CarryBridge? = null,
+    /** Phone-to-phone carrying. Null in builds without it. */
+    private val carry: (Context) -> CarryBridge? = { null },
     private val clock: () -> Long = { System.currentTimeMillis() }
 ) : SecureTextTransport {
     companion object {
@@ -282,11 +282,12 @@ internal class SecureTextTransportImpl(
 
     /** Messages other people's phones carried here, turned back into ordinary envelopes. */
     private fun carriedToMe(
+        context: Context,
         session: MlsMessaging,
         handle: String,
         directPeers: Map<String, String>
     ): List<MlsEnvelope> {
-        val bridge = carry ?: return emptyList()
+        val bridge = carry(context) ?: return emptyList()
         val own = session.identity().fingerprint
         return bridge.drainInbound().mapNotNull { parcel ->
             directPeers.entries.firstOrNull { (_, fingerprint) -> parcel.isFor(fingerprint, own) }
@@ -304,8 +305,9 @@ internal class SecureTextTransportImpl(
     }
 
     /** Hands a message that could not go out to the mailbag. It also stays queued here. */
-    private fun offerToCarriers(session: MlsMessaging, envelope: MlsEnvelope) {
-        val bridge = carry ?: return
+    private fun offerToCarriers(context: Context, session: MlsMessaging, envelope: MlsEnvelope) {
+        val bridge = carry(context) ?: return
+        if (SecureRouteStore.get(context) == SecureRoutePolicy.INTERNET_ONLY) return
         if (envelope.kind != MlsEnvelope.KIND_APPLICATION) return
         val isReceipt = session.messageState(envelope.id) == null
         if (!isReceipt && !session.canDeliverOverLoRa(envelope.id)) return
@@ -552,7 +554,7 @@ internal class SecureTextTransportImpl(
                     }
                     loraIncoming.add(envelope)
                 }
-                loraIncoming.addAll(carriedToMe(session, normalized, directPeerFingerprints))
+                loraIncoming.addAll(carriedToMe(context, session, normalized, directPeerFingerprints))
                 if (incoming.isNotEmpty() || loraIncoming.isNotEmpty()) {
                     try {
                         val newChats = incoming.count { it.second.kind == MlsEnvelope.KIND_WELCOME }
@@ -800,7 +802,7 @@ internal class SecureTextTransportImpl(
             fingerprintCache.clear()
             publishedHandles.clear()
             SecureTextLoRaBridge.clear()
-            carry?.clear()
+            carry(appContext)?.clear()
             KeyPackageShelf.clear(appContext)
             appContext.filesDir.listFiles()?.forEach { file ->
                 if (file.name.startsWith(FILE_PREFIX)) {
@@ -1683,7 +1685,7 @@ internal class SecureTextTransportImpl(
                 }
             } catch (error: Exception) {
                 // One stuck envelope must not block every message queued behind it.
-                runCatching { offerToCarriers(session, envelope) }
+                runCatching { offerToCarriers(context, session, envelope) }
                 if (firstError == null) firstError = error
             }
         }

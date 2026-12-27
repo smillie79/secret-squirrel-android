@@ -35,6 +35,7 @@ class CarryParcel private constructor(
         private const val TAG_BYTES = 16
         private const val HEADER = 1 + 4 + TAG_BYTES + 2
         const val MAX_CIPHERTEXT = 1024
+        const val MAX_BYTES = HEADER + MAX_CIPHERTEXT
         const val KEEP_DAYS = 7
         private const val DAY_MS = 24 * 60 * 60_000L
 

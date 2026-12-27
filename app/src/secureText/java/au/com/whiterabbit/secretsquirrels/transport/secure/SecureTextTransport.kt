@@ -2,6 +2,7 @@ package au.com.whiterabbit.secretsquirrels.transport.secure
 
 import android.content.Context
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextPairResult
+import au.com.whiterabbit.secretsquirrels.transport.secure.carry.CarryHub
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextPeer
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextQueueResult
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextStatus
@@ -10,7 +11,7 @@ import au.com.whiterabbit.secretsquirrels.transport.SecureTextTransport as Secur
 
 /** Reflective bridge entry point compiled only into the secure-text candidate build. */
 object SecureTextTransport : SecureTextTransportContract {
-    private val implementation = SecureTextTransportImpl(InternetRelayClient())
+    private val implementation = SecureTextTransportImpl(InternetRelayClient(), carry = { CarryHub.bridge(it) })
 
     override fun localFingerprint(context: Context, handle: String): String? =
         implementation.localFingerprint(context, handle)

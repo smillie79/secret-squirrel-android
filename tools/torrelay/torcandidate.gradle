@@ -32,3 +32,11 @@ dependencies {
     // Embedded Tor client for Top Secret (0.3.4). Guardian Project tor-android, Maven Central.
     implementation 'info.guardianproject:tor-android:0.4.8.22'
 }
+
+// Phone-to-phone carrying over Bluetooth, for testing: -PssCarry=true. Its code, service and
+// permissions are absent from every other build, including the ones sent to Google Play.
+if (project.findProperty("ssCarry")?.toString() == "true") {
+    android.sourceSets.main.java.srcDir("src/carry/java")
+    android.sourceSets.debug.manifest.srcFile("src/carry/AndroidManifest.xml")
+    android.sourceSets.release.manifest.srcFile("src/carry/AndroidManifest.xml")
+}
