@@ -36,7 +36,8 @@ dependencies {
 // Phone-to-phone carrying over Bluetooth, for testing: -PssCarry=true. Its code, service and
 // permissions are absent from every other build, including the ones sent to Google Play.
 if (project.findProperty("ssCarry")?.toString() == "true") {
-    android.sourceSets.main.java.srcDir("src/carry/java")
+    if (playInternal) throw new GradleException("Carry is for candidate debug builds only")
+    android.sourceSets.debug.java.srcDir("src/carry/java")
     android.sourceSets.debug.manifest.srcFile("src/carry/AndroidManifest.xml")
-    android.sourceSets.release.manifest.srcFile("src/carry/AndroidManifest.xml")
+
 }

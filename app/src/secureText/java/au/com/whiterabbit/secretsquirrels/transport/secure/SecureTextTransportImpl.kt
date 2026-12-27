@@ -69,6 +69,13 @@ internal class SecureTextTransportImpl(
     )
 
     private val lock = Any()
+
+    /** Serialise local onboarding with all other MLS operations. Never wait for I/O on a peer here. */
+    internal fun <T> localSession(context: Context, handle: String, operation: (MlsMessaging) -> T): T =
+        synchronized(lock) {
+            require(SecureRouteStore.get(context) != SecureRoutePolicy.INTERNET_ONLY)
+            open(context, requireNotNull(normalizedHandle(handle))).use(operation)
+        }
     private val fingerprintCache = HashMap<String, String>()
     private val publishedHandles = HashSet<String>()
 

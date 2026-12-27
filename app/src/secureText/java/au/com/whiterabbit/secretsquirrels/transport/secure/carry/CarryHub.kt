@@ -1,23 +1,12 @@
 package au.com.whiterabbit.secretsquirrels.transport.secure.carry
 
 import android.content.Context
+import au.com.whiterabbit.secretsquirrels.lora.SecureRouteStore
+import au.com.whiterabbit.secretsquirrels.lora.SecureRoutePolicy
 import android.util.AtomicFile
 import au.com.whiterabbit.secretsquirrels.transport.PhoneCarry
 import au.com.whiterabbit.secretsquirrels.transport.secure.MlsKeystore
 import java.io.File
-
-/**
- * A way for two nearby phones to reach each other. Any link that can find another phone and
- * give it a stream each way fits here: it calls [CarryHub.meet] once per connection.
- */
-interface CarryLink {
-    val name: String
-    fun start()
-
-    /** Called now and then so a link can renew anything the system lets lapse. */
-    fun refresh()
-    fun stop()
-}
 
 /** The one mailbag on this phone, shared by the message queue and every link. */
 object CarryHub {
@@ -29,7 +18,10 @@ object CarryHub {
         shared?.let { return it }
         if (!PhoneCarry.included(context)) return null
         return synchronized(this) {
-            shared ?: CarryBridge(store = SealedBagStore(context.applicationContext)).also { shared = it }
+            val app = context.applicationContext
+            shared ?: CarryBridge(store = SealedBagStore(app), permitted = {
+                SecureRouteStore.get(app) != SecureRoutePolicy.INTERNET_ONLY
+            }).also { shared = it }
         }
     }
 }

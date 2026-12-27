@@ -28,7 +28,7 @@ class CarryParcel private constructor(
     fun isFor(senderFingerprint: String, recipientFingerprint: String): Boolean =
         MessageDigest.isEqual(tag, tagFor(senderFingerprint, recipientFingerprint, day))
 
-    fun expired(today: Int): Boolean = today - day > KEEP_DAYS || day > today + 1
+    fun expired(today: Int): Boolean = day.toLong() !in (today.toLong() - KEEP_DAYS)..(today.toLong() + 1)
 
     companion object {
         private const val VERSION: Byte = 1

@@ -159,6 +159,8 @@ class Mailbag(
 
         /** Two phones swapping parcels. Each side gives what it held before they met. */
         fun meet(a: CarryBridge, b: CarryBridge, today: Int) {
+            a.checkLink()
+            b.checkLink()
             val forB = a.bag.parcelsFor(b.bag.seenIds(), today)
             val forA = b.bag.parcelsFor(a.bag.seenIds(), today)
             b.received(forB.mapNotNull { CarryParcel.parse(it.bytes) }, today)

@@ -66,9 +66,16 @@ internal class BluetoothLink(
     private var advertiser: BluetoothLeAdvertiser? = null
     private var scanner: BluetoothLeScanner? = null
 
-    private val advertiseCallback = object : AdvertiseCallback() {}
+    private val active = java.util.concurrent.ConcurrentHashMap.newKeySet<BluetoothSocket>()
+    var fault: (String) -> Unit = {}
+    private val serviceId = if (bridge.synthetic)
+        ParcelUuid(UUID.fromString("85628cf5-e6bd-4237-ad8c-894fcc6f8aed")) else SERVICE
+    private val advertiseCallback = object : AdvertiseCallback() {
+        override fun onStartFailure(errorCode: Int) { fault("Advertising failed $errorCode") }
+    }
 
     private val scanCallback = object : ScanCallback() {
+        override fun onScanFailed(errorCode: Int) { fault("Scan failed $errorCode") }
         override fun onScanResult(callbackType: Int, result: ScanResult) = heard(result)
         override fun onBatchScanResults(results: MutableList<ScanResult>) = results.forEach(::heard)
     }
@@ -76,11 +83,13 @@ internal class BluetoothLink(
     @Synchronized
     override fun start() {
         stopRadio()
-        val radio = adapter?.takeIf { it.isEnabled } ?: return
-        val socket = runCatching { radio.listenUsingInsecureL2capChannel() }.getOrNull() ?: return
+        if (!bridge.allowed()) return
+        val radio = adapter?.takeIf { it.isEnabled } ?: return fault("Bluetooth off")
+        val socket = runCatching { radio.listenUsingInsecureL2capChannel() }.getOrNull() ?: return fault("L2CAP unavailable")
         server = socket
         nonce = random.nextInt()
         answerer.execute { answer(socket) }
+        if (radio.bluetoothLeAdvertiser == null || radio.bluetoothLeScanner == null) fault("BLE scan or advertising unavailable")
         announce(radio.bluetoothLeAdvertiser, socket.psm)
         listen(radio.bluetoothLeScanner)
     }
@@ -97,6 +106,7 @@ internal class BluetoothLink(
     }
 
     private fun stopRadio() {
+        active.forEach { runCatching { it.close() } }
         runCatching { scanner?.stopScan(scanCallback) }
         runCatching { advertiser?.stopAdvertising(advertiseCallback) }
         runCatching { server?.close() }
@@ -117,7 +127,7 @@ internal class BluetoothLink(
                 // 3 + 18 + 9 bytes: just inside the 31 an announcement can hold.
                 AdvertiseData.Builder()
                     .setIncludeDeviceName(false)
-                    .addServiceUuid(SERVICE)
+                    .addServiceUuid(serviceId)
                     .addManufacturerData(NO_MANUFACTURER, hello)
                     .build(),
                 advertiseCallback
@@ -130,7 +140,7 @@ internal class BluetoothLink(
         runCatching {
             // The filter matters: Android stops unfiltered scans when the screen is off.
             target?.startScan(
-                listOf(ScanFilter.Builder().setServiceUuid(SERVICE).build()),
+                listOf(ScanFilter.Builder().setServiceUuid(serviceId).build()),
                 ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_POWER).build(),
                 scanCallback
             )
@@ -139,6 +149,7 @@ internal class BluetoothLink(
     }
 
     private fun heard(result: ScanResult) {
+        if (!bridge.allowed() || server == null) return
         val hello = result.scanRecord?.getManufacturerSpecificData(NO_MANUFACTURER) ?: return
         if (hello.size != 5) return
         val fields = ByteBuffer.wrap(hello)
@@ -189,6 +200,16 @@ internal class BluetoothLink(
     }
 
     private fun meet(socket: BluetoothSocket, dialled: Boolean) {
+        active.add(socket)
+        try {
+            if (server != null && bridge.allowed()) exchange(socket, dialled)
+        } finally {
+            active.remove(socket)
+            runCatching { socket.close() }
+        }
+    }
+
+    private fun exchange(socket: BluetoothSocket, dialled: Boolean) {
         wakeLock.acquire(MEETING_MS + 1000)
         // Bluetooth sockets have no timeout of their own.
         val hangUp = watchdog.schedule({ runCatching { socket.close() } }, MEETING_MS, TimeUnit.MILLISECONDS)
