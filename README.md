@@ -69,12 +69,13 @@ Found a problem? See [SECURITY.md](SECURITY.md).
 
 - Fixes for both known problems above, and room for 32 chats.
 - Top Secret sending through Tor, or not sending at all.
+- Photos, files and voice notes, up to 20 MB each, in private chats and groups.
+- One-to-one voice and video calls with screen sharing.
 - Collecting messages that somebody else's phone carried to the internet for a person with no signal. Phones that do the carrying are in test builds only.
 
 **Later**
 
-- Photos, files and voice notes.
-- Voice and video calls.
+- Group calls.
 - Sending abuse reports.
 - An independent audit.
 

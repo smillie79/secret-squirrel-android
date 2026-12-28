@@ -59,7 +59,8 @@ and nearby discovery receive.
 - It does not use advertising networks, third-party analytics or tracking SDKs.
 - It does not sell, rent or trade personal information.
 - It does not record calls and the app provides no call recording feature.
-- It does not upload message plaintext, media or contacts to the Secret Squirrel relay.
+- It does not upload readable messages, media or contacts to the Secret Squirrel relay.
+  Photos, voice notes and files you send are locked on your phone first (section 4c).
   The relay stores only opaque MLS ciphertext and routing metadata (handles, ciphertext
   sizes and timing) for pending envelopes, deleted on acknowledgement, identity deletion
   or after 7 days; it keeps no chat archive. MLS group state and ratchets are stored on the
@@ -151,13 +152,39 @@ the switch is turned off.
 local-network search; `ACCESS_WIFI_STATE` and `CHANGE_WIFI_MULTICAST_STATE` for nearby
 discovery; `POST_NOTIFICATIONS` on Android 13+ for content-free new-message alerts;
 `RECEIVE_BOOT_COMPLETED` to reschedule periodic sync after a restart; `RECORD_AUDIO` only
-when recording a local voice note; and Bluetooth permissions only when scanning or
+for voice notes and calls; the foreground service, full-screen notification, vibration, audio
+and wake permissions to ring for calls and keep them going; and Bluetooth permissions only when scanning or
 connecting a LoRa radio. **On Android 10 and 11 (API 29–30) only, `ACCESS_FINE_LOCATION`
 (maxSdkVersion 30) is declared and requested when you use the LoRa radio**, because those
 Android versions require location permission for Bluetooth device scanning. The app does
 not use that permission to derive, store or share your location, never requests background
 location, and on Android 12+ uses `BLUETOOTH_SCAN` with `neverForLocation` instead. The app
 does not request contacts permission.
+
+## 4c. Photos, files and calls
+
+**Photos, voice notes and files** are encrypted on your phone with a new key each time. The
+key is sent inside the end-to-end encrypted message, so the relay never has it. The relay
+keeps the locked file under a random name, on our Australian nodes, until the other person's
+phone has collected it. In a group, or if nobody collects it, it is deleted after 7 days.
+The files hold nothing about who sent them or who they are for, though the relay can see
+which handle is uploading or downloading at the time, and the size. A daily total for each
+sender is kept in memory only, to stop flooding. Photos are re-made before they are sent, which removes the
+place and time the camera saved in them. Other files, videos included, are sent exactly as
+they are, with whatever details are inside them.
+
+**Calls** are set up with end-to-end encrypted messages, and the sound and pictures are
+encrypted from phone to phone. We do not record or listen to calls, and could not. To join
+two phones directly, each has to know the other's internet address, so the person you
+call gets yours as their phone rings, and you get theirs if they answer. **Hide my address in calls** in Settings sends calls through our call relay
+instead. The call relay sees both addresses, how much is sent and for how long, but not what
+is in it. Calls are off while Top Secret is on, because Tor cannot carry them. Your call
+history stays on your phone.
+
+**Screen sharing** starts only after you agree to it in the app and again in Android, each
+time. While it is on, the other person sees everything on your screen, or in the app you
+chose, including notifications. Secret Squirrel's own screens stay hidden from it unless you
+have turned off screenshot protection.
 
 ## 5. Comsend
 
@@ -176,10 +203,10 @@ transmission, server-side reports and IP recording/restriction are not connected
 
 ## 7. Permissions, exports and backups
 
-- Camera and microphone are used only when you scan a QR code, take a photo or record a
-  voice note. `CAMERA` permission is requested the first time you scan or take a photo. QR
+- Camera and microphone are used only when you scan a QR code, take a photo, record a
+  voice note or are on a call. `CAMERA` permission is requested the first time you scan or take a photo. QR
   codes are read on the phone, and the scanner's camera picture is not saved or sent.
-- The system file picker is used to attach or save files; Secret Squirrel does not read
+- The gallery and file pickers belong to Android and hand over only what you choose. The file picker is used to attach or save files; Secret Squirrel does not read
   your files or contacts in the background.
 - Cloud backup and device transfer are disabled for the app.
 - Copies you save or export leave Secret Squirrel's protection and are your
