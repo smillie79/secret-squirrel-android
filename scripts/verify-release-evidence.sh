@@ -73,8 +73,8 @@ if ! command -v "$JARSIGNER" >/dev/null 2>&1 || ! command -v "$KEYTOOL" >/dev/nu
   exit 2
 fi
 
-echo "Running unit tests, lint, signed release builds and device instrumentation on $SERIAL..."
-./gradlew --console=plain clean testDebugUnitTest lintDebug assembleRelease bundleRelease connectedDebugAndroidTest
+echo "Running unit tests, lint, signed release builds and device instrumentation on $SERIAL (production messaging profile)..."
+./gradlew --console=plain -PssTorCandidate=true -PssTorPlayInternal=true clean testDebugUnitTest lintDebug assembleRelease bundleRelease connectedDebugAndroidTest
 
 # Validate reports explicitly: missing/empty/all-skipped reports, unexpected skips and
 # missing mandatory named test cases must all fail evidence generation.
@@ -82,11 +82,11 @@ python3 scripts/validate_test_reports.py --self-test || {
   echo "ERROR: test-report validator self-test failed." >&2
   exit 1
 }
-UNIT_SUMMARY="$(python3 scripts/validate_test_reports.py unit)" || {
+UNIT_SUMMARY="$(python3 scripts/validate_test_reports.py unit --production)" || {
   echo "ERROR: JVM unit test report validation failed." >&2
   exit 1
 }
-CONNECTED_SUMMARY="$(python3 scripts/validate_test_reports.py instrumentation)" || {
+CONNECTED_SUMMARY="$(python3 scripts/validate_test_reports.py instrumentation --production)" || {
   echo "ERROR: connected instrumentation report validation failed." >&2
   exit 1
 }
