@@ -400,10 +400,10 @@ object DirectoryClient {
         readTimeoutMs: Int,
     ): HttpResult {
         val url = URL(baseUrl + path)
-        val conn = (url.openConnection() as HttpsURLConnection).apply {
+        val conn = (InternetRoute.open(url) as HttpsURLConnection).apply {
             requestMethod = method
-            connectTimeout = connectTimeoutMs
-            readTimeout = readTimeoutMs
+            connectTimeout = InternetRoute.timeout(connectTimeoutMs)
+            readTimeout = InternetRoute.timeout(readTimeoutMs)
             instanceFollowRedirects = false
             useCaches = false
             setRequestProperty("Accept", "application/json")

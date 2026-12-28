@@ -37,7 +37,12 @@ const PROTOCOL_LABEL: &str = "ss-mls-spike-v1";
 const STATE_SCHEMA_V1: &str = "ss-mls-spike-state-v1";
 const STATE_SCHEMA_V2: &str = "ss-mls-spike-state-v2";
 const STATE_SCHEMA_SQLITE: &str = "ss-mls-spike-state-v3";
-const MAX_GROUPS: usize = 8;
+const MAX_GROUPS: usize = 32;
+/// How many places late a message may arrive and still open. Messages carried by hand
+/// can turn up days after newer ones. Only the keys of messages that have not arrived
+/// yet are kept, and each is deleted as soon as it is used.
+const LATE_MESSAGE_TOLERANCE: u32 = 64;
+const MAX_FORWARD_DISTANCE: u32 = 1000;
 const MAX_MEMBERS: usize = 16;
 const MAX_INPUT_BYTES: usize = 256 * 1024;
 const MAX_PLAINTEXT_BYTES: usize = 64 * 1024;
@@ -298,6 +303,7 @@ fn validate_handle(handle: &str) -> Result<&str, SpikeError> {
 
 fn group_config() -> MlsGroupCreateConfig {
     MlsGroupCreateConfig::builder()
+        .sender_ratchet_configuration(ratchet_config())
         .ciphersuite(CIPHERSUITE)
         .wire_format_policy(PURE_CIPHERTEXT_WIRE_FORMAT_POLICY)
         .padding_size(MLS_PADDING_BYTES)
@@ -305,8 +311,13 @@ fn group_config() -> MlsGroupCreateConfig {
         .build()
 }
 
+fn ratchet_config() -> SenderRatchetConfiguration {
+    SenderRatchetConfiguration::new(LATE_MESSAGE_TOLERANCE, MAX_FORWARD_DISTANCE)
+}
+
 fn join_config() -> MlsGroupJoinConfig {
     MlsGroupJoinConfig::builder()
+        .sender_ratchet_configuration(ratchet_config())
         .wire_format_policy(PURE_CIPHERTEXT_WIRE_FORMAT_POLICY)
         .padding_size(MLS_PADDING_BYTES)
         .use_ratchet_tree_extension(true)
@@ -560,13 +571,19 @@ impl MlsClient {
             for group_id_hex in &group_ids {
                 let gid = group_id_bytes(group_id_hex)?;
                 let group_id = GroupId::from_slice(&gid);
-                let group = MlsGroup::load(provider.storage(), &group_id)
+                let mut group = MlsGroup::load(provider.storage(), &group_id)
                     .map_err(mls_err)?
                     .ok_or_else(|| {
                         SpikeError::State(format!(
                             "group {group_id_hex} missing from MLS database"
                         ))
                     })?;
+                // Chats made by an older version keep the setting they were created with.
+                if group.configuration().sender_ratchet_configuration() != &ratchet_config() {
+                    group
+                        .set_configuration(provider.storage(), &join_config())
+                        .map_err(mls_err)?;
+                }
                 if group.members().count() > MAX_MEMBERS {
                     return Err(SpikeError::Input(format!(
                         "a group can have at most {MAX_MEMBERS} members"
@@ -2443,6 +2460,44 @@ mod storage_rollback_tests {
         let start = alice.create_group(&bob_kp).unwrap();
         bob.join_group(&start.welcome, alice.identity()).unwrap();
         (alice, bob, start.group_id)
+    }
+
+    #[test]
+    fn chats_made_by_an_older_version_learn_to_accept_late_messages() {
+        let dir = std::env::temp_dir().join(format!("ss-late-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("bob.db");
+        let path = path.to_str().unwrap();
+        remove_db_files(path);
+        let key = [7u8; DB_KEY_BYTES];
+        let mut alice = MlsClient::new("#alice").unwrap();
+        let mut bob = MlsClient::create_db(path, &key, "#bob").unwrap();
+        let start = alice.create_group(&bob.create_key_package().unwrap()).unwrap();
+        bob.join_group(&start.welcome, alice.identity()).unwrap();
+        {
+            let old = MlsGroupJoinConfig::builder()
+                .wire_format_policy(PURE_CIPHERTEXT_WIRE_FORMAT_POLICY)
+                .padding_size(MLS_PADDING_BYTES)
+                .use_ratchet_tree_extension(true)
+                .build();
+            let provider = SqliteProvider::new(&bob.conn, &bob.crypto);
+            for group in bob.groups.values_mut() {
+                group.set_configuration(provider.storage(), &old).unwrap();
+            }
+        }
+        drop(bob);
+
+        let mut bob = MlsClient::open_db(path, &key).unwrap();
+        let late = alice.encrypt(b"late").unwrap();
+        for _ in 0..40 {
+            let ct = alice.encrypt(b"newer").unwrap();
+            bob.decrypt(&ct).unwrap();
+        }
+        assert_eq!(bob.decrypt(&late).unwrap(), b"late");
+        assert!(bob.decrypt(&late).is_err(), "a used key must be gone");
+        drop(bob);
+        remove_db_files(path);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

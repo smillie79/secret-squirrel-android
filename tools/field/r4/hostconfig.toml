@@ -1,0 +1,4 @@
+[crates.ss_mls.bindings.kotlin]
+package_name="au.com.whiterabbit.secretsquirrels.mls"
+android=false
+android_cleaner=false

@@ -2,12 +2,16 @@ package au.com.whiterabbit.secretsquirrels.transport.secure
 
 import au.com.whiterabbit.secretsquirrels.identity.IdentityKeyStore
 import au.com.whiterabbit.secretsquirrels.security.CertificatePinner
+import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.URL
 import java.security.SecureRandom
+import java.util.concurrent.ConcurrentHashMap
 import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLSocketFactory
+import au.com.whiterabbit.secretsquirrels.transport.InternetRoute
 
 internal data class RelayKeyPackage(
     val handle: String,
@@ -23,6 +27,15 @@ internal data class RelayEnvelopeRow(
     val senderFingerprint: String = ""
 )
 
+/** What the relay did with one parcel handed in for somebody else. */
+internal enum class HandIn {
+    /** The relay has it, or it was already delivered. No need to hand it in again. */
+    DONE,
+
+    /** No room just now. Keep it and try again later. */
+    LATER
+}
+
 /** Narrow relay API so transport logic can be exercised with a local fake in tests. */
 internal interface RelayApi {
     fun health(handle: String)
@@ -33,7 +46,25 @@ internal interface RelayApi {
     fun ack(handle: String, id: String)
     fun registerPush(handle: String, pushToken: String)
     fun syncBlocks(handle: String, blockedHandles: List<String>)
+
+    /** Hands in sealed parcels this phone carried for other people. One answer each, in order. */
+    fun handIn(handle: String, parcels: List<ByteArray>): List<HandIn> =
+        parcels.map { HandIn.LATER }
+
+    /** Parcels from these people that somebody else handed in for this phone. */
+    fun collect(handle: String, fromFingerprints: List<String>): List<ByteArray> = emptyList()
+
+    /** Confirms that collected parcels are safely stored here, so the relay can let them go. */
+    fun collected(handle: String, fromFingerprints: List<String>, parcelIds: List<String>) = Unit
+
     fun cancel()
+
+    companion object {
+        /** Limits set by the relay. */
+        const val MAX_HAND_IN = 10
+        const val MAX_COLLECT_FROM = 40
+        const val MAX_COLLECTED = 100
+    }
 }
 
 class RelayHttpException(val status: Int, val error: String) : IOException(error)
@@ -68,7 +99,7 @@ internal class InternetRelayClient(
             MlsEnvelope.KIND_COMMIT,
             MlsEnvelope.KIND_PROPOSAL
         )
-        private const val USER_AGENT = "SecretSquirrel/0.4.5 (Android)"
+        private const val USER_AGENT = "SecretSquirrel/0.5.0 (Android)"
     }
 
     private val random = SecureRandom()
@@ -89,17 +120,26 @@ internal class InternetRelayClient(
         throw lastFailure ?: IOException("Could not reach the secure-text relay")
     }
 
+    /**
+     * One factory per host, because connections are only reused between requests that share
+     * one. The pins are still checked every time a new connection is made.
+     */
+    private fun pinnedFactory(host: String): SSLSocketFactory =
+        factories.getOrPut(host) { CertificatePinner.pinnedSocketFactory(host) }
+
+    private val factories = ConcurrentHashMap<String, SSLSocketFactory>()
+
     private fun healthOnce(baseUrl: String) {
         val url = URL("$baseUrl/relay/health")
-        val conn = (url.openConnection() as HttpsURLConnection).apply {
+        val conn = (InternetRoute.open(url) as HttpsURLConnection).apply {
             requestMethod = "GET"
-            connectTimeout = connectTimeoutMs
-            readTimeout = readTimeoutMs
+            connectTimeout = InternetRoute.timeout(connectTimeoutMs)
+            readTimeout = InternetRoute.timeout(readTimeoutMs)
             instanceFollowRedirects = false
             useCaches = false
             setRequestProperty("Accept", "application/json")
             setRequestProperty("User-Agent", USER_AGENT)
-            sslSocketFactory = CertificatePinner.pinnedSocketFactory(url.host)
+            sslSocketFactory = pinnedFactory(url.host)
         }
         try {
             val code = conn.responseCode
@@ -111,7 +151,7 @@ internal class InternetRelayClient(
         } catch (_: Exception) {
             throw IOException("Could not reach the secure-text relay")
         } finally {
-            conn.disconnect()
+            InternetRoute.finished(conn)
         }
     }
 
@@ -212,6 +252,49 @@ internal class InternetRelayClient(
         }
     }
 
+    override fun handIn(handle: String, parcels: List<ByteArray>): List<HandIn> {
+        require(parcels.size in 1..RelayApi.MAX_HAND_IN) { "Invalid parcel count" }
+        val array = JSONArray()
+        parcels.forEach { array.put(Base64.encodeToString(it, Base64.NO_WRAP)) }
+        val results = call(handle, "carry_put", JSONObject().put("parcels", array))
+            .optJSONArray("results")
+        if (results == null || results.length() != parcels.size) {
+            throw IOException("Relay returned an invalid hand-in answer")
+        }
+        return parcels.indices.map { index ->
+            // "bad" is final too: the relay will never accept it, so stop offering it.
+            if (results.optString(index) in setOf("taken", "known", "bad")) HandIn.DONE else HandIn.LATER
+        }
+    }
+
+    override fun collect(handle: String, fromFingerprints: List<String>): List<ByteArray> {
+        val rows = call(handle, "carry_get", JSONObject().put("from", fingerprints(fromFingerprints)))
+            .optJSONArray("parcels") ?: return emptyList()
+        return (0 until rows.length()).mapNotNull { index ->
+            runCatching { Base64.decode(rows.optString(index), Base64.NO_WRAP) }.getOrNull()
+        }
+    }
+
+    override fun collected(handle: String, fromFingerprints: List<String>, parcelIds: List<String>) {
+        require(parcelIds.size in 1..RelayApi.MAX_COLLECTED && parcelIds.all { RELAY_ID.matches(it) }) {
+            "Invalid parcel ids"
+        }
+        val ids = JSONArray()
+        parcelIds.forEach { ids.put(it) }
+        call(
+            handle,
+            "carry_ack",
+            JSONObject().put("from", fingerprints(fromFingerprints)).put("ids", ids)
+        )
+    }
+
+    private fun fingerprints(values: List<String>): JSONArray {
+        require(values.size in 1..RelayApi.MAX_COLLECT_FROM && values.all { FINGERPRINT.matches(it) }) {
+            "Invalid fingerprints"
+        }
+        return JSONArray().also { array -> values.forEach { array.put(it) } }
+    }
+
     override fun cancel() {
         // Each request is bounded and closes its own connection; nothing persists.
     }
@@ -248,10 +331,10 @@ internal class InternetRelayClient(
             ?: throw IOException("Identity key is unavailable")
         val url = URL("$baseUrl/relay/$op")
         val body = rawBody.toByteArray(Charsets.UTF_8)
-        val conn = (url.openConnection() as HttpsURLConnection).apply {
+        val conn = (InternetRoute.open(url) as HttpsURLConnection).apply {
             requestMethod = "POST"
-            connectTimeout = connectTimeoutMs
-            readTimeout = readTimeoutMs
+            connectTimeout = InternetRoute.timeout(connectTimeoutMs)
+            readTimeout = InternetRoute.timeout(readTimeoutMs)
             instanceFollowRedirects = false
             useCaches = false
             doOutput = true
@@ -263,7 +346,7 @@ internal class InternetRelayClient(
             setRequestProperty("X-SS-Nonce", nonce)
             setRequestProperty("X-SS-Signature", signature)
             setFixedLengthStreamingMode(body.size)
-            sslSocketFactory = CertificatePinner.pinnedSocketFactory(url.host)
+            sslSocketFactory = pinnedFactory(url.host)
         }
         return try {
             conn.outputStream.use { it.write(body) }
@@ -283,7 +366,7 @@ internal class InternetRelayClient(
         } catch (_: Exception) {
             throw IOException("Could not reach the secure-text relay")
         } finally {
-            conn.disconnect()
+            InternetRoute.finished(conn)
         }
     }
 

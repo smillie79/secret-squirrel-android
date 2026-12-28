@@ -449,6 +449,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (cleanupBlocked == null && hasIdentity && sessionUnlocked && data.settings.onboardingDone) {
+            PhoneCarry.start(this)
+        }
+    }
+
     override fun onStop() {
         super.onStop()
         SecureSyncWake.onWake = null

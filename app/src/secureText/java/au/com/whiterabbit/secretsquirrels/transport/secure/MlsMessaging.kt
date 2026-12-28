@@ -272,15 +272,23 @@ class MlsMessaging(
 
     private fun applyReceipt(
         ledger: List<MlsMessageRecord>,
-        receipt: MlsReceipt
-    ): MutableList<MlsMessageRecord> {
+        receipt: MlsReceipt,
+        sender:String,
+        fingerprint:String,
+        group:String
+    ): MutableList<MlsMessageRecord>? {
         val result = ledger.toMutableList()
         val index = result.indexOfFirst {
             it.direction == MlsMessageDirection.OUTBOUND &&
                 it.envelopeId == receipt.envelopeId
         }
-        if (index < 0) return result
+        if (index < 0) return null
         val record = result[index]
+        val members = runCatching { client.snapshotGroup(group).members }.getOrNull() ?: return null
+        val peer = members.singleOrNull { it.handle.equals(sender, true) } ?: return null
+        if (!record.isGroupChat && members.size != 2) return null
+        if (!ReceiptBinding.matches(receipt.envelopeId, record.envelopeId, record.peer,
+                record.groupId, sender, group, fingerprint, peer.fingerprint)) return null
         val newState = when (receipt.type) {
             MlsReceiptType.DELIVERY -> when (record.state) {
                 MlsDeliveryState.QUEUED,
@@ -807,7 +815,21 @@ class MlsMessaging(
                                 if (control != null) {
                                     plaintext.fill(0)
                                     val remaining = queued.toMutableList().also { it.removeAt(index) }
-                                    val updatedLedger = applyReceipt(ledger, control)
+                                    val updatedLedger = applyReceipt(ledger, control, authHandle,
+                                        authFingerprint, result.groupId)
+                                    if (updatedLedger == null) {
+                                        // For a message since deleted, or not from the person it was
+                                        // sent to. It changes nothing, but it must still be finished
+                                        // with, or the relay hands it back on every sync.
+                                        commit(
+                                            newOutbox = outbox.load(identityEpoch),
+                                            newInbox = remaining,
+                                            newMessages = ledger
+                                        )
+                                        queued.removeAt(index)
+                                        alreadyDelivered.add(envelope.id)
+                                        continue
+                                    }
                                     commit(
                                         newOutbox = outbox.load(identityEpoch),
                                         newInbox = remaining,

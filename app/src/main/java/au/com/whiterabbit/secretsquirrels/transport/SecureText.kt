@@ -97,6 +97,9 @@ interface SecureTextTransport {
         peerHandle: String,
         peerFingerprint: String
     ): SecureTextPairResult
+
+    /** Swaps keys with contacts that have no chat yet, so a first message works offline. */
+    fun pairContacts(context: Context, handle: String, peers: List<SecureTextPeer>): Int
     fun queueText(
         context: Context,
         handle: String,
@@ -178,6 +181,9 @@ object SecureTextBridge {
             implementation?.pairWith(context, handle, peerHandle, peerFingerprint)
                 ?: SecureTextPairResult(false, message = UNAVAILABLE)
         }.getOrElse { SecureTextPairResult(false, message = "Could not pair secure text.") }
+
+    fun pairContacts(context: Context, handle: String, peers: List<SecureTextPeer>): Int =
+        runCatching { implementation?.pairContacts(context, handle, peers) ?: 0 }.getOrDefault(0)
 
     fun queueText(
         context: Context,
