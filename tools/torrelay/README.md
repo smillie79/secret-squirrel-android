@@ -50,6 +50,9 @@ privacy-guarded `/secret-squirrel/api/` nginx/HAProxy path:
 | `POST /v1/relay/send` | Queue an opaque `welcome` or `application` envelope (signed request). |
 | `POST /v1/relay/inbox` | List pending envelopes for the authenticated handle (signed request). |
 | `POST /v1/relay/ack` | Delete an envelope after durable client persistence/decrypt (signed request). |
+| `POST /v1/relay/carry_put` | Hand in up to 10 sealed parcels carried for other people. The caller need not have written them (signed by the carrier). |
+| `POST /v1/relay/carry_get` | Collect parcels these senders wrote to the caller. The recipient half of each label always comes from the caller's own identity (signed request). |
+| `POST /v1/relay/carry_ack` | Let collected parcels go. Only their ids are kept, until the label expires, so later copies are not delivered again (signed request). |
 | `GET /v1/relay/health` | Public service health/TTL metadata. |
 
 Authentication uses the production identity key from the directory profile:
