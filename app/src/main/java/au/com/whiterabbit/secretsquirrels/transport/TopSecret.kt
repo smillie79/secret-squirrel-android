@@ -43,8 +43,14 @@ object TopSecretBridge {
             implementation?.onChanged = value
         }
 
-    fun isEnabled(context: Context): Boolean =
-        runCatching { implementation?.isEnabled(context) == true }.getOrDefault(false)
+    fun isEnabled(context: Context): Boolean {
+        // Builds without the Tor implementation simply do not have Top Secret (the switch
+        // shows as unavailable). If the implementation exists but its saved preference
+        // cannot be read, treat Top Secret as on: a preference error must never fall back
+        // to a direct connection.
+        val impl = implementation ?: return false
+        return runCatching { impl.isEnabled(context) }.getOrDefault(true)
+    }
 
     fun setEnabled(context: Context, enabled: Boolean) {
         runCatching { implementation?.setEnabled(context, enabled) }

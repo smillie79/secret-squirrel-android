@@ -270,9 +270,21 @@ object Calls {
         init {
             val context = requireNotNull(app)
             network.execute {
+                // The saved settings say whether calls must stay on the relay ("Hide my
+                // address in calls"). If they cannot be read, do not guess: a call must
+                // never go direct because a settings read failed.
                 val config = SecureSyncConfigStore.load(context)
-                val servers = config?.let { SecureTextBridge.callServers(it.handle) } ?: CallServers()
-                val relayOnly = config?.hideCallAddress == true
+                if (config == null) {
+                    main.post {
+                        if (!closed) {
+                            problem = "Could not read your call privacy settings, so the call was not started."
+                            events.onFailed()
+                        }
+                    }
+                    return@execute
+                }
+                val servers = SecureTextBridge.callServers(config.handle) ?: CallServers()
+                val relayOnly = config.hideCallAddress
                 main.post { open(context, video, servers, relayOnly) }
             }
         }
