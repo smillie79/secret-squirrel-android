@@ -28,6 +28,7 @@ Squirrel's end-to-end protection: optional mixed chats with Comsend users.
   Top Secret (off by default) sends relay and directory traffic through the built-in Tor
   client, so those servers do not see the phone's IP address. They still see the handle, who
   a message is for, its size and the time. Google push wakes do not go through Tor.
+- **Satellite.** On supported phones and plans, relay traffic can travel over the carrier's phone-to-satellite service. It is encrypted and pinned the same way; the carrier and satellite operator can see that the phone is using it.
 - **Keys are swapped when a contact is added.** Adding a contact with a handle sends them an
   encrypted chat invitation straight away, so the relay learns of the contact at that point
   instead of at the first message. Blocked and phone-only contacts are not included.

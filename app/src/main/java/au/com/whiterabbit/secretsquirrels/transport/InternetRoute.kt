@@ -1,6 +1,7 @@
 package au.com.whiterabbit.secretsquirrels.transport
 
 import java.io.IOException
+import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.URL
@@ -20,6 +21,14 @@ class TorNotReadyException : IOException("Top Secret is on and Tor is not connec
  */
 object InternetRoute {
     private const val TOR_TIMEOUT_FACTOR = 4
+    private const val SATELLITE_TIMEOUT_FACTOR = 3
+
+    /**
+     * True on a satellite connection. The app then only sends and fetches messages: spare
+     * keys, early pairing and block-list updates wait for a normal connection.
+     */
+    @Volatile
+    var light: Boolean = false
 
     /** Null for a direct connection, otherwise the Tor tunnel port (0 when not ready). */
     @Volatile
@@ -31,6 +40,18 @@ object InternetRoute {
         return url.openConnection(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", port)))
     }
 
-    /** Tor circuits are slower, so allow more time. */
-    fun timeout(ms: Int): Int = if (torPort() == null) ms else ms * TOR_TIMEOUT_FACTOR
+    /** Tor circuits and satellites are slower, so allow more time. */
+    fun timeout(ms: Int): Int = when {
+        torPort() != null -> ms * TOR_TIMEOUT_FACTOR
+        light -> ms * SATELLITE_TIMEOUT_FACTOR
+        else -> ms
+    }
+
+    /**
+     * Setting up a secure connection costs far more data than a message does. On satellite,
+     * leave it open so the next request in the same sync can use it again.
+     */
+    fun finished(connection: HttpURLConnection) {
+        if (!light) connection.disconnect()
+    }
 }

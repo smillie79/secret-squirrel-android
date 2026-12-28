@@ -17,6 +17,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import au.com.whiterabbit.secretsquirrels.transport.InternetRoute
 import org.junit.Test
 import org.junit.Assert.assertNotEquals
 import au.com.whiterabbit.secretsquirrels.transport.secure.carry.SealedBagStore
@@ -45,6 +46,7 @@ private class FakeRelay : RelayApi {
     private val queues = HashMap<String, MutableList<Pair<String, RelayEnvelopeRow>>>()
     private var sequence = 0
     val offline = HashSet<String>()
+    var published = 0
 
     private fun needSignal(handle: String) {
         if (handle.lowercase() in offline) throw java.io.IOException("no signal")
@@ -54,6 +56,7 @@ private class FakeRelay : RelayApi {
 
     override fun publish(handle: String, fingerprint: String, keyPackageB64: String) {
         needSignal(handle)
+        published++
         val normalized = handle.lowercase()
         identities[normalized] = fingerprint
         keyPackages.getOrPut(normalized) { ArrayDeque() }
@@ -1420,6 +1423,30 @@ class SecureTextTransportInstrumentedTest {
         transportB.sync(contextB, handleB, false, listOf(peerA))
         val r = List(3) { transportA.sync(contextA, handleA, false, listOf(peerB)) }
         assertEquals(0, relay.inbox(handleA).size)
+    }
+
+    @Test
+    fun satelliteSendsMessagesAndLeavesHousekeepingForLater() {
+        val peerA = SecureTextPeer(handleA, transportA.localFingerprint(contextA, handleA)!!)
+        val peerB = SecureTextPeer(handleB, transportB.localFingerprint(contextB, handleB)!!)
+        val peerC = SecureTextPeer(handleC, "")
+        assertTrue(transportB.sync(contextB, handleB, false, listOf(peerA)).ok)
+        assertTrue(transportC.sync(contextC, handleC, false, emptyList()).ok)
+        queueAndSend(transportA, contextA, handleA, peerB, "hello")
+        assertTrue(transportB.sync(contextB, handleB, false, listOf(peerA)).ok)
+        InternetRoute.light = true
+        try {
+            val before = relay.published
+            assertEquals(0, transportA.pairContacts(contextA, handleA, listOf(peerC)))
+            queueAndSend(transportA, contextA, handleA, peerB, "from the roof")
+            assertTrue(
+                transportB.sync(contextB, handleB, false, listOf(peerA)).inbound.any { it.text == "from the roof" }
+            )
+            assertEquals("no spare keys over satellite", before, relay.published)
+        } finally {
+            InternetRoute.light = false
+        }
+        assertEquals(1, transportA.pairContacts(contextA, handleA, listOf(peerC)))
     }
 
     @Test
