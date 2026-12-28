@@ -92,12 +92,23 @@ object TopSecretTor : TopSecretTransport {
     }
 
     override fun isEnabled(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_ENABLED, false)
+        try {
+            prefs(context).getBoolean(KEY_ENABLED, false)
+        } catch (_: Throwable) {
+            // A corrupted or wrong-typed preference must not switch Tor off: fail closed.
+            true
+        }
 
     override fun setEnabled(context: Context, enabled: Boolean) {
         val ctx = context.applicationContext
         appContext = ctx
-        prefs(ctx).edit { putBoolean(KEY_ENABLED, enabled) }
+        prefs(ctx).edit(commit = true) { putBoolean(KEY_ENABLED, enabled) }
+        if (prefs(ctx).getBoolean(KEY_ENABLED, false) != enabled) {
+            // The choice was not saved; report an error instead of pretending it was.
+            phase = Phase.ERROR
+            notifyChanged()
+            return
+        }
         if (enabled) start(ctx) else stop(ctx)
     }
 
