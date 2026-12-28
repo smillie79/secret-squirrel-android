@@ -7,7 +7,11 @@ Commands:
 ./gradlew -PssTorCandidate=true -PssTorPlayInternal=true --console=plain lintDebug   # 0.4.x production messaging profile
 ```
 
-Result at review time: **0 errors, 50 warnings** in both profiles (updated 2026-12-26 for
+Result at review time: **0 errors, 49 warnings** in both profiles (updated 2026-12-28 for
+0.5.0: the call UI is back so `ss_call`, `ss_camera` and `ss_video` are used again
+(`UnusedResources` 25 → 22); the new calls/files code adds one reviewed `StaticFieldLeak`
+(`Calls.kt`, application context) and one reviewed `Wakelock` warning (`CallActivity.kt`,
+see below). Earlier updated 2026-12-26 for
 0.4.9: the call buttons were hidden, leaving `ss_call` and `ss_video` as reviewed
 `UnusedResources`, and the QR scanner's `fullSensor` orientation suppresses the generic
 `DiscouragedApi` fixed-orientation warning with a comment; earlier updated for
@@ -19,7 +23,7 @@ writes. The production profile adds the OpenMLS bindings; regenerating them with
 `[bindings.kotlin] android = true` in `spike/openmls/rust/uniffi.toml` fixed three
 `NewApi` errors from `java.lang.ref.Cleaner`, and the remaining profile-specific
 `Recycle`/`ImplicitSamInstance`/`UseKtx`/`SetTextI18n` warnings were fixed in code so both
-profiles now report the same 50 reviewed warnings).
+profiles now report the same 49 reviewed warnings).
 
 This file records the review of every lint warning and the disposition of each
 outstanding exception. Re-run lint before release; new warnings should be fixed or
@@ -59,20 +63,23 @@ warning count and issue-id set.
 | `UseKtx` (2) | `MainActivity.kt` | Replaced `Uri.parse(url)` with `url.toUri()` and `Bitmap.createScaledBitmap(...)` with `cropped.scale(...)`. |
 | `SetTextI18n` (6) | `res/values/strings.xml`, `MainActivity.kt` | Moved the six literal `setText` strings into string resources (`pin_enter_six`, `pin_checking`, `call_relay_not_configured`, `report_ack`, `delete_ack`, `delete_identity_button`). |
 
-## Outstanding exceptions (50 warnings)
+## Outstanding exceptions (49 warnings)
 
-### UnusedResources — 25 warnings
+### UnusedResources — 22 warnings
 
 **Decision: accepted for 0.2.8; remove or use in the 0.3.0 UI build.**
 
 Resources flagged:
 
 - `values/ss.xml`: `ss_honey` colour, `ss_message` and `ss_time` dimens;
-- `drawable/`: `ss_call`, `ss_camera`, `ss_incoming`, `ss_mono`, `ss_moon`,
-  `ss_outgoing`, `ss_people`, `ss_plus`, `ss_smile`, `ss_type`, `ss_video`;
+- `drawable/`: `ss_incoming`, `ss_mono`, `ss_moon`, `ss_outgoing`, `ss_people`,
+  `ss_plus`, `ss_smile`, `ss_type`;
 - `mipmap-hdpi/`: `ss_chatter`, `ss_chatter_fg`, `ss_dash`, `ss_dash_fg`, `ss_pip`,
   `ss_pip_fg`, `ss_professor`, `ss_professor_fg`, `ss_vix`, `ss_vix_fg`;
 - `values/strings.xml`: `skeleton_subtitle`.
+
+(`ss_call`, `ss_camera` and `ss_video` are used again by the 0.5.0 call UI and dropped off
+this list.)
 
 These are delivered brand/mascot assets and design-token stubs kept for the remaining
 screens and fallback mascots. They contain no user data, code, permissions or network
@@ -125,14 +132,16 @@ negligible. Re-optimize or rasterize only if profiling shows a problem.
 adaptive-icon folder emitted by Android Studio and tools. Merging folders is harmless
 busywork with no runtime or security effect; accepted.
 
-### StaticFieldLeak — 2 warnings
+### StaticFieldLeak — 3 warnings
 
 **Decision: accepted; application context only.**
 
 `LoraRadio` is a process-lifetime object holding `MeshtasticBle` and `MeshCoreBle`; both are
 constructed with `context.applicationContext` from `LoraRadio.ensureBle`, so the held
 `Context` is the application context and cannot leak an Activity. Lint cannot infer the
-application context through the constructor; accepted.
+application context through the constructor; accepted. `Calls` (0.5.0) is the process-lifetime
+call controller (it lets a call ring with the app closed) and stores only
+`context.applicationContext` in `Calls.app`; accepted.
 
 ### UnusedAttribute — 1 warning
 
@@ -151,6 +160,17 @@ functionally equivalent to the KTX extension and are covered by the LoRa radio t
 security or correctness impact; accepted. The production-only `TopSecretTor.kt` call was
 fixed with the KTX `edit {}` extension, and the remaining `GroupChatScreens.kt` literal
 `setText("Group")` moved to the `group_default_name` string resource.
+
+### Wakelock — 1 warning
+
+**Decision: accepted; proximity screen-off lock driven by call state.**
+
+`CallActivity.holdToEar()` acquires or releases the proximity-screen-off `PowerManager.WakeLock`
+as the call UI state changes: it is held only while a voice call is at the ear, and released
+when that state clears and from `leave()` on hang-up. Lint wants a `try/finally` around an
+acquire/release pair in one method, but the lock is deliberately held across those state
+changes (and it is a proximity screen-off lock, not a CPU wake lock); every exit path calls
+`holdToEar(false)`.
 
 ## Verification expectations
 
