@@ -119,6 +119,18 @@ class CarrySessionTest {
     }
 
     @Test
+    fun aBagSavedBeforeTheUpdateStillOpens() {
+        val today = 20_000
+        val bag = Mailbag()
+        bag.accept(listOf(CarryParcel.create("1".repeat(64), "2".repeat(64), byteArrayOf(5), today)!!), today)
+        // The earlier format is the same without the list of parcels handed in.
+        val old = bag.encode().dropLast(4).toByteArray().also { it[0] = 1 }
+        val opened = Mailbag()
+        assertTrue(opened.restore(old))
+        assertEquals(bag.carriedParcels().map { it.id }, opened.toHandIn(today).map { it.id })
+    }
+
+    @Test
     fun aDamagedBagStartsEmptyInsteadOfCrashing() {
         val good = CarryBridge().apply { write(3) }.bag.encode()
         for (cut in 0 until good.size) assertFalse(Mailbag().restore(good.copyOf(cut)))

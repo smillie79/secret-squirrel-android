@@ -106,6 +106,38 @@ private class FakeRelay : RelayApi {
 
     override fun syncBlocks(handle: String, blockedHandles: List<String>) = Unit
 
+    /** The carried door. Null behaves like a relay from before it existed. */
+    var door: LinkedHashMap<String, CarryParcel>? = LinkedHashMap()
+    val doorDelivered = HashSet<String>()
+    var doorVisits = 0
+    var doorFull = false
+
+    private fun openDoor(handle: String): LinkedHashMap<String, CarryParcel> {
+        needSignal(handle)
+        doorVisits++
+        return door ?: throw RelayHttpException(404, "not_found")
+    }
+
+    override fun handIn(handle: String, parcels: List<ByteArray>): List<HandIn> {
+        val held = openDoor(handle)
+        return parcels.map { raw ->
+            val parcel = CarryParcel.parse(raw) ?: return@map HandIn.DONE
+            if (doorFull) return@map HandIn.LATER
+            if (parcel.id !in doorDelivered) held[parcel.id] = parcel
+            HandIn.DONE
+        }
+    }
+
+    override fun collect(handle: String, fromFingerprints: List<String>): List<ByteArray> {
+        val own = identities[handle.lowercase()] ?: return emptyList()
+        return openDoor(handle).values
+            .filter { parcel -> fromFingerprints.any { parcel.isFor(it, own) } }.map { it.bytes }
+    }
+
+    override fun collected(handle: String, fromFingerprints: List<String>, parcelIds: List<String>) {
+        parcelIds.forEach { openDoor(handle).remove(it); doorDelivered += it }
+    }
+
     override fun cancel() = Unit
 }
 
@@ -1348,6 +1380,142 @@ class SecureTextTransportInstrumentedTest {
         assertTrue(
             phoneC.sync(contextC, handleC, false, listOf(peerA)).inbound.none { it.text == "come get me" }
         )
+    }
+
+    /** A has no signal. D is a stranger who walks past A, then finds signal. C is at home. */
+    private inner class CarriedToSignal(val bagC: CarryBridge? = null) {
+        val today = CarryParcel.dayOf(System.currentTimeMillis())
+        val bagA = CarryBridge()
+        val bagD = CarryBridge()
+        val phoneA = SecureTextTransportImpl(relay, keyAliasA, loraConnected = { false }, carry = { bagA })
+        val phoneD = SecureTextTransportImpl(relay, keyAliasB, loraConnected = { false }, carry = { bagD })
+        val phoneC = SecureTextTransportImpl(relay, keyAliasC, loraConnected = { false }, carry = { bagC })
+        val peerA = SecureTextPeer(handleA, phoneA.localFingerprint(contextA, handleA)!!)
+        val peerC = SecureTextPeer(handleC, phoneC.localFingerprint(contextC, handleC)!!)
+
+        init {
+            assertTrue(syncC().ok)
+            assertEquals(1, phoneA.pairContacts(contextA, handleA, listOf(peerC)))
+            assertTrue(syncC().ok)
+            assertTrue(syncD().ok)
+            relay.offline += handleA
+        }
+
+        fun syncA() = phoneA.sync(contextA, handleA, false, listOf(peerC))
+        fun syncC() = phoneC.sync(contextC, handleC, false, listOf(peerA))
+        fun syncD() = phoneD.sync(contextB, handleB, false, emptyList())
+        fun write(text: String) = phoneA.queueText(contextA, handleA, handleC, peerC.fingerprint, text)
+    }
+
+    @Test
+    fun aStrangerWhoFindsSignalHandsTheMessageIn() {
+        val town = CarriedToSignal()
+        val queued = town.write("I survived, Mum, come pick me up")
+        assertTrue(queued.ok)
+        town.syncA()
+        Mailbag.meet(town.bagA, town.bagD, town.today)
+        assertTrue(town.syncD().ok)
+        assertTrue("stranger must not see it", town.syncD().inbound.isEmpty())
+
+        // C has an ordinary build with no carrying in it at all.
+        val got = town.syncC().inbound
+        assertEquals(listOf("I survived, Mum, come pick me up"), got.map { it.text })
+        assertTrue(town.phoneC.scrubInbound(contextC, handleC, got.map { it.envelopeId }))
+        assertTrue("collected parcels are let go", relay.door!!.isEmpty())
+
+        // Another walker with the same copy, then A's own signal coming back: never twice.
+        val second = CarryBridge()
+        Mailbag.meet(town.bagD, second, town.today)
+        SecureTextTransportImpl(relay, keyAliasB, loraConnected = { false }, carry = { second })
+            .sync(contextB, handleB, false, emptyList())
+        assertTrue(town.syncC().inbound.isEmpty())
+        relay.offline.clear()
+        town.syncA()
+        assertTrue(town.syncC().inbound.isEmpty())
+        town.syncA()
+        assertEquals(
+            "delivered",
+            town.phoneA.statuses(contextA, handleA).first { it.envelopeId == queued.envelopeId }.state
+        )
+    }
+
+    @Test
+    fun handingInHappensOnceAndIsRememberedAfterARestart() {
+        val town = CarriedToSignal()
+        town.write("one"); town.syncA()
+        Mailbag.meet(town.bagA, town.bagD, town.today)
+        relay.doorFull = true
+        town.syncD()
+        assertEquals("a full relay means try again", 1, town.bagD.toHandIn(town.today).size)
+        relay.doorFull = false
+        town.syncD()
+        assertTrue(town.bagD.toHandIn(town.today).isEmpty())
+        assertEquals("still passed on phone to phone", 1, town.bagD.bag.size())
+        val saved = Mailbag().also { assertTrue(it.restore(town.bagD.bag.encode())) }
+        assertTrue(saved.toHandIn(town.today).isEmpty())
+        assertEquals(1, saved.size())
+    }
+
+    @Test
+    fun internetOnlyStillCollectsButDoesNotHandIn() {
+        var carrying = true
+        val bag = CarryBridge(permitted = { carrying })
+        val town = CarriedToSignal(bagC = bag)
+        town.write("for C"); town.syncA()
+        Mailbag.meet(town.bagA, town.bagD, town.today)
+        town.syncD()
+        val other = CarryParcel.create("1".repeat(64), "2".repeat(64), byteArrayOf(1), town.today)!!
+        bag.received(listOf(other), town.today)
+        carrying = false
+        assertEquals(listOf("for C"), town.syncC().inbound.map { it.text })
+        assertTrue(relay.door!!.isEmpty())
+        carrying = true
+        town.syncC()
+        assertEquals(setOf(other.id), relay.door!!.keys)
+    }
+
+    @Test
+    fun aParcelForMeIsNotHandedBackIn() {
+        val town = CarriedToSignal(bagC = CarryBridge())
+        town.write("straight to C"); town.syncA()
+        Mailbag.meet(town.bagA, town.phoneCBag(), town.today)
+        assertEquals(listOf("straight to C"), town.syncC().inbound.map { it.text })
+        assertTrue(relay.door!!.isEmpty())
+    }
+
+    private fun CarriedToSignal.phoneCBag(): CarryBridge = bagC!!
+
+    @Test
+    fun junkWithACopiedLabelIsClearedAndDoesNotHideTheRealMessage() {
+        val town = CarriedToSignal()
+        repeat(30) { i ->
+            val junk = CarryParcel.create(
+                town.peerA.fingerprint, town.peerC.fingerprint, "junk $i".toByteArray(), town.today
+            )!!
+            relay.door!![junk.id] = junk
+        }
+        town.write("the real one"); town.syncA()
+        Mailbag.meet(town.bagA, town.bagD, town.today)
+        town.syncD()
+        assertEquals(listOf("the real one"), town.syncC().inbound.map { it.text })
+        assertTrue(relay.door!!.isEmpty())
+    }
+
+    @Test
+    fun anOlderRelayWithoutTheDoorChangesNothing() {
+        relay.door = null
+        val town = CarriedToSignal()
+        town.write("later"); town.syncA()
+        Mailbag.meet(town.bagA, town.bagD, town.today)
+        repeat(5) { assertTrue(town.syncD().ok) }
+        assertEquals("still waiting to be handed in", 1, town.bagD.toHandIn(town.today).size)
+        assertTrue(town.syncC().ok)
+        val visits = relay.doorVisits
+        repeat(5) { assertTrue(town.syncD().ok); assertTrue(town.syncC().ok) }
+        assertEquals("asks about once an hour", visits, relay.doorVisits)
+        relay.offline.clear()
+        assertTrue(town.syncA().ok)
+        assertEquals(listOf("later"), town.syncC().inbound.map { it.text })
     }
 
     @Test

@@ -22,6 +22,7 @@ import au.com.whiterabbit.secretsquirrels.transport.secure.hopping.Bearer
 import au.com.whiterabbit.secretsquirrels.transport.secure.hopping.BearerRouter
 import au.com.whiterabbit.secretsquirrels.transport.secure.hopping.OutboxDispatch
 import au.com.whiterabbit.secretsquirrels.transport.secure.carry.CarryBridge
+import au.com.whiterabbit.secretsquirrels.transport.secure.carry.CarryParcel
 import java.io.IOException
 
 /**
@@ -53,6 +54,8 @@ internal class SecureTextTransportImpl(
         private const val LORA_RETRY_MS = 60_000L
         private const val MAX_EARLY_PAIRS_PER_PASS = 8
         private const val RESERVED_CHAT_SLOTS = 4
+        private const val HAND_IN_BATCHES = 10
+        private const val NO_CARRY_DOOR_RETRY_MS = 60 * 60_000L
         private val FINGERPRINT = Regex("[0-9a-f]{64}")
         private val HANDLE = Regex("^#[a-z0-9]{4,32}$")
         private const val FILE_PREFIX = "ss_secure_text_"
@@ -70,6 +73,9 @@ internal class SecureTextTransportImpl(
     )
 
     private val lock = Any()
+
+    /** Set when the relay is too old to know about carried parcels. */
+    private var carryDoorRetryAt = 0L
 
     /** Serialise local onboarding with all other MLS operations. Never wait for I/O on a peer here. */
     internal fun <T> localSession(context: Context, handle: String, operation: (MlsMessaging) -> T): T =
@@ -295,11 +301,12 @@ internal class SecureTextTransportImpl(
         context: Context,
         session: MlsMessaging,
         handle: String,
-        directPeers: Map<String, String>
+        directPeers: Map<String, String>,
+        collected: List<CarryParcel>
     ): List<MlsEnvelope> {
-        val bridge = carry(context) ?: return emptyList()
         val own = session.identity().fingerprint
-        return bridge.drainInbound().mapNotNull { parcel ->
+        val parcels = carry(context)?.drainInbound().orEmpty() + collected
+        return parcels.distinctBy { it.id }.mapNotNull { parcel ->
             directPeers.entries.firstOrNull { (_, fingerprint) -> parcel.isFor(fingerprint, own) }
                 ?.let { (peer, fingerprint) ->
                     MlsEnvelope.create(
@@ -311,6 +318,57 @@ internal class SecureTextTransportImpl(
                         senderFingerprint = fingerprint
                     )
                 }
+        }
+    }
+
+    private fun <T> atCarryDoor(nothing: T, visit: () -> T): T {
+        if (clock() < carryDoorRetryAt) return nothing
+        return try {
+            visit()
+        } catch (error: Exception) {
+            // Never holds up ordinary messages. Whatever was missed is still there next time.
+            if (error is RelayHttpException && error.status == 404) {
+                carryDoorRetryAt = clock() + NO_CARRY_DOOR_RETRY_MS
+            }
+            nothing
+        }
+    }
+
+    /**
+     * Messages for this phone that somebody else handed in. This works in every build and on
+     * every route setting: it only uses the internet, and only the sender needed a carrier.
+     */
+    private fun collectFromRelay(handle: String, directPeers: Map<String, String>): List<CarryParcel> {
+        val from = collectFrom(directPeers)
+        if (from.isEmpty()) return emptyList()
+        return atCarryDoor(emptyList()) {
+            relay.collect(handle, from).mapNotNull { CarryParcel.parse(it) }
+        }
+    }
+
+    private fun collectFrom(directPeers: Map<String, String>): List<String> =
+        directPeers.values.distinct().take(RelayApi.MAX_COLLECT_FROM)
+
+    /** Hands in what this phone carried for other people. They need not know each other. */
+    private fun handInCarried(
+        context: Context,
+        session: MlsMessaging,
+        handle: String,
+        directPeers: Map<String, String>
+    ) {
+        val bridge = carry(context) ?: return
+        val own = session.identity().fingerprint
+        val waiting = bridge.toHandIn(CarryParcel.dayOf(clock()))
+            .filter { parcel -> directPeers.values.none { parcel.isFor(it, own) } }
+            .chunked(RelayApi.MAX_HAND_IN)
+            .take(if (InternetRoute.light) 1 else HAND_IN_BATCHES)
+        atCarryDoor(Unit) {
+            for (batch in waiting) {
+                val answers = relay.handIn(handle, batch.map { it.bytes })
+                val done = batch.zip(answers).filter { it.second == HandIn.DONE }.map { it.first.id }
+                bridge.handedIn(done)
+                if (done.isEmpty()) break
+            }
         }
     }
 
@@ -500,6 +558,12 @@ internal class SecureTextTransportImpl(
                     )
                 }
                 topUpKeyPackages(context, session, normalized)
+                val online = syncError == null
+                val collected = if (online) {
+                    collectFromRelay(normalized, directPeerFingerprints)
+                } else {
+                    emptyList()
+                }
                 val incoming = ArrayList<Pair<RelayEnvelopeRow, MlsEnvelope>>()
                 val fingerprintForWelcome = HashMap<String, String>()
                 for (row in relayRows) {
@@ -564,7 +628,9 @@ internal class SecureTextTransportImpl(
                     }
                     loraIncoming.add(envelope)
                 }
-                loraIncoming.addAll(carriedToMe(context, session, normalized, directPeerFingerprints))
+                loraIncoming.addAll(
+                    carriedToMe(context, session, normalized, directPeerFingerprints, collected)
+                )
                 if (incoming.isNotEmpty() || loraIncoming.isNotEmpty()) {
                     try {
                         val newChats = incoming.count { it.second.kind == MlsEnvelope.KIND_WELCOME }
@@ -635,6 +701,17 @@ internal class SecureTextTransportImpl(
                         if (loraIncoming.isNotEmpty()) SecureTextLoRaBridge.requeue(loraIncoming)
                         syncError = "Could not decrypt messages from the secure messaging service."
                     }
+                    if (syncError == null && collected.isNotEmpty()) {
+                        // Anything that did not open is junk with a copied label, or a repeat.
+                        // Letting it go keeps it from hiding real messages behind it.
+                        atCarryDoor(Unit) {
+                            relay.collected(
+                                normalized,
+                                collectFrom(directPeerFingerprints),
+                                collected.map { it.id }.distinct()
+                            )
+                        }
+                    }
                     try {
                         for ((row, envelope) in incoming) {
                             if (envelope.id in acceptedIds) {
@@ -692,6 +769,7 @@ internal class SecureTextTransportImpl(
                         syncError = "Messages are queued on this phone. Delivery could not be confirmed yet."
                     }
                 }
+                if (online) handInCarried(context, session, normalized, directPeerFingerprints)
                 val uniquePaired = paired.distinctBy { it.handle.lowercase() to it.fingerprint }
                 val statuses = session.messageStatuses().map {
                     SecureTextStatus(it.envelopeId, stateName(it.state))

@@ -24,6 +24,9 @@ class Mailbag(
     private val carried = LinkedHashMap<String, CarryParcel>()
     private val seen = LinkedHashSet<String>()
 
+    /** Carried parcels already handed in to the relay. Still passed on phone to phone. */
+    private val handedIn = LinkedHashSet<String>()
+
     /** Goes up whenever there is something new to pass on. */
     @Volatile
     var version = 0L
@@ -88,6 +91,19 @@ class Mailbag(
     @Synchronized
     fun carriedParcels(): List<CarryParcel> = carried.values.toList()
 
+    /** Parcels carried for other people that have not been handed in yet, oldest first. */
+    @Synchronized
+    fun toHandIn(today: Int): List<CarryParcel> {
+        dropExpired(today)
+        return carried.values.filter { it.id !in handedIn }
+    }
+
+    @Synchronized
+    fun markHandedIn(ids: Collection<String>) {
+        handedIn.addAll(ids)
+        handedIn.retainAll(carried.keys)
+    }
+
     /** Everything needed to carry on after the app has been closed. */
     @Synchronized
     fun encode(): ByteArray {
@@ -103,6 +119,9 @@ class Mailbag(
             }
             out.writeInt(seen.size)
             seen.forEach { out.writeUTF(it) }
+            val handed = handedIn.filter { it in carried }
+            out.writeInt(handed.size)
+            handed.forEach { out.writeUTF(it) }
         }
         return bytes.toByteArray()
     }
@@ -113,7 +132,8 @@ class Mailbag(
         clear()
         return try {
             DataInputStream(ByteArrayInputStream(saved)).use { input ->
-                if (input.readByte().toInt() != FORMAT) throw IOException("unknown format")
+                val format = input.readByte().toInt()
+                if (format !in OLDEST_FORMAT..FORMAT) throw IOException("unknown format")
                 for ((group, limit) in listOf(own to maxOwn, carried to maxCarried)) {
                     val count = input.readInt()
                     if (count !in 0..limit) throw IOException("bad count")
@@ -126,6 +146,11 @@ class Mailbag(
                 val count = input.readInt()
                 if (count !in 0..MAX_SEEN) throw IOException("bad count")
                 repeat(count) { seen.add(input.readUTF()) }
+                if (format >= FORMAT) {
+                    val handed = input.readInt()
+                    if (handed !in 0..maxCarried) throw IOException("bad count")
+                    repeat(handed) { handedIn.add(input.readUTF()) }
+                }
             }
             version++
             true
@@ -143,6 +168,7 @@ class Mailbag(
         own.clear()
         carried.clear()
         seen.clear()
+        handedIn.clear()
     }
 
     private fun dropExpired(today: Int) {
@@ -158,7 +184,10 @@ class Mailbag(
     companion object {
         private const val MAX_SEEN = 4000
         private const val MAX_SEEN_SENT = 1000
-        private const val FORMAT = 1
+        private const val FORMAT = 2
+
+        /** Saved before parcels could be handed in to the relay. */
+        private const val OLDEST_FORMAT = 1
 
         /** Eight bytes is plenty to tell parcels apart and halves what phones must swap. */
         fun shortId(id: String): String = id.take(16)

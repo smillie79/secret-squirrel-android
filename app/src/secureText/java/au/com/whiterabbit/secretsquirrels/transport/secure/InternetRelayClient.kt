@@ -2,6 +2,7 @@ package au.com.whiterabbit.secretsquirrels.transport.secure
 
 import au.com.whiterabbit.secretsquirrels.identity.IdentityKeyStore
 import au.com.whiterabbit.secretsquirrels.security.CertificatePinner
+import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -26,6 +27,15 @@ internal data class RelayEnvelopeRow(
     val senderFingerprint: String = ""
 )
 
+/** What the relay did with one parcel handed in for somebody else. */
+internal enum class HandIn {
+    /** The relay has it, or it was already delivered. No need to hand it in again. */
+    DONE,
+
+    /** No room just now. Keep it and try again later. */
+    LATER
+}
+
 /** Narrow relay API so transport logic can be exercised with a local fake in tests. */
 internal interface RelayApi {
     fun health(handle: String)
@@ -36,7 +46,25 @@ internal interface RelayApi {
     fun ack(handle: String, id: String)
     fun registerPush(handle: String, pushToken: String)
     fun syncBlocks(handle: String, blockedHandles: List<String>)
+
+    /** Hands in sealed parcels this phone carried for other people. One answer each, in order. */
+    fun handIn(handle: String, parcels: List<ByteArray>): List<HandIn> =
+        parcels.map { HandIn.LATER }
+
+    /** Parcels from these people that somebody else handed in for this phone. */
+    fun collect(handle: String, fromFingerprints: List<String>): List<ByteArray> = emptyList()
+
+    /** Confirms that collected parcels are safely stored here, so the relay can let them go. */
+    fun collected(handle: String, fromFingerprints: List<String>, parcelIds: List<String>) = Unit
+
     fun cancel()
+
+    companion object {
+        /** Limits set by the relay. */
+        const val MAX_HAND_IN = 10
+        const val MAX_COLLECT_FROM = 40
+        const val MAX_COLLECTED = 100
+    }
 }
 
 class RelayHttpException(val status: Int, val error: String) : IOException(error)
@@ -222,6 +250,49 @@ internal class InternetRelayClient(
         if (!response.optBoolean("ok", false)) {
             throw IOException("Relay rejected block sync")
         }
+    }
+
+    override fun handIn(handle: String, parcels: List<ByteArray>): List<HandIn> {
+        require(parcels.size in 1..RelayApi.MAX_HAND_IN) { "Invalid parcel count" }
+        val array = JSONArray()
+        parcels.forEach { array.put(Base64.encodeToString(it, Base64.NO_WRAP)) }
+        val results = call(handle, "carry_put", JSONObject().put("parcels", array))
+            .optJSONArray("results")
+        if (results == null || results.length() != parcels.size) {
+            throw IOException("Relay returned an invalid hand-in answer")
+        }
+        return parcels.indices.map { index ->
+            // "bad" is final too: the relay will never accept it, so stop offering it.
+            if (results.optString(index) in setOf("taken", "known", "bad")) HandIn.DONE else HandIn.LATER
+        }
+    }
+
+    override fun collect(handle: String, fromFingerprints: List<String>): List<ByteArray> {
+        val rows = call(handle, "carry_get", JSONObject().put("from", fingerprints(fromFingerprints)))
+            .optJSONArray("parcels") ?: return emptyList()
+        return (0 until rows.length()).mapNotNull { index ->
+            runCatching { Base64.decode(rows.optString(index), Base64.NO_WRAP) }.getOrNull()
+        }
+    }
+
+    override fun collected(handle: String, fromFingerprints: List<String>, parcelIds: List<String>) {
+        require(parcelIds.size in 1..RelayApi.MAX_COLLECTED && parcelIds.all { RELAY_ID.matches(it) }) {
+            "Invalid parcel ids"
+        }
+        val ids = JSONArray()
+        parcelIds.forEach { ids.put(it) }
+        call(
+            handle,
+            "carry_ack",
+            JSONObject().put("from", fingerprints(fromFingerprints)).put("ids", ids)
+        )
+    }
+
+    private fun fingerprints(values: List<String>): JSONArray {
+        require(values.size in 1..RelayApi.MAX_COLLECT_FROM && values.all { FINGERPRINT.matches(it) }) {
+            "Invalid fingerprints"
+        }
+        return JSONArray().also { array -> values.forEach { array.put(it) } }
     }
 
     override fun cancel() {

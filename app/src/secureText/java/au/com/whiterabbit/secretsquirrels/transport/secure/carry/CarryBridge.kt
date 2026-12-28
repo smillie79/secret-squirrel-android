@@ -66,6 +66,16 @@ class CarryBridge(val bag: Mailbag = Mailbag(), private val store: BagStore? = n
         return fresh.size
     }
 
+    /** Parcels carried for other people that the relay has not had from this phone yet. */
+    fun toHandIn(today: Int): List<CarryParcel> = if (allowed()) bag.toHandIn(today) else emptyList()
+
+    @Synchronized
+    fun handedIn(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        bag.markHandedIn(ids)
+        save()
+    }
+
     fun drainInbound(): List<CarryParcel> = synchronized(inbound) {
         inbound.toList().also { inbound.clear() }
     }
