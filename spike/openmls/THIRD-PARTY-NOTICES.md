@@ -7395,3 +7395,11 @@ as this file.
 Commercial support may be available, please e-mail
 twall[at]users[dot]sf[dot]net.
 ```
+
+---
+
+## WebRTC (calls, from 0.5.0)
+
+`io.github.webrtc-sdk:android` 144.7559.09, prebuilt from Google's WebRTC (BSD 3-Clause,
+Copyright the WebRTC project authors). Copy the licence and patent grant from
+<https://webrtc.org/support/license> into the shipped notices before release.

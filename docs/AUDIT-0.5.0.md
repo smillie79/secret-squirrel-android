@@ -104,6 +104,10 @@ Update them when OpenMLS allows it.
 | Relay, on SQLite and on rqlite | 39 of 39 on each |
 | Update from 0.4.9 with chats and a group already on the phone | Passed, one phone first and then all |
 
+## Added after this review
+
+Photos, files, voice notes and calls were added the same day, by the same reviewer, and are **not** covered above. They have tests, but nobody has reviewed them. An outside review should include `attachments/`, `calling/`, `transport/secure/calls/` and the relay's `file_*` and `turn` requests.
+
 ## Not covered
 
 - The screens were not run or seen. They were not compiled here either, so the project's own build must pass first.

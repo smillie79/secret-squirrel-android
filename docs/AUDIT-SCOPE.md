@@ -19,6 +19,8 @@ OpenMLS (RFC 9420), SQLCipher, tor-android, TLS and the Android Keystore. How we
 | Storage on the phone | `vault/`, `MlsKeystore.kt` | Vault key, PIN (6 digits, PBKDF2 310,000), Keystore wrapping, and what someone holding the phone can do. |
 | Carried messages | `carry/CarryParcel.kt`, `Mailbag.kt` | Labels are worked out from public fingerprints. What can a carrier, a crowd of accounts or the relay learn or block? |
 | Relay requests | `InternetRelayClient.kt`, and the relay (separate, available on request) | Signing, replay, who may collect carried messages. |
+| Photos, files, voice notes | `attachments/SharedFile.kt`, `messaging/MessageBody.kt`, relay `file_*` | Can the relay, or a contact with a changed app, read, swap or misuse one? |
+| Calls | `calling/`, `transport/secure/calls/`, relay `turn` | Can anyone but a friend make a phone ring, listen, or learn an address before the call is answered? |
 | Nearby and LoRa | `NearbyCrypto.kt`, `lora/` | What is visible over the air. |
 
 ## Tor (Top Secret)

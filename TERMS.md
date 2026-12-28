@@ -19,9 +19,10 @@ By installing or using Secret Squirrel you agree to these terms.
   sends relay and directory traffic through Tor when turned on (off by default); LoRa radio text delivery is a testing slice; the HF
   experimental transport is **withheld from release** because encrypted payload delivery
   has not demonstrated sufficient reliability under test conditions.
-- Not connected in this release: encrypted attachments, voice-note
-  sending over the relay, peer-to-peer calls and abuse-report
-  transmission. Reports prepared in this build remain on the phone and are not
+- Photos, voice notes and files up to 20 MB each, and one-to-one voice and video calls with
+  screen sharing, between Secret Squirrel users. Calls need a normal internet connection and
+  are off while Top Secret is on.
+- Not connected in this release: abuse-report transmission. Reports prepared in this build remain on the phone and are not
   transmitted. Blocked accounts sync to the relay and are enforced there.
 - The older 0.2.8 build is a frozen local-only preview without a message relay; it is not
   the current production release.
@@ -45,8 +46,7 @@ By installing or using Secret Squirrel you agree to these terms.
   optional avatar are labels and do not prove who someone is. What you write or send can
   identify you.
 - **Friends only is on by default.** Only contacts you add as friends or people who
-  accept your active invite link can start a chat with you (calls are not connected in
-  this release). Discovery switches only make you findable and do not override Friends
+  accept your active invite link can start a chat or call with you. Discovery switches only make you findable and do not override Friends
   only. Invite links expire after 7 days and can be revoked and replaced. Friends only
   and invite expiry are enforced in the app; synced block lists are enforced by the relay.
 - **Discovery is opt-in.** You control whether your display name, phone, email or
@@ -67,9 +67,14 @@ By installing or using Secret Squirrel you agree to these terms.
   opaque ciphertext envelopes, key packages, handles and MLS fingerprints, expires them
   after 7 days (or on acknowledgement or unregister), and does not receive plaintext or
   MLS keys. Secret Squirrel does not keep a server-side chat archive and never records
-  calls; calls are not connected in this release.
-- **Limits in this release:** encrypted messaging is text only (photos, files and voice
-  notes are not sent over encrypted messaging yet). One-to-one and group chats up to 16
+  calls.
+- Photos, voice notes and files are encrypted on the sender's phone with a key of their own.
+  The key travels inside the encrypted message. The relay holds the locked file until it is
+  collected, or for 7 days.
+- Calls are encrypted from phone to phone. Anyone who can see your screen while you share it
+  sees what is on it.
+- **Secret Squirrel is not for emergency calls.** It cannot call 000 or any phone number.
+- **Limits in this release:** one-to-one and group chats up to 16
   members are supported, with a maximum of 32 encrypted chats per identity. Group
   membership changes use MLS proposals and commits; removing a member rotates the group
   epoch so the removed member cannot read later messages. Deleting a message or

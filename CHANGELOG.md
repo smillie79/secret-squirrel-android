@@ -10,6 +10,9 @@ What changed in each version, newest first. For what the app does today, see the
 - **Phone-to-satellite data (Android 16+, needs testing).** The app declares itself ready for satellite data, sends waiting messages as soon as any connection appears, and does less on a satellite connection. Push wakes only arrive over satellite if the server sets `"bandwidth_constrained_ok": true` in the message's `android` block. Whether a carrier lets the app through is up to the carrier.
 - **An open chat refreshes** when a background sync brings in a message.
 - **Top Secret sends relay and directory traffic through Tor.** No direct fallback. Off by default; needs testing on phones and against the live relay.
+- **Photos, files and voice notes**, up to 20 MB each, in private chats and groups. Take a photo, pick from the gallery, or choose any file. Each is locked on the phone before it is uploaded. Photos lose their location data first. Needs the matching relay update.
+- **Voice and video calls with screen sharing**, one to one. Encrypted from phone to phone. Calls ring with the app closed, and carry on through a change of network. The camera or screen can be turned on part way through. **Calls between different networks need the call relay (TURN) set up**; until then they work on the same Wi-Fi. See `docs/TURN.md`.
+- **Hide my address in calls**, off by default, sends calls through the call relay only.
 - **Phone-to-phone carrying over Bluetooth, test builds only** (`-PssCarry=true`, Android 12+). When a message cannot go out, nearby phones carry it, sealed, until one meets the person it is for. New links plug in through `CarryLink` and `CarrySession`. The code, service and permissions are absent from normal builds.
 - **Messages somebody else carried are collected from the relay**, in every production-profile build. A carrying phone hands them in when it finds internet. Handing in is in test builds only.
 - **The unfinished Comsend link is gone.** You can no longer add a Comsend contact or turn on Comsend discovery; neither was ever connected. Ones already saved stay readable.
@@ -19,7 +22,7 @@ What changed in each version, newest first. For what the app does today, see the
 - **Strangers cannot fill your mailbox.** A little post from people you have not added may wait; the rest is let go. Needs the matching relay update.
 - **Taken single-use keys are replaced on the next sync**, using the relay's own count.
 - **Only a group's owner can change it, and every phone now checks.** Before, only the sending app did.
-- Phones still on 0.4.9 keep the limit of 8, so update both sides before testing.
+- Phones still on 0.4.9 show "Update Secret Squirrel to open it", with some code under it, for files and calls. They keep the limit of 8, so update both sides before testing.
 
 ## 0.4.9
 
