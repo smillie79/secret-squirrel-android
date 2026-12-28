@@ -16,7 +16,8 @@ import java.io.IOException
 class Mailbag(
     private val maxCarried: Int = 500,
     private val maxOwn: Int = 100,
-    private val maxPerTag: Int = 20,
+    /** One direction between two people for one day, receipts included. */
+    private val maxPerTag: Int = 60,
     val maxPerMeeting: Int = 100
 ) {
     private val own = LinkedHashMap<String, CarryParcel>()
