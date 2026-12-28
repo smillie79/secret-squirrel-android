@@ -22,12 +22,8 @@ and media code is written.
 > where they differ. The remaining screen specifications S01–S30 still govern the
 > screens and states that have not yet been drawn; open reconciliation items remain for
 > the next design pass. Screen implementations extend the avatar system with uploaded
-> photos (512 px centre-cropped JPEG, encrypted at rest). Comsend mixed chats are never
-> presented as private: adding a Comsend contact, accepting a mixed chat or enabling
-> Comsend discovery requires a plain "not end-to-end encrypted / Comsend keeps a record"
-> confirmation; active mixed chats show **"Not private · recorded by Comsend"** in the
-> header and contact rows. No anonymity promise is made; full notices live at
-> comsend.com.au/secret-squirrel/. Friends only is on by default in Settings → Privacy
+> photos (512 px centre-cropped JPEG, encrypted at rest). There is no way
+> to add or message a Comsend contact; ones saved by 0.4.9 or earlier are read-only. Friends only is on by default in Settings → Privacy
 > & security; contact rows show Friend / Invited / "Friends only · can't connect";
 > Contact settings has a Friend switch and the Invite screen shows an expiring,
 > revocable invite link with Copy/Share/Revoke controls.

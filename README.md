@@ -25,7 +25,6 @@ Private, end-to-end encrypted text messaging for Android. One-to-one and group c
 | Voice and video calls | Not connected. The buttons are hidden. |
 | Top Secret (Tor) | The switch starts Tor and shows its status, but messages still take the normal internet route. **It does not hide your IP address.** |
 | Reporting abuse | Reports stay on your phone and aren't sent to anyone. Blocking does work. |
-| Chats with Comsend users | Not connected. Nothing is sent to Comsend. See [below](#comsend-chats). |
 | HF radio | Not in the app. See [HF transport](docs/HF-TRANSPORT.md). |
 
 ## Known problems in 0.4.9
@@ -81,11 +80,11 @@ Found a problem? See [SECURITY.md](SECURITY.md).
 
 The longer plan is in the [roadmap](docs/ROADMAP-TO-SIGNAL.md). Past versions are in the [changelog](CHANGELOG.md).
 
-## Comsend chats
+## Comsend and Anonymouse
 
-Comsend is a separate app from the same developer. A link between the two is planned but **isn't connected, so nothing goes to Comsend today**.
+[Comsend](https://comsend.com.au/) is a separate app from the same developer, and it keeps records. Secret Squirrel does not connect to Comsend, and there are no plans to add a connection. Nothing is sent to Comsend.
 
-If it's switched on later, it will be your choice for each contact. Those chats would not be end-to-end encrypted, Comsend would keep a record of them, and the app would warn you first and label the chat. See the [Comsend chats notice](https://comsend.com.au/secret-squirrel/comsend-mixed-chats/).
+Anonymouse is planned as a separate app that could pass messages between the two. It is not part of Secret Squirrel, and is not available today. Anything passed on to Comsend would leave Secret Squirrel's end-to-end encryption and be recorded by Comsend.
 
 ## Build and checks
 

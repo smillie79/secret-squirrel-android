@@ -195,8 +195,8 @@ class ModelsTest {
     fun vaultRoundTripsThroughJson() {
         val data = VaultData(
             identity = Identity(handle = "#pinkelephant", displayName = "Ian", avatar = "ss_shadow", fingerprint = "ab".repeat(32), phone = "+61 400 000 000", email = "ian@example.com", createdAt = 123L, avatarMediaId = "avatar-media"),
-            settings = SettingsState(onboardingDone = true, appLockEnabled = true, pinSalt = "salt", pinHash = "hash", discoverName = true, discoverComsend = true, friendsOnly = false),
-            contacts = mutableListOf(Contact(handle = "#blueotter", displayName = "Blue", verified = true, avatarMediaId = "contact-media", platform = "comsend", comsendWarningAcknowledged = true, isFriend = false, invited = true)),
+            settings = SettingsState(onboardingDone = true, appLockEnabled = true, pinSalt = "salt", pinHash = "hash", discoverName = true, friendsOnly = false),
+            contacts = mutableListOf(Contact(handle = "#blueotter", displayName = "Blue", verified = true, avatarMediaId = "contact-media", platform = "comsend", isFriend = false, invited = true)),
             chats = mutableListOf(
                 Chat(
                     contactId = "c1",
@@ -218,14 +218,13 @@ class ModelsTest {
         assertEquals("Ian", restored.identity.displayName)
         assertTrue(restored.settings.appLockEnabled)
         assertTrue(restored.settings.discoverName)
-        assertTrue(restored.settings.discoverComsend)
         assertFalse(restored.settings.friendsOnly)
         assertEquals("avatar-media", restored.identity.avatarMediaId)
         assertEquals("#blueotter", restored.contacts[0].handle)
         assertTrue(restored.contacts[0].verified)
         assertEquals("contact-media", restored.contacts[0].avatarMediaId)
         assertEquals("comsend", restored.contacts[0].platform)
-        assertTrue(restored.contacts[0].comsendWarningAcknowledged)
+        assertTrue(restored.contacts[0].isComsend())
         assertFalse(restored.contacts[0].isFriend)
         assertTrue(restored.contacts[0].invited)
         assertEquals("cd".repeat(16), restored.invites[0].token)
@@ -242,18 +241,25 @@ class ModelsTest {
     }
 
     @Test
-    fun comsendDisclosureStatesRecordingAndDoesNotPromiseAnonymity() {
-        assertTrue(ComsendDisclosure.WARNING.contains("not end-to-end encrypted"))
-        assertTrue(ComsendDisclosure.WARNING.contains("keeps a record of everything you send"))
-        assertEquals("Not private · recorded by Comsend", ComsendDisclosure.HEADER)
-        assertTrue(ComsendDisclosure.WITHHELD.contains("does not send Comsend"))
-        assertFalse(ComsendDisclosure.WARNING.contains("anonymous"))
-        assertFalse(ComsendDisclosure.WITHHELD.contains("anonymous"))
-        assertTrue(ComsendDisclosure.TERMS_URL.startsWith("https://secret.comsend.com.au/"))
-        assertTrue(ComsendDisclosure.PRIVACY_URL.startsWith("https://secret.comsend.com.au/"))
+    fun contactsAndSettingsSavedWithTheOldComsendFieldsStillOpen() {
+        val contact = Contact.fromJson(
+            JSONObject().put("displayName", "a@example.com").put("platform", "comsend")
+                .put("comsendWarningAcknowledged", true)
+        )
+        assertTrue(contact.isComsend())
+        assertFalse(contact.toJson().has("comsendWarningAcknowledged"))
+        val settings = SettingsState.fromJson(JSONObject().put("discoverComsend", true).put("discoverName", true))
+        assertTrue(settings.discoverName)
+        assertFalse(settings.toJson().has("discoverComsend"))
+        assertTrue(OldComsendContact.NOTE.contains("does not connect to Comsend"))
+    }
+
+    @Test
+    fun policyLinksUseTheSecretSquirrelSite() {
+        for (url in listOf(PolicyLinks.HUB, PolicyLinks.TERMS, PolicyLinks.PRIVACY, PolicyLinks.SECURITY)) {
+            assertTrue(url.startsWith("https://secret.comsend.com.au/"))
+        }
         assertFalse(SettingsState.fromJson(JSONObject()).termsAccepted)
-        assertTrue(ComsendDisclosure.POLICY_HUB.startsWith("https://secret.comsend.com.au/"))
-        assertTrue(ComsendDisclosure.SECURITY_URL.startsWith("https://secret.comsend.com.au/"))
     }
 
     @Test

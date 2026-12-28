@@ -197,7 +197,7 @@ internal fun MainActivity.chatRow(chat: Chat, contact: Contact): LinearLayout {
         }
         middle.addView(nameRow)
         if (contact.isComsend()) {
-            middle.addView(Ui.text(this, ComsendDisclosure.HEADER, 11f, Ui.color(this, R.color.ss_warning), bold = true).apply {
+            middle.addView(Ui.text(this, OldComsendContact.LABEL, 11f, Ui.color(this, R.color.ss_warning), bold = true).apply {
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
             })
@@ -245,7 +245,7 @@ internal fun MainActivity.lastMessagePreview(chat: Chat): String {
     }
 
 internal fun MainActivity.showComposeMenu() {
-        val options = arrayOf("New group", "Share my code", "Find someone", "Scan a code", "Contacts", "New local contact", "New Comsend contact")
+        val options = arrayOf("New group", "Share my code", "Find someone", "Scan a code", "Contacts", "New local contact")
         val dialog = AlertDialog.Builder(this)
             .setTitle("New chat")
             .setItems(options) { _, which ->
@@ -256,22 +256,9 @@ internal fun MainActivity.showComposeMenu() {
                     3 -> startCodeScan()
                     4 -> navigate(Dest.Contacts)
                     5 -> navigate(Dest.ContactEdit(null))
-                    6 -> showComsendContactDialog()
                 }
             }
             .create()
-        Ui.secureDialog(this, dialog)
-    }
-
-internal fun MainActivity.confirmComsendMixedChat(onCancel: (() -> Unit)? = null, onContinue: () -> Unit) {
-        val dialog = AlertDialog.Builder(this)
-            .setTitle(ComsendDisclosure.TITLE)
-            .setMessage(ComsendDisclosure.WARNING + "\n\n" + ComsendDisclosure.WITHHELD)
-            .setPositiveButton("I understand — continue") { _, _ -> onContinue() }
-            .setNegativeButton("Cancel") { _, _ -> onCancel?.invoke() }
-            .setOnCancelListener { onCancel?.invoke() }
-            .create()
-        dialog.setCanceledOnTouchOutside(false)
         Ui.secureDialog(this, dialog)
     }
 
@@ -320,55 +307,6 @@ internal fun MainActivity.revokeAndReplaceInvite() {
         save()
         Ui.toast(this, "Old invite revoked. A new 7-day invite is ready.")
         render()
-    }
-
-internal fun MainActivity.showComsendContactDialog() {
-        val input = Ui.editText(this, "Comsend email or phone")
-        val wrap = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), 0)
-            addView(input)
-        }
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Add Comsend contact")
-            .setMessage("Enter the email address or phone number a Comsend user has shared with you. Nothing is sent until the Comsend bridge is connected.")
-            .setView(wrap)
-            .setPositiveButton("Continue") { _, _ ->
-                val raw = input.text.toString().trim()
-                if (raw.isEmpty()) {
-                    Ui.toast(this, "Enter an email address or phone number.")
-                    return@setPositiveButton
-                }
-                val email = if (raw.contains("@")) raw else ""
-                val phone = if (email.isBlank()) raw else ""
-                if (email.isNotBlank() && !Handles.isValidEmail(email)) {
-                    Ui.toast(this, "That email address does not look right.")
-                    return@setPositiveButton
-                }
-                if (phone.isNotBlank() && !Handles.isValidPhone(phone)) {
-                    Ui.toast(this, "That phone number does not look right.")
-                    return@setPositiveButton
-                }
-                confirmComsendMixedChat {
-                    val contact = Contact(
-                        displayName = raw,
-                        handle = "",
-                        phone = phone,
-                        email = email,
-                        avatar = "ss_pip",
-                        discoveredVia = "comsend",
-                        localOnly = true,
-                        platform = "comsend",
-                        comsendWarningAcknowledged = true
-                    )
-                    data.contacts.add(contact)
-                    save()
-                    navigate(Dest.FirstContact(contact.id))
-                }
-            }
-            .setNegativeButton("Cancel", null)
-            .create()
-        Ui.secureDialog(this, dialog)
     }
 
 internal fun MainActivity.showChatListMenu(chat: Chat, contact: Contact) {
@@ -471,7 +409,7 @@ internal fun MainActivity.renderChat(chatId: String): LinearLayout {
         }
         info.addView(nameRow)
         if (contact.isComsend()) {
-            info.addView(Ui.text(this, ComsendDisclosure.HEADER, 11f, Ui.color(this, R.color.ss_warning), bold = true).apply {
+            info.addView(Ui.text(this, OldComsendContact.LABEL, 11f, Ui.color(this, R.color.ss_warning), bold = true).apply {
                 maxLines = 2
             })
         } else {
@@ -545,6 +483,14 @@ internal fun MainActivity.renderChat(chatId: String): LinearLayout {
                 }.apply { layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) } })
             }
             root.addView(blockedCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                setMargins(dp(12), 0, dp(12), dp(12))
+            })
+        } else if (contact.isComsend()) {
+            val oldContactCard = Ui.card(this, 12).apply {
+                addView(Ui.body(self, OldComsendContact.LABEL, 14f))
+                addView(Ui.muted(self, OldComsendContact.NOTE, 12f))
+            }
+            root.addView(oldContactCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 setMargins(dp(12), 0, dp(12), dp(12))
             })
         } else if (!isConnectionAllowed(contact)) {
@@ -1076,7 +1022,7 @@ internal fun MainActivity.stopPlayback() {
 
 internal fun MainActivity.showChatMenu(chat: Chat, contact: Contact) {
         val options = arrayOf(
-            if (contact.isComsend()) "Comsend details" else "Verify safety number",
+            if (contact.isComsend()) "About this contact" else "Verify safety number",
             "Disappearing messages",
             if (chat.muted) "Unmute notifications" else "Mute notifications",
             "Report abuse",

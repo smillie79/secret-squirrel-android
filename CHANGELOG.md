@@ -12,6 +12,8 @@ What changed in each version, newest first. For what the app does today, see the
 - **Top Secret sends relay and directory traffic through Tor.** No direct fallback. Off by default; needs testing on phones and against the live relay.
 - **Phone-to-phone carrying over Bluetooth, test builds only** (`-PssCarry=true`, Android 12+). When a message cannot go out, nearby phones carry it, sealed, until one meets the person it is for. New links plug in through `CarryLink` and `CarrySession`. The code, service and permissions are absent from normal builds.
 - **Messages somebody else carried are collected from the relay**, in every production-profile build. A carrying phone hands them in when it finds internet. Handing in is in test builds only.
+- **The unfinished Comsend link is gone.** You can no longer add a Comsend contact or turn on Comsend discovery; neither was ever connected. Ones already saved stay readable.
+- **The terms and privacy text inside the app is up to date.** It still said you could only have one encrypted contact.
 - Phones still on 0.4.9 keep the limit of 8, so update both sides before testing.
 
 ## 0.4.9

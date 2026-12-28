@@ -1,13 +1,12 @@
 # Secret Squirrel — Privacy policy
 
-**Last updated:** 26 December 2026 (version 0.4.9 (31))
+**Last updated:** 28 December 2026 (version 0.5.0 (32))
 **Canonical public version:** https://secret.comsend.com.au/privacy/
 
 Secret Squirrel is a separate, local-first private messaging app from White Rabbit
 Project (trading as Comsend), Cairns, Queensland, Australia. This policy explains what
-the app stores, what it does not collect, what the Secret Squirrel directory and
-nearby discovery receive, and the one place where message content can leave Secret
-Squirrel's end-to-end protection: optional mixed chats with Comsend users.
+the app stores, what it does not collect, and what the Secret Squirrel directory, relay
+and nearby discovery receive.
 
 ## 1. Summary
 
@@ -32,10 +31,9 @@ Squirrel's end-to-end protection: optional mixed chats with Comsend users.
 - **Keys are swapped when a contact is added.** Adding a contact with a handle sends them an
   encrypted chat invitation straight away, so the relay learns of the contact at that point
   instead of at the first message. Blocked and phone-only contacts are not included.
-- **Reports stay on the phone.** Abuse-report transmission is not connected in 0.4.x; blocked
+- **Reports stay on the phone.** Abuse-report transmission is not connected; blocked
   accounts sync to the relay so relay-enforced block lists can reject new envelopes.
-- **Mixed Comsend chats are not private from Comsend.** Chats with Comsend users are not
-  end-to-end encrypted and Comsend keeps a record of everything you send. See section 5.
+- **Nothing is sent to Comsend.** Secret Squirrel does not connect to it. See section 5.
 
 ## 2. What Secret Squirrel stores on this phone
 
@@ -69,6 +67,14 @@ Squirrel's end-to-end protection: optional mixed chats with Comsend users.
   queries and request bodies are not logged or stored by the directory service or recorded
   by its edge proxy; the proxy logs only a redacted placeholder, status and byte count
   without the query or client IP.
+- **Messages carried by other phones.** When somebody has no signal, another phone may carry
+  their sealed message and hand it to the relay. The relay stores it by a label that changes
+  daily, with no names, plus a daily keyed hash of who handed it in, used only to limit
+  flooding. Collecting it blanks the message. The relay knows registered key fingerprints, so
+  it could work out which two people a label belongs to; it does not store that. In memory
+  only, it notes which account asked about which labels so it can wake the right phone.
+  Deleting your identity cannot find carried messages still waiting; they expire within
+  about 9 days.
 - Where the LoRa radio route is selected, transmissions are local broadcasts: nearby
   listeners can observe timing, size, node identifiers and the MLS envelope header (handles,
   message id, kind and identity epoch) in clear, while the message payload stays MLS
@@ -77,7 +83,7 @@ Squirrel's end-to-end protection: optional mixed chats with Comsend users.
 ## 4. Optional profile details and discovery switches
 
 You may optionally add a phone number or email to your profile. They stay encrypted on the
-phone. Discovery switches (display name, phone, email, nearby and Comsend discovery) are
+phone. Discovery switches (display name, phone, email and nearby) are
 off by default. The Secret Squirrel directory is connected for people search; turning a
 discovery switch on shares only that field as described in section 4b.
 
@@ -153,35 +159,20 @@ not use that permission to derive, store or share your location, never requests 
 location, and on Android 12+ uses `BLUETOOTH_SCAN` with `neverForLocation` instead. The app
 does not request contacts permission.
 
-## 5. Comsend mixed chats (not end-to-end encrypted)
+## 5. Comsend
 
-Secret Squirrel users may opt in to mixed chats with Comsend users once the Comsend
-bridge is connected. Those chats are different from Secret Squirrel ↔ Secret Squirrel
-chats:
+Comsend is a separate app that keeps records. Secret Squirrel does not connect to Comsend, and there are no plans to add a connection. Nothing is sent to Comsend. Both apps are
+operated by White Rabbit Project (trading as Comsend).
 
-- **Chats with Comsend users are not end-to-end encrypted. Comsend keeps a record of
-  everything you send**, including messages, photos, files, voice notes and other content
-  in the mixed chat.
-- **We do not send Comsend your own phone number, email address or your other Secret
-  Squirrel chats.**
-- **Do not rely on anonymity in a mixed chat.** What you send can identify you from its
-  content. Your `#handle` is the same across chats, and profile details you share in a
-  mixed chat can identify you. When connected, the Comsend bridge will receive network
-  details such as IP addresses needed to deliver the messages.
-- Mixed Comsend chats are opt-in. The app warns you before adding a Comsend contact or
-  accepting a mixed chat, shows **"Not private · recorded by Comsend"** in the chat
-  header, and repeats the warning on the Comsend discovery switch (off by default).
-- Comsend and Secret Squirrel are operated by White Rabbit Project (trading as Comsend).
-  Comsend keeps its records under the Comsend privacy policy at
-  <https://comsend.com.au/privacy>.
-- The bridge is not connected in 0.4.x; nothing is sent to Comsend.
+Up to version 0.4.9 the app let you save a Comsend contact and turn on a Comsend discovery
+switch. Neither was ever connected. Both have been removed. A Comsend contact you saved
+earlier, and anything you wrote there, stays encrypted on your phone until you delete it.
 
 ## 6. Reports and abuse
 
-Secret Squirrel does not record chats. In 0.4.x an abuse report stays on the phone and is
+Secret Squirrel does not record chats. An abuse report stays on the phone and is
 not transmitted; it blocks the contact locally, and blocks sync to the relay. Report
 transmission, server-side reports and IP recording/restriction are not connected yet.
-Sealed Comsend mixed-chat records are held separately by Comsend.
 
 ## 7. Permissions, exports and backups
 

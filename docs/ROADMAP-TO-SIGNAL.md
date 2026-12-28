@@ -247,8 +247,8 @@ incoming-call test passes; group calling gated behind individual call acceptance
 | Independent infrastructure boundaries | Independent infrastructure boundaries |
 
 A user must never accidentally transition from a private conversation into a recorded
-conversation. Prefer separate applications with an explicitly authorised bridge; mixed
-Comsend chat warnings remain explicit and never claim E2EE.
+conversation. Secret Squirrel has no Comsend connection. If the two are ever linked, it is
+through a separate app (Anonymouse), and never presented as end-to-end encrypted.
 
 ## 8. Sixteen-loop engineering system
 
