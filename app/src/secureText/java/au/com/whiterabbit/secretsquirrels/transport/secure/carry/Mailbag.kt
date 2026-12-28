@@ -38,6 +38,11 @@ class Mailbag(
         while (own.size > maxOwn) own.remove(own.keys.first())
     }
 
+    /** Well-timed parcels from one passing phone that were never stored here before. */
+    @Synchronized
+    fun unseen(parcels: List<CarryParcel>, today: Int): List<CarryParcel> =
+        parcels.take(maxPerMeeting).filter { it.id !in seen && !it.expired(today) }.distinctBy { it.id }
+
     /** Takes parcels from one passing phone. Returns those never seen here before. */
     @Synchronized
     fun accept(parcels: List<CarryParcel>, today: Int): List<CarryParcel> {

@@ -818,9 +818,16 @@ class MlsMessaging(
                                     val updatedLedger = applyReceipt(ledger, control, authHandle,
                                         authFingerprint, result.groupId)
                                     if (updatedLedger == null) {
-                                        rejected.add(RejectedEnvelope(envelope.id, "receipt target mismatch"))
+                                        // For a message since deleted, or not from the person it was
+                                        // sent to. It changes nothing, but it must still be finished
+                                        // with, or the relay hands it back on every sync.
+                                        commit(
+                                            newOutbox = outbox.load(identityEpoch),
+                                            newInbox = remaining,
+                                            newMessages = ledger
+                                        )
                                         queued.removeAt(index)
-                                        inbox.save(identityEpoch, queued)
+                                        alreadyDelivered.add(envelope.id)
                                         continue
                                     }
                                     commit(

@@ -18,6 +18,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.Assert.assertNotEquals
 import au.com.whiterabbit.secretsquirrels.transport.secure.carry.SealedBagStore
 import au.com.whiterabbit.secretsquirrels.transport.secure.carry.CarryBridge
 import au.com.whiterabbit.secretsquirrels.transport.secure.carry.CarrySession
@@ -1344,6 +1345,81 @@ class SecureTextTransportInstrumentedTest {
         assertTrue(
             phoneC.sync(contextC, handleC, false, listOf(peerA)).inbound.none { it.text == "come get me" }
         )
+    }
+
+    @Test
+    fun anotherContactCannotFakeDelivered() {
+        val peerA = SecureTextPeer(handleA, transportA.localFingerprint(contextA, handleA)!!)
+        val peerB = SecureTextPeer(handleB, transportB.localFingerprint(contextB, handleB)!!)
+        val peerC = SecureTextPeer(handleC, transportC.localFingerprint(contextC, handleC)!!)
+        assertTrue(transportB.sync(contextB, handleB, false, listOf(peerA)).ok)
+        assertTrue(transportA.sync(contextA, handleA, false, listOf(peerB, peerC)).ok)
+        assertTrue(transportC.queueText(contextC, handleC, handleA, peerA.fingerprint, "hi from C").ok)
+        transportC.sync(contextC, handleC, false, listOf(peerA))
+        transportA.sync(contextA, handleA, false, listOf(peerB, peerC))
+        val sent = transportA.queueText(contextA, handleA, handleB, peerB.fingerprint, "to B only")
+        transportA.sync(contextA, handleA, false, listOf(peerB, peerC))
+        MlsMessaging(contextC, handleC, SecureTextTransportImpl.IDENTITY_EPOCH, keyAliasC).use { evil ->
+            val fake = evil.encryptAndQueue(handleA, MlsReceipts.encode(MlsReceiptType.DELIVERY, sent.envelopeId))
+            relay.send(handleC, handleA, fake.kind, java.util.Base64.getEncoder().encodeToString(fake.ciphertext))
+        }
+        transportA.sync(contextA, handleA, false, listOf(peerB, peerC))
+        fun state() = transportA.statuses(contextA, handleA).first { it.envelopeId == sent.envelopeId }.state
+        assertNotEquals("delivered", state())
+        transportB.sync(contextB, handleB, false, listOf(peerA))
+        transportA.sync(contextA, handleA, false, listOf(peerB, peerC))
+        assertEquals("the real one still works", "delivered", state())
+    }
+
+    @Test
+    fun aTamperingCarrierCannotReadChangeOrBlockAMessage() {
+        val today = CarryParcel.dayOf(System.currentTimeMillis())
+        val bagA = CarryBridge(); val bagC = CarryBridge()
+        val phoneA = SecureTextTransportImpl(relay, keyAliasA, loraConnected = { false }, carry = { bagA })
+        val phoneC = SecureTextTransportImpl(relay, keyAliasC, loraConnected = { false }, carry = { bagC })
+        val peerA = SecureTextPeer(handleA, phoneA.localFingerprint(contextA, handleA)!!)
+        val peerC = SecureTextPeer(handleC, phoneC.localFingerprint(contextC, handleC)!!)
+        assertTrue(phoneC.sync(contextC, handleC, false, listOf(peerA)).ok)
+        assertEquals(1, phoneA.pairContacts(contextA, handleA, listOf(peerC)))
+        assertTrue(phoneC.sync(contextC, handleC, false, listOf(peerA)).ok)
+        relay.offline += listOf(handleA, handleC)
+        val sent = phoneA.queueText(contextA, handleA, handleC, peerC.fingerprint, "come get me")
+        phoneA.sync(contextA, handleA, false, listOf(peerC))
+        val good = bagA.bag.parcelsFor(emptySet(), today).single()
+        // Evil carrier: flips bits all through the message, and re-labels copies with other days.
+        val bad = (23 until good.bytes.size step 7).map { at ->
+            CarryParcel.parse(good.bytes.copyOf().also { it[at] = (it[at].toInt() xor 1).toByte() })!!
+        }
+        var shown = 0
+        for (chunk in bad.chunked(10)) {
+            chunk.forEach { p -> CarryBridge().also { e -> e.bag.accept(listOf(p), today); Mailbag.meet(e, bagC, today) } }
+            shown += phoneC.sync(contextC, handleC, false, listOf(peerA)).inbound.size
+        }
+        assertEquals(0, shown)
+        // The evil carrier filled this pair's quota; does the real message still get in?
+        CarryBridge().also { e -> e.bag.accept(listOf(good), today); Mailbag.meet(e, bagC, today) }
+        val got = phoneC.sync(contextC, handleC, false, listOf(peerA)).inbound.map { it.text }
+        assertEquals(listOf("come get me"), got)
+
+        // Handing the same parcel over again and again never shows it twice.
+        val replay = CarryBridge()
+        repeat(5) { replay.received(listOf(good), today) }
+        phoneC.scrubInbound(contextC, handleC, phoneC.statuses(contextC, handleC).map { it.envelopeId })
+        val phoneC2 = SecureTextTransportImpl(relay, keyAliasC, loraConnected = { false }, carry = { replay })
+        assertTrue(phoneC2.sync(contextC, handleC, false, listOf(peerA)).inbound.isEmpty())
+    }
+
+    @Test
+    fun receiptForADeletedMessageDoesNotPileUpOnTheRelay() {
+        val peerA = SecureTextPeer(handleA, transportA.localFingerprint(contextA, handleA)!!)
+        val peerB = SecureTextPeer(handleB, transportB.localFingerprint(contextB, handleB)!!)
+        assertTrue(transportB.sync(contextB, handleB, false, listOf(peerA)).ok)
+        val sent = transportA.queueText(contextA, handleA, handleB, peerB.fingerprint, "oops")
+        transportA.sync(contextA, handleA, false, listOf(peerB))
+        transportA.purgeMessages(contextA, handleA, listOf(sent.envelopeId))
+        transportB.sync(contextB, handleB, false, listOf(peerA))
+        val r = List(3) { transportA.sync(contextA, handleA, false, listOf(peerB)) }
+        assertEquals(0, relay.inbox(handleA).size)
     }
 
     @Test
