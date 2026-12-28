@@ -55,6 +55,28 @@ data class SecureTextSyncResult(
 )
 
 
+enum class FileMove {
+    DONE,
+
+    /** No connection, or the servers are busy. Worth trying again. */
+    LATER,
+
+    /** Refused: too big, or over the daily limit. Trying again will not help today. */
+    REFUSED,
+
+    /** The servers no longer have it. They keep files for as long as messages. */
+    GONE
+}
+
+class FetchedFile(val result: FileMove, val bytes: ByteArray? = null)
+
+/** How to reach the call relay. No addresses means it is not set up yet. */
+data class CallServers(
+    val urls: List<String> = emptyList(),
+    val username: String = "",
+    val credential: String = ""
+)
+
 data class SecureGroupMemberInfo(
     val handle: String,
     val fingerprint: String
@@ -123,6 +145,12 @@ interface SecureTextTransport {
     fun registerPushToken(context: Context, handle: String, pushToken: String): Boolean
     fun syncBlocks(context: Context, handle: String, blockedHandles: List<String>): Boolean
     fun wipeAll(context: Context): Boolean
+
+    // ---- photos, voice notes and files, already locked with a key of their own ----
+    fun putFile(handle: String, id: String, dropKey: String, locked: ByteArray): FileMove
+    fun getFile(handle: String, id: String, parts: Int): FetchedFile
+    fun dropFile(handle: String, id: String, dropKey: String): Boolean
+    fun callServers(handle: String): CallServers?
 
     // ---- multi-person group chats (0.4.0) ----
     fun groups(context: Context, handle: String): List<SecureGroupSummary>
@@ -231,6 +259,19 @@ object SecureTextBridge {
         runCatching {
             implementation?.syncBlocks(context, handle, blockedHandles) == true
         }.getOrDefault(false)
+
+    fun putFile(handle: String, id: String, dropKey: String, locked: ByteArray): FileMove =
+        runCatching { implementation?.putFile(handle, id, dropKey, locked) }.getOrNull() ?: FileMove.LATER
+
+    fun getFile(handle: String, id: String, parts: Int): FetchedFile =
+        runCatching { implementation?.getFile(handle, id, parts) }.getOrNull() ?: FetchedFile(FileMove.LATER)
+
+    fun dropFile(handle: String, id: String, dropKey: String): Boolean =
+        runCatching { implementation?.dropFile(handle, id, dropKey) == true }.getOrDefault(false)
+
+    /** Null when the servers could not be asked. */
+    fun callServers(handle: String): CallServers? =
+        runCatching { implementation?.callServers(handle) }.getOrNull()
 
     fun wipeAll(context: Context): Boolean =
         runCatching {

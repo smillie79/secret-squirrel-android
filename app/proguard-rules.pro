@@ -22,3 +22,7 @@
 -keep class au.com.whiterabbit.secretsquirrels.mls.** { *; }
 -keepclasseswithmembernames class * { native <methods>; }
 -dontwarn java.awt.**
+
+# WebRTC's native code finds its Java classes and methods by name.
+-keep class org.webrtc.** { *; }
+-dontwarn org.webrtc.**

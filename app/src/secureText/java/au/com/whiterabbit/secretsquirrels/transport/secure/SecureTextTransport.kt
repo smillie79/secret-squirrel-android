@@ -1,6 +1,9 @@
 package au.com.whiterabbit.secretsquirrels.transport.secure
 
 import android.content.Context
+import au.com.whiterabbit.secretsquirrels.transport.CallServers
+import au.com.whiterabbit.secretsquirrels.transport.FetchedFile
+import au.com.whiterabbit.secretsquirrels.transport.FileMove
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextPairResult
 import au.com.whiterabbit.secretsquirrels.transport.secure.carry.CarryHub
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextPeer
@@ -31,6 +34,17 @@ object SecureTextTransport : SecureTextTransportContract {
         peerHandle: String,
         peerFingerprint: String
     ): SecureTextPairResult = implementation.pairWith(context, handle, peerHandle, peerFingerprint)
+
+    override fun putFile(handle: String, id: String, dropKey: String, locked: ByteArray): FileMove =
+        implementation.putFile(handle, id, dropKey, locked)
+
+    override fun getFile(handle: String, id: String, parts: Int): FetchedFile =
+        implementation.getFile(handle, id, parts)
+
+    override fun dropFile(handle: String, id: String, dropKey: String): Boolean =
+        implementation.dropFile(handle, id, dropKey)
+
+    override fun callServers(handle: String): CallServers? = implementation.callServers(handle)
 
     override fun pairContacts(context: Context, handle: String, peers: List<SecureTextPeer>): Int =
         implementation.pairContacts(context, handle, peers)

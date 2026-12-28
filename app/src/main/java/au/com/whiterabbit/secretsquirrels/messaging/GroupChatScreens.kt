@@ -6,6 +6,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.app.AlertDialog
+import au.com.whiterabbit.secretsquirrels.attachments.mediaContent
 import au.com.whiterabbit.secretsquirrels.Chat
 import au.com.whiterabbit.secretsquirrels.Contact
 import au.com.whiterabbit.secretsquirrels.MainActivity
@@ -42,9 +43,9 @@ internal fun MainActivity.groupChatRow(chat: Chat): LinearLayout {
     val last = chat.messages.lastOrNull()
     val preview = when {
         last == null -> "No messages yet"
-        last.outgoing -> "You: ${last.text}"
-        last.senderHandle.isNotBlank() -> "${last.senderHandle}: ${last.text}"
-        else -> last.text
+        last.outgoing -> "You: ${lastMessagePreview(chat)}"
+        last.senderHandle.isNotBlank() -> "${last.senderHandle}: ${lastMessagePreview(chat)}"
+        else -> lastMessagePreview(chat)
     }
     row.addView(Ui.muted(this, preview.take(80), 13f))
     row.addView(Ui.muted(this, "Group chat · encrypted", 11f))
@@ -167,7 +168,10 @@ internal fun MainActivity.renderGroupChat(chatId: String): LinearLayout {
         if (!message.outgoing && message.senderHandle.isNotBlank()) {
             row.addView(Ui.muted(this, message.senderHandle, 11f))
         }
-        row.addView(Ui.body(this, message.text.ifBlank { "…" }, 15f))
+        row.addView(
+            mediaContent(message, Ui.color(this, R.color.ss_text))
+                ?: Ui.body(this, message.text.ifBlank { "…" }, 15f)
+        )
         row.addView(Ui.muted(this, secureTextStateLabel(message.state), 10f))
         list.addView(row)
     }
@@ -182,6 +186,8 @@ internal fun MainActivity.renderGroupChat(chatId: String): LinearLayout {
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(12), dp(6), dp(8), dp(8))
     }
+    inputRow.addView(Ui.iconButton(this, R.drawable.ss_attach, "Attach") { showAttachMenu(chat.id) })
+    inputRow.addView(Ui.iconButton(this, R.drawable.ss_mic, "Record voice note") { startVoiceFlow(chat.id) })
     val input = EditText(this).apply {
         hint = "Message group"
         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)

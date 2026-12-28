@@ -6,6 +6,9 @@ import au.com.whiterabbit.secretsquirrels.lora.LoraProtocol
 import au.com.whiterabbit.secretsquirrels.lora.LoraRadio
 import au.com.whiterabbit.secretsquirrels.lora.SecureRoutePolicy
 import au.com.whiterabbit.secretsquirrels.lora.SecureRouteStore
+import au.com.whiterabbit.secretsquirrels.transport.CallServers
+import au.com.whiterabbit.secretsquirrels.transport.FetchedFile
+import au.com.whiterabbit.secretsquirrels.transport.FileMove
 import au.com.whiterabbit.secretsquirrels.transport.InternetRoute
 import au.com.whiterabbit.secretsquirrels.transport.SecureGroupMemberInfo
 import au.com.whiterabbit.secretsquirrels.transport.SecureGroupResult
@@ -83,6 +86,7 @@ internal class SecureTextTransportImpl(
             require(SecureRouteStore.get(context) != SecureRoutePolicy.INTERNET_ONLY)
             open(context, requireNotNull(normalizedHandle(handle))).use(operation)
         }
+    private val files = FileRelay(relay)
     private val fingerprintCache = HashMap<String, String>()
     private val publishedHandles = HashSet<String>()
 
@@ -384,6 +388,15 @@ internal class SecureTextTransportImpl(
             .firstOrNull { it.handle.equals(envelope.to, ignoreCase = true) } ?: return
         bridge.send(session.identity().fingerprint, peer.fingerprint, envelope.ciphertext, clock())
     }
+
+    override fun putFile(handle: String, id: String, dropKey: String, locked: ByteArray): FileMove =
+        files.put(handle, id, dropKey, locked)
+
+    override fun getFile(handle: String, id: String, parts: Int): FetchedFile = files.get(handle, id, parts)
+
+    override fun dropFile(handle: String, id: String, dropKey: String): Boolean = files.drop(handle, id, dropKey)
+
+    override fun callServers(handle: String): CallServers? = files.callServers(handle)
 
     override fun queueText(
         context: Context,

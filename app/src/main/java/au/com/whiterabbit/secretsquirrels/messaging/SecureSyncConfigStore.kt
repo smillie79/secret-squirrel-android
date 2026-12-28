@@ -23,7 +23,11 @@ data class SecureSyncConfig(
     val peers: List<Pair<String, String>>,
     val blocked: List<String> = emptyList(),
     /** Muted chat keys: lowercase #handle for direct chats, "group:<id>" for groups. */
-    val muted: List<String> = emptyList()
+    val muted: List<String> = emptyList(),
+    /** People whose calls must not ring: not friends, or a changed key nobody has checked. */
+    val noRing: List<String> = emptyList(),
+    /** Send calls through the relay so the other person cannot see this phone's address. */
+    val hideCallAddress: Boolean = false
 )
 
 /**
@@ -73,17 +77,20 @@ object SecureSyncConfigStore {
         }
         if (byHandle.isEmpty()) return true
         var changed = false
+        // A new key means someone else might be using this name. Stay quiet until the user looks.
+        val unchecked = LinkedHashSet(config.noRing)
         val merged = config.peers.map { (handle, current) ->
             val observed = byHandle[handle.trim().lowercase()]
             if (observed != null && observed != current) {
                 changed = true
+                if (current.isNotBlank()) unchecked.add(handle.trim().lowercase())
                 handle to observed
             } else {
                 handle to current
             }
         }
         if (!changed) return true
-        return save(context, config.copy(peers = merged))
+        return save(context, config.copy(peers = merged, noRing = unchecked.toList()))
     }
 
     private fun keyStore(): KeyStore =
@@ -124,6 +131,8 @@ object SecureSyncConfigStore {
             .put("peers", peers)
             .put("blocked", blocked)
             .put("muted", muted)
+            .put("no_ring", JSONArray(config.noRing))
+            .put("hide_call_address", config.hideCallAddress)
             .toString()
             .toByteArray(Charsets.UTF_8)
         return try {
@@ -208,7 +217,11 @@ object SecureSyncConfigStore {
                 root.optBoolean("read_receipts", false),
                 peers,
                 blocked,
-                NotificationMutePolicy.normalise(muted)
+                NotificationMutePolicy.normalise(muted),
+                (root.optJSONArray("no_ring") ?: JSONArray()).let { quiet ->
+                    (0 until quiet.length()).map { quiet.optString(it).trim().lowercase() }
+                },
+                root.optBoolean("hide_call_address", false)
             )
         } catch (_: FileNotFoundException) {
             null

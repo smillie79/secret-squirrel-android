@@ -1,14 +1,19 @@
 package au.com.whiterabbit.secretsquirrels.messaging
 
+import au.com.whiterabbit.secretsquirrels.calling.recordFinishedCalls
+import au.com.whiterabbit.secretsquirrels.calling.callArrived
 import android.app.AlertDialog
 import android.widget.LinearLayout
 import au.com.whiterabbit.secretsquirrels.Contact
 import au.com.whiterabbit.secretsquirrels.Chat
 import au.com.whiterabbit.secretsquirrels.MainActivity
+import au.com.whiterabbit.secretsquirrels.attachments.FileState
+import au.com.whiterabbit.secretsquirrels.attachments.moveFiles
 import au.com.whiterabbit.secretsquirrels.contacts.ContactPolicy
 import au.com.whiterabbit.secretsquirrels.MainActivity.Dest
 import au.com.whiterabbit.secretsquirrels.Message
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextBridge
+import au.com.whiterabbit.secretsquirrels.transport.SecureTextInbound
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextPeer
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextSyncResult
 import au.com.whiterabbit.secretsquirrels.ui.Ui
@@ -18,6 +23,9 @@ private val SECURE_FINGERPRINT = Regex("[0-9a-f]{64}")
 internal fun MainActivity.secureTextStateLabel(state: String): String = when (state) {
     "local" -> "Saved on this phone"
     "queued" -> "Queued"
+    FileState.WAITING -> "Waiting for a connection"
+    FileState.SENDING -> "Sending"
+    FileState.REFUSED -> "Not sent. Over today's limit, or too big"
     "lora_sent" -> "Sent via LoRa"
     "relay_accepted" -> "Sent"
     "delivered" -> "Delivered"
@@ -118,7 +126,7 @@ internal fun MainActivity.keyChangedCard(contact: Contact): LinearLayout {
     return card
 }
 
-private fun MainActivity.askIfStillThem(contact: Contact, onAccepted: () -> Unit) {
+internal fun MainActivity.askIfStillThem(contact: Contact, onAccepted: () -> Unit) {
     val contactId = contact.id
     val keyAsked = contact.secureTextFingerprint
     val dialog = AlertDialog.Builder(this)
@@ -296,6 +304,7 @@ private fun MainActivity.applySecureSyncResult(result: SecureTextSyncResult, sho
     }
     val importedIds = LinkedHashSet<String>()
     for (message in result.inbound) {
+        val body = MessageBody.parse(message.text)
         if (message.groupId.isNotBlank()) {
             val groupChat = data.chats.firstOrNull { it.kind == "group" && it.groupId == message.groupId }
                 ?: Chat(kind = "group", groupId = message.groupId, groupName = "Group chat").also { data.chats.add(it) }
@@ -303,15 +312,12 @@ private fun MainActivity.applySecureSyncResult(result: SecureTextSyncResult, sho
                 importedIds.add(message.envelopeId)
                 continue
             }
-            val inbound = Message(
-                kind = MsgKind.TEXT,
-                text = message.text,
-                outgoing = false,
-                timestamp = System.currentTimeMillis(),
-                state = "delivered",
-                secureRef = message.envelopeId,
-                senderHandle = message.fromHandle
-            )
+            if (body is MessageBody.Call) {
+                // Calls are between two people. Nothing in a group can make a phone ring.
+                importedIds.add(message.envelopeId)
+                continue
+            }
+            val inbound = arrivedMessage(message, body)
             groupChat.messages.add(inbound)
             groupChat.updatedAt = inbound.timestamp
             if (groupChat.id != activeChatId) groupChat.unread += 1
@@ -326,18 +332,16 @@ private fun MainActivity.applySecureSyncResult(result: SecureTextSyncResult, sho
             contactId = contact.id,
             disappearingSeconds = data.settings.defaultDisappearing
         ).also { data.chats.add(it) }
+        if (body is MessageBody.Call) {
+            importedIds.add(message.envelopeId)
+            if (callArrived(contact, chat, body.signal)) changed = true
+            continue
+        }
         if (chat.messages.any { it.secureRef == message.envelopeId }) {
             importedIds.add(message.envelopeId)
             continue
         }
-        val inbound = Message(
-            kind = MsgKind.TEXT,
-            text = message.text,
-            outgoing = false,
-            timestamp = System.currentTimeMillis(),
-            state = "delivered",
-            secureRef = message.envelopeId
-        )
+        val inbound = arrivedMessage(message, body)
         chat.messages.add(inbound)
         chat.updatedAt = inbound.timestamp
         if (chat.id != activeChatId) chat.unread += 1
@@ -362,7 +366,26 @@ private fun MainActivity.applySecureSyncResult(result: SecureTextSyncResult, sho
         if (canRender) render()
         updateSecureSync()
     }
+    recordFinishedCalls()
+    moveFiles()
     if (showMessage && result.message.isNotBlank()) Ui.toast(this, result.message)
+}
+
+private fun arrivedMessage(from: SecureTextInbound, body: MessageBody): Message {
+    val ticket = (body as? MessageBody.File)?.ticket
+    return Message(
+        kind = ticket?.kind ?: MsgKind.TEXT,
+        text = (body as? MessageBody.Words)?.text.orEmpty(),
+        fileName = ticket?.name.orEmpty(),
+        mime = ticket?.mime.orEmpty(),
+        durationSeconds = ticket?.seconds ?: 0,
+        fileTicket = ticket?.toJson()?.toString().orEmpty(),
+        outgoing = false,
+        timestamp = System.currentTimeMillis(),
+        state = "delivered",
+        secureRef = from.envelopeId,
+        senderHandle = if (from.groupId.isNotBlank()) from.fromHandle else ""
+    )
 }
 
 private fun MainActivity.markReadAfterRender(chatId: String) {

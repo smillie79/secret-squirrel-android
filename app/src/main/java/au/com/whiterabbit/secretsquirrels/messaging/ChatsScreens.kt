@@ -56,6 +56,7 @@ import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -238,7 +239,7 @@ internal fun MainActivity.lastMessagePreview(chat: Chat): String {
             MsgKind.PHOTO -> if (m.text.isBlank()) "Photo" else "Photo · ${m.text}"
             MsgKind.FILE -> "File · ${m.fileName.ifBlank { "file" }}"
             MsgKind.VOICE -> "Voice note · ${Formatting.duration(m.durationSeconds)}"
-            MsgKind.CALL -> "Call · ${m.text}"
+            MsgKind.CALL -> m.text
             MsgKind.SYSTEM -> m.text
             else -> m.text
         }
@@ -427,6 +428,10 @@ internal fun MainActivity.renderChat(chatId: String): LinearLayout {
             info.addView(Ui.muted(this, subtitle, 11f))
         }
         bar.addView(info)
+        if (Calls.available && !contact.blocked && !contact.isComsend() && contact.handle.isNotBlank()) {
+            bar.addView(Ui.iconButton(this, R.drawable.ss_call, "Voice call") { startCall(contact, video = false) })
+            bar.addView(Ui.iconButton(this, R.drawable.ss_video, "Video call") { startCall(contact, video = true) })
+        }
         bar.addView(Ui.iconButton(this, R.drawable.ss_next, "More options") {
             showChatMenu(chat, contact)
         })
@@ -525,21 +530,8 @@ internal fun MainActivity.renderChat(chatId: String): LinearLayout {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(6), dp(4), dp(6), dp(8))
             }
-            val internetSecureChat = SecureTextBridge.available && !contact.isComsend() && contact.handle.isNotBlank()
-            composer.addView(Ui.iconButton(this, R.drawable.ss_attach, "Attach") {
-                if (internetSecureChat) {
-                    Ui.toast(this, "Attachments are not sent over encrypted messaging yet.")
-                } else {
-                    showAttachMenu(chat.id)
-                }
-            })
-            composer.addView(Ui.iconButton(this, R.drawable.ss_mic, "Record voice note") {
-                if (internetSecureChat) {
-                    Ui.toast(this, "Voice notes are not sent over encrypted messaging yet.")
-                } else {
-                    startVoiceFlow(chat.id)
-                }
-            })
+            composer.addView(Ui.iconButton(this, R.drawable.ss_attach, "Attach") { showAttachMenu(chat.id) })
+            composer.addView(Ui.iconButton(this, R.drawable.ss_mic, "Record voice note") { startVoiceFlow(chat.id) })
             val input = Ui.editText(this, "Message")
             input.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 setMargins(dp(2), 0, dp(2), 0)
@@ -579,7 +571,7 @@ internal fun MainActivity.renderChat(chatId: String): LinearLayout {
 
 internal fun MainActivity.messageView(m: Message): View {
         if (m.kind == MsgKind.SYSTEM || m.kind == MsgKind.CALL) {
-            val label = if (m.kind == MsgKind.CALL) "Call · ${m.text}" else m.text
+            val label = m.text
             return Ui.muted(this, label, 12f).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -602,63 +594,12 @@ internal fun MainActivity.messageView(m: Message): View {
             background = Ui.round(self, bubbleColor, 18)
             setPadding(dp(12), dp(8), dp(12), dp(6))
         }
-        when (m.kind) {
-            MsgKind.PHOTO -> {
-                val bytes = store.readMedia(m.mediaId)
-                val bmp = bytes?.let { MediaFiles.decodeThumbnail(it, 720) }
-                if (bmp != null) {
-                    val width = dp(210)
-                    val height = (width * bmp.height / bmp.width.coerceAtLeast(1)).coerceIn(dp(100), dp(280))
-                    bubble.addView(ImageView(this).apply {
-                        setImageBitmap(bmp)
-                        contentDescription = "Photo"
-                        scaleType = ImageView.ScaleType.CENTER_CROP
-                        layoutParams = LinearLayout.LayoutParams(width, height)
-                    })
-                } else {
-                    bubble.addView(Ui.text(this, "[Photo]", 15f, textColor))
-                }
-                if (m.text.isNotBlank()) bubble.addView(Ui.text(this, m.text, 15f, textColor))
-            }
-            MsgKind.FILE -> {
-                val row = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                }
-                row.addView(Ui.icon(this, R.drawable.ss_archive, "", 22, textColor))
-                val col = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(dp(8), 0, 0, 0)
-                }
-                col.addView(Ui.text(this, m.fileName.ifBlank { "File" }, 15f, textColor, bold = true))
-                if (m.text.isNotBlank()) col.addView(Ui.text(this, m.text, 13f, textColor))
-                row.addView(col)
-                bubble.addView(row)
-            }
-            MsgKind.VOICE -> {
-                val row = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                }
-                val playing = playingMessageId == m.id
-                val play = Ui.iconButton(
-                    this,
-                    if (playing) R.drawable.ss_timer else R.drawable.ss_play,
-                    if (playing) "Playing voice note" else "Play voice note",
-                    textColor
-                ) { playVoice(m) }
-                row.addView(play)
-                row.addView(Ui.text(this, "Voice note · ${Formatting.duration(m.durationSeconds)}", 15f, textColor).apply {
-                    setPadding(dp(2), 0, dp(4), 0)
-                })
-                row.addView(Ui.icon(this, R.drawable.ss_mic, "", 16, textColor))
-                bubble.addView(row)
-            }
-            else -> {
-                val tv = Ui.text(this, m.text, 16f, textColor)
-                tv.maxWidth = (resources.displayMetrics.widthPixels * 0.72f).toInt()
-                bubble.addView(tv)
-            }
+        val media = mediaContent(m, textColor)
+        if (media != null) bubble.addView(media)
+        if (media == null || m.text.isNotBlank()) {
+            val tv = Ui.text(this, m.text, 16f, textColor)
+            tv.maxWidth = (resources.displayMetrics.widthPixels * 0.72f).toInt()
+            bubble.addView(tv)
         }
         val footer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -687,26 +628,8 @@ internal fun MainActivity.messageView(m: Message): View {
         return wrap
     }
 
-internal fun MainActivity.addMediaMessage(chatId: String, kind: String, mediaId: String, fileName: String, mime: String, caption: String) {
-        val chat = data.chatById(chatId) ?: return
-        val msg = Message(
-            kind = kind,
-            text = caption,
-            mediaId = mediaId,
-            fileName = fileName,
-            mime = mime,
-            outgoing = true,
-            timestamp = System.currentTimeMillis(),
-            state = "local"
-        )
-        chat.messages.add(msg)
-        chat.updatedAt = msg.timestamp
-        save()
-        if (current is Dest.ChatScreen) render()
-    }
-
 internal fun MainActivity.showAttachMenu(chatId: String) {
-        val options = arrayOf("Photo from phone", "Take photo", "File", "Voice note")
+        val options = arrayOf("Photo or video from gallery", "Take photo", "File", "Voice note")
         val dialog = AlertDialog.Builder(this)
             .setTitle("Attach")
             .setItems(options) { _, which ->
@@ -725,7 +648,11 @@ internal fun MainActivity.showAttachMenu(chatId: String) {
 internal fun MainActivity.launchPicker(chatId: String, imagesOnly: Boolean) {
         pendingChatId = chatId
         suppressLockOnce = true
-        if (imagesOnly) pickImage.launch(arrayOf("image/*")) else pickFile.launch(arrayOf("*/*"))
+        if (imagesOnly) {
+            pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+        } else {
+            pickFile.launch(arrayOf("*/*"))
+        }
     }
 
 internal fun MainActivity.launchCamera(chatId: String) {
@@ -757,23 +684,7 @@ internal fun MainActivity.launchCamera(chatId: String) {
 internal fun MainActivity.handlePickedUri(uri: Uri, preferPhoto: Boolean) {
         val chatId = pendingChatId
         pendingChatId = null
-        if (chatId == null) return
-        try {
-            val mime = contentResolver.getType(uri) ?: "application/octet-stream"
-            val name = MediaFiles.displayName(this, uri) ?: if (mime.startsWith("image/")) "Photo" else "File"
-            val bytes = MediaFiles.readLimited(this, uri, MainActivity.MAX_MEDIA_BYTES)
-            val isPhoto = mime.startsWith("image/") || preferPhoto && mime == "application/octet-stream"
-            val mediaId = store.saveMedia(bytes)
-            if (isPhoto) {
-                addMediaMessage(chatId, MsgKind.PHOTO, mediaId, name, mime, "")
-            } else {
-                addMediaMessage(chatId, MsgKind.FILE, mediaId, name, mime, "")
-            }
-        } catch (e: IOException) {
-            Ui.toast(this, "That file is too large or could not be read.")
-        } catch (e: Exception) {
-            Ui.toast(this, "That file could not be attached.")
-        }
+        if (chatId != null) attachUri(chatId, uri, preferPhoto)
     }
 
 internal fun MainActivity.startVoiceFlow(chatId: String) {
@@ -867,21 +778,7 @@ internal fun MainActivity.stopRecording(send: Boolean) {
                 val bytes = recorded
                 if (bytes.isNotEmpty() && chatId != null) {
                     val mediaId = store.saveMedia(bytes)
-                    val chat = data.chatById(chatId)
-                    if (chat != null) {
-                        val msg = Message(
-                            kind = MsgKind.VOICE,
-                            mediaId = mediaId,
-                            mime = MainActivity.VOICE_MIME,
-                            durationSeconds = duration,
-                            outgoing = true,
-                            timestamp = System.currentTimeMillis(),
-                            state = "local"
-                        )
-                        chat.messages.add(msg)
-                        chat.updatedAt = msg.timestamp
-                        save()
-                    }
+                    addMediaMessage(chatId, MsgKind.VOICE, mediaId, "Voice note.aac", MainActivity.VOICE_MIME, duration)
                 }
             } catch (e: Exception) {
                 Ui.toast(this, "Could not save that voice note.")

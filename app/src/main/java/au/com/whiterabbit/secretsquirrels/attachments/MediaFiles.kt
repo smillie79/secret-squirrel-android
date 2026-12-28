@@ -3,9 +3,11 @@ package au.com.whiterabbit.secretsquirrels.attachments
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Matrix
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
 import androidx.exifinterface.media.ExifInterface
 import au.com.whiterabbit.secretsquirrels.Formatting
@@ -74,50 +76,83 @@ object MediaFiles {
     /** Decodes, orients, centre-crops to a square 512 px and re-encodes as JPEG, stripping metadata. */
     fun prepareAvatarPhoto(context: Context, uri: Uri): ByteArray? {
         return try {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-            if (bounds.outWidth.toLong() * bounds.outHeight.toLong() > 100_000_000L) return null
-            var sample = 1
-            while (bounds.outWidth / sample > 1024 || bounds.outHeight / sample > 1024) sample *= 2
-            val decoded = context.contentResolver.openInputStream(uri)?.use { input ->
-                BitmapFactory.decodeStream(input, null, BitmapFactory.Options().apply { inSampleSize = sample })
-            } ?: return null
-            val orientation = try {
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    ExifInterface(input).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
-                } ?: ExifInterface.ORIENTATION_NORMAL
-            } catch (e: Exception) {
-                ExifInterface.ORIENTATION_NORMAL
-            }
-            val matrix = Matrix()
-            when (orientation) {
-                ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
-                ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
-                ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
-                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
-                ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
-                ExifInterface.ORIENTATION_TRANSPOSE -> {
-                    matrix.postRotate(90f)
-                    matrix.postScale(-1f, 1f)
-                }
-                ExifInterface.ORIENTATION_TRANSVERSE -> {
-                    matrix.postRotate(270f)
-                    matrix.postScale(-1f, 1f)
-                }
-            }
-            val oriented = if (orientation == ExifInterface.ORIENTATION_NORMAL) decoded
-            else Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+            val oriented = decodeUpright(context, uri, 1024) ?: return null
             val side = minOf(oriented.width, oriented.height)
             if (side <= 0) return null
             val cropped = Bitmap.createBitmap(oriented, (oriented.width - side) / 2, (oriented.height - side) / 2, side, side)
-            val scaled = cropped.scale(512, 512)
-            val out = ByteArrayOutputStream()
-            scaled.compress(Bitmap.CompressFormat.JPEG, 85, out)
-            out.toByteArray()
+            jpeg(cropped.scale(512, 512))
         } catch (e: Exception) {
             null
         }
+    }
+
+    /**
+     * A photo ready to send: upright, no longer than [SEND_PX] on its long side, and freshly
+     * encoded so the place and time the camera wrote into it are gone. Null if it is not a
+     * picture this phone can read.
+     */
+    fun preparePhoto(context: Context, uri: Uri): ByteArray? {
+        return try {
+            val upright = decodeUpright(context, uri, SEND_PX * 2 - 1) ?: return null
+            val longest = maxOf(upright.width, upright.height)
+            val sized = if (longest <= SEND_PX) upright else upright.scale(
+                (upright.width.toLong() * SEND_PX / longest).toInt().coerceAtLeast(1),
+                (upright.height.toLong() * SEND_PX / longest).toInt().coerceAtLeast(1)
+            )
+            jpeg(sized)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private const val SEND_PX = 2048
+
+    private fun jpeg(picture: Bitmap): ByteArray {
+        val solid = if (!picture.hasAlpha()) picture else createBitmap(picture.width, picture.height).also {
+            // JPEG has no see-through, and without this it would come out black.
+            it.eraseColor(android.graphics.Color.WHITE)
+            Canvas(it).drawBitmap(picture, 0f, 0f, null)
+        }
+        val out = ByteArrayOutputStream()
+        solid.compress(Bitmap.CompressFormat.JPEG, 85, out)
+        return out.toByteArray()
+    }
+
+    private fun decodeUpright(context: Context, uri: Uri, maxPx: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        if (bounds.outWidth.toLong() * bounds.outHeight.toLong() > 250_000_000L) return null
+        var sample = 1
+        while (bounds.outWidth / sample > maxPx || bounds.outHeight / sample > maxPx) sample *= 2
+        val decoded = context.contentResolver.openInputStream(uri)?.use { input ->
+            BitmapFactory.decodeStream(input, null, BitmapFactory.Options().apply { inSampleSize = sample })
+        } ?: return null
+        val orientation = try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                ExifInterface(input).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+            } ?: ExifInterface.ORIENTATION_NORMAL
+        } catch (e: Exception) {
+            ExifInterface.ORIENTATION_NORMAL
+        }
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                matrix.postRotate(90f)
+                matrix.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                matrix.postRotate(270f)
+                matrix.postScale(-1f, 1f)
+            }
+        }
+        return if (matrix.isIdentity) decoded
+        else Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
     }
 
     fun writeMediaZip(

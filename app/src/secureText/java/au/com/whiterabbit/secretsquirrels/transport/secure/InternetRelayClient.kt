@@ -1,5 +1,6 @@
 package au.com.whiterabbit.secretsquirrels.transport.secure
 
+import au.com.whiterabbit.secretsquirrels.transport.CallServers
 import au.com.whiterabbit.secretsquirrels.identity.IdentityKeyStore
 import au.com.whiterabbit.secretsquirrels.security.CertificatePinner
 import android.util.Base64
@@ -60,6 +61,14 @@ internal interface RelayApi {
     /** Confirms that collected parcels are safely stored here, so the relay can let them go. */
     fun collected(handle: String, fromFingerprints: List<String>, parcelIds: List<String>) = Unit
 
+    /** One part of a locked file. */
+    fun putPart(handle: String, id: String, part: Int, dropHash: String, bytes: ByteArray): Unit =
+        throw IOException("Not available")
+
+    fun getPart(handle: String, id: String, part: Int): ByteArray = throw IOException("Not available")
+    fun dropFile(handle: String, id: String, dropKey: String) = Unit
+    fun callServers(handle: String): CallServers = CallServers()
+
     fun cancel()
 
     companion object {
@@ -95,6 +104,7 @@ internal class InternetRelayClient(
         private val RELAY_ID = Regex("[0-9a-f]{32}")
         private val FINGERPRINT = Regex("[0-9a-f]{64}")
         private val HANDLE = Regex("^#[a-z0-9]{4,32}$")
+        private val CALL_SERVER = Regex("^(turn|turns|stun):")
         private val PUSH_TOKEN = Regex("^[A-Za-z0-9_:.-]{20,4096}$")
         private val ALLOWED_KINDS = setOf(
             MlsEnvelope.KIND_WELCOME,
@@ -306,6 +316,34 @@ internal class InternetRelayClient(
 
     override fun cancel() {
         // Each request is bounded and closes its own connection; nothing persists.
+    }
+
+    override fun putPart(handle: String, id: String, part: Int, dropHash: String, bytes: ByteArray) {
+        call(
+            handle,
+            "file_put",
+            JSONObject().put("id", id).put("part", part).put("drop_hash", dropHash)
+                .put("data_b64", Base64.encodeToString(bytes, Base64.NO_WRAP))
+        )
+    }
+
+    override fun getPart(handle: String, id: String, part: Int): ByteArray = Base64.decode(
+        call(handle, "file_get", JSONObject().put("id", id).put("part", part)).getString("data_b64"),
+        Base64.NO_WRAP
+    )
+
+    override fun dropFile(handle: String, id: String, dropKey: String) {
+        call(handle, "file_drop", JSONObject().put("id", id).put("drop_key", dropKey))
+    }
+
+    override fun callServers(handle: String): CallServers {
+        val answer = call(handle, "turn", JSONObject())
+        val urls = answer.optJSONArray("urls") ?: JSONArray()
+        return CallServers(
+            (0 until urls.length()).map { urls.optString(it) }.filter { CALL_SERVER.containsMatchIn(it) },
+            answer.optString("username"),
+            answer.optString("credential")
+        )
     }
 
     private fun call(handle: String, op: String, payload: JSONObject): JSONObject {
