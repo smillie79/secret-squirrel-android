@@ -1,32 +1,29 @@
-# To do: connect the call relay (TURN)
+# Call relay (TURN)
 
-**Owner: Ian. Not done yet. Do this before 0.5.0 goes out.**
+**Done 2026-12-28 — shared TURN pool live on all three relay nodes.**
 
-Two phones on the same Wi-Fi can call each other without it. Phones on different networks
-(mobile data, Starlink, another house) mostly can't, because each network blocks calls coming
-in from outside. The PBX already has a TURN server that can join them.
+Phones on different networks (mobile data, Starlink, another house) use this pool to join a
+call when their own networks would block it. Two phones on the same Wi-Fi can call each
+other without it.
 
-## What to do
+## What is deployed
 
-1. On the PBX, turn on shared-secret sign-in. In coturn that is `use-auth-secret`, plus a
-   long random `static-auth-secret`. A fixed user and password also works but is weaker:
-   every phone gets the same one, and anyone with the app could use up your bandwidth.
-2. Allow the ports through the firewall: 3478 UDP and TCP, 5349 for TLS, and coturn's relay
-   range (49152 to 65535 UDP unless you changed it).
-3. Stop it reaching your own network: `no-multicast-peers`, and `denied-peer-ip` for
-   10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 and 127.0.0.0/8. Without this, somebody could
-   use it to reach machines behind the PBX.
-4. On all three relay nodes, add to the `ss-directory` service, with your own name in place
-   of `pbx.example`, and restart it:
-
-       SS_TURN_URLS=turn:pbx.example:3478?transport=udp,turns:pbx.example:5349?transport=tcp
-       SS_TURN_SECRET=the same secret as on the PBX
-
-   For a fixed login, leave out `SS_TURN_SECRET` and set `SS_TURN_USER` and
-   `SS_TURN_PASSWORD`.
-
-The secret stays on the servers. Phones get a login that lasts 4 hours and does not say who
-they are. **Never put the secret in this repository: it is public.**
+- Three `coturn` instances, one on each Secret Squirrel relay node (HQ, Peter, Atherton),
+  sharing one long random `static-auth-secret` kept on the servers only — never in this
+  repository. Sign-in is `use-auth-secret` (`lt-cred-mech`).
+- Ports: 3478 UDP and TCP; relay range 49152–51151 UDP. TURN over TLS (5349) is not enabled
+  yet.
+- Each instance refuses private, link-local and multicast peers (`denied-peer-ip` for
+  10/8, 172.16/12, 192.168/16, 127/8, 169.254/16, 100.64/10, …), with
+  `no-multicast-peers`, `no-loopback-peers`, `no-cli`, `external-ip=<wan>/<lan>`, user/total
+  quotas and a bandwidth cap.
+- All three relay nodes' `ss-directory` services carry the pool in `SS_TURN_URLS` (three
+  `turn:…:3478?transport=udp` and three `…?transport=tcp` URLs) and `SS_TURN_SECRET`
+  (`/etc/ss-directory.env`, 0600 root). A phone asks the relay (signed `turn` request) and
+  gets an `expiry:random` username with an HMAC-SHA1 credential valid 4 hours; the username
+  says nothing about who the caller is.
+- **Hide my address in calls** (Settings) forces the call through this pool. Calls are off
+  while Top Secret is on, because Tor cannot carry them.
 
 ## How to tell it works
 
