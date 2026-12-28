@@ -52,12 +52,33 @@ if ! adb -s "$SERIAL" get-state >/dev/null 2>&1; then
   echo "ERROR: selected release-test device '$SERIAL' is not attached." >&2
   exit 1
 fi
+# Tests and the smoke install remove the app and its chats. Only an emulator is used by
+# default so a personal device is never wiped implicitly.
+if [[ "$SERIAL" != emulator-* && "${SS_ALLOW_REAL_DEVICE_RELEASE_TEST:-0}" != "1" ]]; then
+  echo "ERROR: refusing to run release tests on non-emulator '$SERIAL'." >&2
+  echo "Use an emulator or set SS_ALLOW_REAL_DEVICE_RELEASE_TEST=1 for a dedicated test device." >&2
+  exit 1
+fi
 export ANDROID_SERIAL="$SERIAL"
 
 COMMIT="$(git rev-parse HEAD)"
 COMMIT_TIME="$(git show -s --format=%cI HEAD)"
-OUT="${1:-$ROOT/docs/release-evidence/0.2.8-${COMMIT:0:12}.md}"
-mkdir -p "$(dirname "$OUT")"
+
+# The encryption library is built separately and is not in git, so an old one would be
+# packaged without any warning.
+RUST_COMMIT_EPOCH="$(git log -1 --format=%ct -- spike/openmls/rust)"
+for abi in arm64-v8a x86_64; do
+  lib="spike/openmls/jniLibs/$abi/libss_mls.so"
+  if [[ ! -f "$lib" ]]; then
+    echo "BLOCKED: $lib is missing; run spike/openmls/scripts/build-android.sh" >&2
+    exit 2
+  fi
+  if [[ "$(stat -c %Y "$lib")" -lt "$RUST_COMMIT_EPOCH" && "${SS_LIBRARY_CHECKED:-0}" != "1" ]]; then
+    echo "BLOCKED: $lib is older than its source; run spike/openmls/scripts/build-android.sh" >&2
+    echo "If you just rebuilt it and nothing changed, set SS_LIBRARY_CHECKED=1." >&2
+    exit 2
+  fi
+done
 
 SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/opt/android-sdk}}"
 BUILD_TOOLS="$(find "$SDK/build-tools" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -n 1)"
@@ -181,13 +202,7 @@ PROV_NAME="$(sed -n 's/^version_name=//p' <<<"$PROVENANCE")"
 [[ "$PROV_COMMIT" == "$COMMIT" ]] || { echo "ERROR: APK provenance commit mismatch ($PROV_COMMIT != $COMMIT)" >&2; exit 1; }
 [[ "$PROV_DIRTY" == "0" ]] || { echo "ERROR: APK provenance reports dirty tree ($PROV_DIRTY)" >&2; exit 1; }
 
-# Functional smoke test of the actual signed release candidate. Only an emulator is
-# used by default so a personal device is never wiped implicitly.
-if [[ "$SERIAL" != emulator-* && "${SS_ALLOW_REAL_DEVICE_RELEASE_TEST:-0}" != "1" ]]; then
-  echo "ERROR: refusing destructive release-candidate smoke install on non-emulator '$SERIAL'." >&2
-  echo "Use an emulator or set SS_ALLOW_REAL_DEVICE_RELEASE_TEST=1 for a dedicated test device." >&2
-  exit 1
-fi
+# Functional smoke test of the actual signed release candidate.
 echo "Running release-candidate install/launch/first-run UI smoke test on $SERIAL..."
 adb -s "$SERIAL" uninstall au.com.whiterabbit.secretsquirrels >/dev/null 2>&1 || true
 adb -s "$SERIAL" install "$APK" >/dev/null
@@ -238,8 +253,12 @@ RELEASE_SMOKE="passed on $SERIAL — signed release APK installed, MainActivity 
 APK_SHA="$(sha256sum "$APK" | awk '{print $1}')"
 AAB_SHA="$(sha256sum "$AAB" | awk '{print $1}')"
 
+OUT="${1:-$ROOT/docs/release-evidence/$PROV_NAME-${COMMIT:0:12}.md}"
+mkdir -p "$(dirname "$OUT")"
+LIBRARY_SHA="$(sha256sum spike/openmls/jniLibs/arm64-v8a/libss_mls.so | awk '{print $1}')"
+
 cat > "$OUT" <<EOF
-# Release-signed verification evidence — Secret Squirrel 0.2.8 (10)
+# Release-signed verification evidence — Secret Squirrel $PROV_NAME ($PROV_CODE)
 
 - Generated (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)
 - Git commit: \`$COMMIT\`
@@ -254,6 +273,7 @@ cat > "$OUT" <<EOF
 - APK signature schemes: v1=$V1_SCHEME, v2=$V2_SCHEME, v3=$V3_SCHEME (v3 required; minSdk 29 permits v3-only signing)
 - AAB jar signature: verified (\`jarsigner -verify -certs\`; self-signed certificate warning expected)
 - AAB signing certificate SHA-256: \`$AAB_CERT_SHA256\` (matches APK and expected production certificate)
+- Encryption library SHA-256 (arm64-v8a, before packaging): \`$LIBRARY_SHA\`
 - APK SHA-256: \`$APK_SHA\`
 - AAB SHA-256: \`$AAB_SHA\`
 - Provenance asset: \`schema=echo-chamber-build-provenance-v1\`, identical in APK and AAB, commit and clean state match HEAD.
@@ -276,8 +296,9 @@ $PROVENANCE
 - [ ] Provenance commit matches the reviewed branch commit, reports clean tree, and is identical in APK and AAB.
 - [ ] Unit, instrumentation, lint, and release-candidate functional reports are present and passing.
 - [ ] Play Data Safety declaration reviewed against \`PLAY-DATA-SAFETY.md\` (Nearby transmissions, optional search, ephemeral processing included).
-- [ ] Release is held until outstanding two-device physical Nearby testing is signed off.
-- [ ] Do not claim operational E2EE or Signal-equivalent security for 0.2.8.
+- [ ] One phone updated from the previous Play version, with its old chats still there.
+- [ ] Top Secret checked with \`tools/tor-check\`.
+- [ ] No claim of an independent audit or Signal-equivalent security for this version.
 EOF
 
 echo "Wrote release-signed evidence to $OUT"
