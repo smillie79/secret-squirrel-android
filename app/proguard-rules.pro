@@ -26,3 +26,8 @@
 # WebRTC's native code finds its Java classes and methods by name.
 -keep class org.webrtc.** { *; }
 -dontwarn org.webrtc.**
+
+# Top Secret (embedded Tor) is loaded by class name through TopSecretBridge reflection.
+# Without this rule R8 renames it, the lookup fails, and Top Secret fails open to a
+# direct connection (found by the Mad Hatter 0.5.0 crypto review, 2026-12-28).
+-keep class au.com.whiterabbit.secretsquirrels.transport.topsecret.** { *; }
