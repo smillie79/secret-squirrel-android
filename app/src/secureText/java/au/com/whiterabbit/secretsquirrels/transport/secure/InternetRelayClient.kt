@@ -7,7 +7,9 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.URL
 import java.security.SecureRandom
+import java.util.concurrent.ConcurrentHashMap
 import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLSocketFactory
 import au.com.whiterabbit.secretsquirrels.transport.InternetRoute
 
 internal data class RelayKeyPackage(
@@ -90,6 +92,15 @@ internal class InternetRelayClient(
         throw lastFailure ?: IOException("Could not reach the secure-text relay")
     }
 
+    /**
+     * One factory per host, because connections are only reused between requests that share
+     * one. The pins are still checked every time a new connection is made.
+     */
+    private fun pinnedFactory(host: String): SSLSocketFactory =
+        factories.getOrPut(host) { CertificatePinner.pinnedSocketFactory(host) }
+
+    private val factories = ConcurrentHashMap<String, SSLSocketFactory>()
+
     private fun healthOnce(baseUrl: String) {
         val url = URL("$baseUrl/relay/health")
         val conn = (InternetRoute.open(url) as HttpsURLConnection).apply {
@@ -100,7 +111,7 @@ internal class InternetRelayClient(
             useCaches = false
             setRequestProperty("Accept", "application/json")
             setRequestProperty("User-Agent", USER_AGENT)
-            sslSocketFactory = CertificatePinner.pinnedSocketFactory(url.host)
+            sslSocketFactory = pinnedFactory(url.host)
         }
         try {
             val code = conn.responseCode
@@ -112,7 +123,7 @@ internal class InternetRelayClient(
         } catch (_: Exception) {
             throw IOException("Could not reach the secure-text relay")
         } finally {
-            conn.disconnect()
+            InternetRoute.finished(conn)
         }
     }
 
@@ -264,7 +275,7 @@ internal class InternetRelayClient(
             setRequestProperty("X-SS-Nonce", nonce)
             setRequestProperty("X-SS-Signature", signature)
             setFixedLengthStreamingMode(body.size)
-            sslSocketFactory = CertificatePinner.pinnedSocketFactory(url.host)
+            sslSocketFactory = pinnedFactory(url.host)
         }
         return try {
             conn.outputStream.use { it.write(body) }
@@ -284,7 +295,7 @@ internal class InternetRelayClient(
         } catch (_: Exception) {
             throw IOException("Could not reach the secure-text relay")
         } finally {
-            conn.disconnect()
+            InternetRoute.finished(conn)
         }
     }
 

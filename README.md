@@ -83,6 +83,7 @@ It has its own identity, keys, contact list and local vault, separate from Comse
 - **Keys are swapped as soon as a contact is added**, so a first message can be written with no signal.
 - **More than one person can add you.** The app only put up a new single-use key while it had no chats; it now keeps four waiting on the relay.
 - **32 encrypted chats** (was 8), and messages can arrive up to 64 places late (was 5), including in existing chats.
+- **Phone-to-satellite data (Android 16+, needs testing).** The app declares itself ready for satellite data, sends waiting messages as soon as any connection appears, and does less on a satellite connection. Push wakes only arrive over satellite if the server sets `"bandwidth_constrained_ok": true` in the message's `android` block. Whether a carrier lets the app through is up to the carrier.
 - **An open chat refreshes** when a background sync brings in a message.
 - **Top Secret sends relay and directory traffic through Tor.** No direct fallback. Off by default; needs testing on phones and against the live relay.
 - **Phone-to-phone carrying over Bluetooth, test builds only** (`-PssCarry=true`, Android 12+). When a message cannot go out, nearby phones carry it, sealed, until one meets the person it is for. New links plug in through `CarryLink` and `CarrySession`. The code, service and permissions are absent from normal builds.

@@ -15,6 +15,7 @@ import androidx.core.content.edit
 import au.com.whiterabbit.secretsquirrels.MainActivity
 import au.com.whiterabbit.secretsquirrels.R
 import au.com.whiterabbit.secretsquirrels.notifications.NotificationMutePolicy
+import au.com.whiterabbit.secretsquirrels.transport.InternetRoute
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextBridge
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextPeer
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextSyncResult
@@ -91,7 +92,7 @@ internal object SecureBackgroundSync {
                         result.pairedPeers.map { it.handle to it.fingerprint }
                     )
                 }
-                syncBlocks(appContext, config.handle, config.blocked)
+                if (!InternetRoute.light) syncBlocks(appContext, config.handle, config.blocked)
                 val already = SecureSyncConfigStore.notifiedIds(appContext)
                 val unseen = result.inbound
                     .map { it.envelopeId }

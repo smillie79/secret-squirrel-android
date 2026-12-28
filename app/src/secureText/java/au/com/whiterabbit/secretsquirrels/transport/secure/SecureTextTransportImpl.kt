@@ -6,6 +6,7 @@ import au.com.whiterabbit.secretsquirrels.lora.LoraProtocol
 import au.com.whiterabbit.secretsquirrels.lora.LoraRadio
 import au.com.whiterabbit.secretsquirrels.lora.SecureRoutePolicy
 import au.com.whiterabbit.secretsquirrels.lora.SecureRouteStore
+import au.com.whiterabbit.secretsquirrels.transport.InternetRoute
 import au.com.whiterabbit.secretsquirrels.transport.SecureGroupMemberInfo
 import au.com.whiterabbit.secretsquirrels.transport.SecureGroupResult
 import au.com.whiterabbit.secretsquirrels.transport.SecureGroupSummary
@@ -232,6 +233,7 @@ internal class SecureTextTransportImpl(
      * sign that there is no connection. Returns how many contacts were set up.
      */
     override fun pairContacts(context: Context, handle: String, peers: List<SecureTextPeer>): Int {
+        if (InternetRoute.light) return 0
         val normalized = normalizedHandle(handle) ?: return 0
         synchronized(lock) {
             val session = runCatching { open(context, normalized) }.getOrNull() ?: return 0
@@ -270,6 +272,7 @@ internal class SecureTextTransportImpl(
     private fun shelf(context: Context, handle: String) = KeyPackageShelf(context, handle, clock)
 
     private fun topUpKeyPackages(context: Context, session: MlsMessaging, handle: String) {
+        if (InternetRoute.light) return
         val shelf = shelf(context, handle)
         try {
             repeat(shelf.missing()) {
