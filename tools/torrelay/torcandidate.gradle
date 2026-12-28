@@ -31,6 +31,8 @@ dependencies {
     implementation 'net.java.dev.jna:jna:5.19.1@aar'
     // Embedded Tor client for Top Secret (0.3.4). Guardian Project tor-android, Maven Central.
     implementation 'info.guardianproject:tor-android:0.4.8.22'
+    // Voice, video and screen sharing. Google's WebRTC, prebuilt by the webrtc-sdk project, Maven Central.
+    implementation 'io.github.webrtc-sdk:android:144.7559.09'
 }
 
 // Phone-to-phone carrying over Bluetooth, for testing: -PssCarry=true. Its code, service and

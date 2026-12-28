@@ -1,0 +1,304 @@
+package au.com.whiterabbit.secretsquirrels.calling
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.media.projection.MediaProjectionManager
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import au.com.whiterabbit.secretsquirrels.Formatting
+import au.com.whiterabbit.secretsquirrels.R
+import au.com.whiterabbit.secretsquirrels.ui.Ui
+
+/** The call screen. Separate from the main app, so answering never needs the app PIN. */
+class CallActivity : AppCompatActivity() {
+    private lateinit var theirs: FrameLayout
+    private lateinit var ours: FrameLayout
+    private lateinit var name: TextView
+    private lateinit var status: TextView
+    private lateinit var tools: LinearLayout
+    private lateinit var buttons: LinearLayout
+    private val handler = Handler(Looper.getMainLooper())
+    private var ear: PowerManager.WakeLock? = null
+    private var shownFor = ""
+    private var leaving = false
+
+    private val askToAnswer = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (has(Manifest.permission.RECORD_AUDIO)) {
+            Calls.answer()
+        } else {
+            Ui.toast(this, "The microphone is needed to answer.")
+        }
+    }
+
+    private val askForCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) Calls.toggleCamera() else Ui.toast(this, "Camera permission is needed for video.")
+    }
+
+    private val askForScreen = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val permission = result.data
+        if (result.resultCode == RESULT_OK && permission != null && Calls.current != null) {
+            Calls.startScreen(permission)
+        }
+    }
+
+    private val tick = object : Runnable {
+        override fun run() {
+            Calls.current?.let { status.text = statusOf(it) }
+            handler.postDelayed(this, 1_000L)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        setShowWhenLocked(true)
+        setTurnScreenOn(true)
+        ear = getSystemService(PowerManager::class.java)
+            ?.takeIf { it.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK) }
+            ?.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "SecretSquirrel:call")
+        setContentView(build())
+        if (savedInstanceState == null) handle(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handle(intent)
+    }
+
+    private fun handle(intent: Intent) {
+        if (intent.getBooleanExtra(EXTRA_ANSWER, false) && Calls.current?.phase == CallPhase.RINGING) answer()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        Calls.onScreenChange = { refresh() }
+        handler.post(tick)
+        refresh()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        Calls.onScreenChange = null
+        handler.removeCallbacks(tick)
+        hidePictures()
+        holdToEar(false)
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        super.onDestroy()
+    }
+
+    // ------------------------------------------------------------- the screen
+
+    private fun dp(value: Int) = Ui.dp(this, value)
+
+    private fun build(): View {
+        val match = ViewGroup.LayoutParams.MATCH_PARENT
+        val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
+        val root = FrameLayout(this).apply { setBackgroundColor(BACKGROUND) }
+        theirs = FrameLayout(this)
+        root.addView(theirs, FrameLayout.LayoutParams(match, match))
+        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        ViewCompat.setOnApplyWindowInsetsListener(column) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            view.setPadding(dp(16), bars.top + dp(16), dp(16), bars.bottom + dp(20))
+            insets
+        }
+        name = Ui.text(this, "", 26f, Color.WHITE, bold = true).apply { gravity = Gravity.CENTER_HORIZONTAL }
+        status = Ui.text(this, "", 16f, Color.WHITE).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, dp(6), 0, dp(12))
+        }
+        column.addView(name, LinearLayout.LayoutParams(match, wrap))
+        column.addView(status, LinearLayout.LayoutParams(match, wrap))
+        ours = FrameLayout(this)
+        column.addView(ours, LinearLayout.LayoutParams(dp(104), dp(148)).apply { gravity = Gravity.END })
+        column.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        tools = LinearLayout(this).apply { gravity = Gravity.CENTER }
+        buttons = LinearLayout(this).apply { gravity = Gravity.CENTER }
+        column.addView(tools, LinearLayout.LayoutParams(match, wrap))
+        column.addView(buttons, LinearLayout.LayoutParams(match, wrap).apply { topMargin = dp(14) })
+        root.addView(column, FrameLayout.LayoutParams(match, match))
+        return root
+    }
+
+    private fun refresh() {
+        val info = Calls.current
+        if (info == null) {
+            leave()
+            return
+        }
+        leaving = false
+        name.text = Calls.nameFor(info.peer)
+        status.text = statusOf(info)
+        val controls = Calls.controls
+        val ringing = info.phase == CallPhase.RINGING
+        if (!ringing) showPictures(info.id)
+        val pictures = info.theirVideo || controls.camera
+        theirs.visibility = if (info.theirVideo) View.VISIBLE else View.INVISIBLE
+        ours.visibility = if (controls.camera && !controls.screen) View.VISIBLE else View.INVISIBLE
+        holdToEar(!ringing && !pictures && !controls.screen && !Calls.speaker)
+
+        tools.removeAllViews()
+        buttons.removeAllViews()
+        if (ringing) {
+            buttons.addView(button("Decline", R.drawable.ss_call, HANG_UP) { Calls.hangUp() })
+            buttons.addView(button("Answer", if (info.video) R.drawable.ss_video else R.drawable.ss_call, ANSWER) { answer() })
+            return
+        }
+        tools.addView(button(if (controls.muted) "Unmute" else "Mute", R.drawable.ss_mic, shade(controls.muted)) { Calls.toggleMute() })
+        tools.addView(button("Speaker", R.drawable.ss_bell, shade(Calls.speaker)) { Calls.toggleSpeaker() })
+        tools.addView(button("Video", R.drawable.ss_video, shade(controls.camera)) { camera() })
+        if (controls.camera) tools.addView(button("Flip", R.drawable.ss_camera, shade(false)) { Calls.flipCamera() })
+        tools.addView(button(if (controls.screen) "Stop" else "Screen", R.drawable.ss_archive, shade(controls.screen)) { screen() })
+        buttons.addView(button("Hang up", R.drawable.ss_call, HANG_UP) { Calls.hangUp() })
+    }
+
+    private fun statusOf(info: CallInfo): String = when (info.phase) {
+        CallPhase.RINGING -> if (info.video) "Incoming video call" else "Incoming call"
+        CallPhase.CALLING -> "Calling…"
+        CallPhase.CONNECTING -> "Connecting…"
+        CallPhase.RECONNECTING -> "Lost them for a moment. Reconnecting…"
+        CallPhase.CONNECTED -> listOfNotNull(
+            Formatting.duration(Calls.secondsConnected().toInt()),
+            "you are sharing your screen".takeIf { Calls.controls.screen },
+            "they are sharing their screen".takeIf { info.theirScreen },
+            "they are muted".takeIf { info.theyAreMuted }
+        ).joinToString(" · ")
+    }
+
+    private fun shade(on: Boolean) = if (on) ON else OFF
+
+    private fun button(label: String, icon: Int, colour: Int, onTap: () -> Unit): View {
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            contentDescription = label
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onTap() }
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+        }
+        column.addView(Ui.icon(this, icon, "", 26, Color.WHITE).apply {
+            background = Ui.round(this@CallActivity, colour, 30)
+            setPadding(dp(15), dp(15), dp(15), dp(15))
+            layoutParams = LinearLayout.LayoutParams(dp(58), dp(58))
+        })
+        column.addView(Ui.text(this, label, 12f, Color.WHITE).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        return column
+    }
+
+    // ------------------------------------------------------------- the buttons
+
+    private fun answer() {
+        val wanted = listOfNotNull(
+            Manifest.permission.RECORD_AUDIO,
+            Manifest.permission.CAMERA.takeIf { Calls.current?.video == true }
+        ).filterNot(::has)
+        if (wanted.isEmpty()) Calls.answer() else askToAnswer.launch(wanted.toTypedArray())
+    }
+
+    private fun camera() {
+        if (Calls.controls.camera || has(Manifest.permission.CAMERA)) {
+            Calls.toggleCamera()
+        } else {
+            askForCamera.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    private fun screen() {
+        if (Calls.controls.screen) {
+            Calls.stopScreen()
+            return
+        }
+        Ui.confirm(
+            this,
+            "Share your screen?",
+            "${Calls.nameFor(Calls.current?.peer.orEmpty())} will see everything on it, including messages and notifications that pop up. Secret Squirrel's own chats stay hidden.",
+            "Choose what to share"
+        ) {
+            val manager = getSystemService(MediaProjectionManager::class.java)
+            askForScreen.launch(manager.createScreenCaptureIntent())
+        }
+    }
+
+    private fun has(permission: String) =
+        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+
+    // ------------------------------------------------------------- odds and ends
+
+    private fun showPictures(callId: String) {
+        // When both people ring at once, one call quietly takes the other's place.
+        if (shownFor == callId) return
+        shownFor = callId
+        Calls.showIn(theirs, ours)
+    }
+
+    private fun hidePictures() {
+        if (shownFor.isEmpty()) return
+        shownFor = ""
+        Calls.stopShowing()
+    }
+
+    /** Turns the screen off against an ear, on voice calls only. */
+    @SuppressLint("WakelockTimeout")
+    private fun holdToEar(on: Boolean) {
+        val lock = ear ?: return
+        if (on && !lock.isHeld) lock.acquire() else if (!on && lock.isHeld) lock.release()
+    }
+
+    private fun leave() {
+        if (leaving) return
+        leaving = true
+        holdToEar(false)
+        tools.removeAllViews()
+        buttons.removeAllViews()
+        shownFor = ""
+        theirs.visibility = View.INVISIBLE
+        ours.visibility = View.INVISIBLE
+        status.text = Calls.problem.ifBlank {
+            when (Calls.lastEnd) {
+                CallEnd.BUSY -> "They are on another call"
+                CallEnd.NO_ANSWER -> "No answer"
+                CallEnd.DECLINED -> "Call declined"
+                CallEnd.FAILED -> "Could not connect"
+                else -> "Call ended"
+            }
+        }
+        handler.postDelayed({ if (Calls.current == null) finish() else refresh() }, if (Calls.problem.isBlank()) 1_500L else 4_000L)
+    }
+
+    companion object {
+        private const val EXTRA_ANSWER = "answer"
+        private val BACKGROUND = Color.rgb(16, 20, 27)
+        private val HANG_UP = Color.rgb(196, 43, 43)
+        private val ANSWER = Color.rgb(34, 139, 74)
+        private val ON = Color.rgb(42, 111, 219)
+        private val OFF = Color.argb(170, 60, 68, 82)
+
+        fun intent(context: Context, answer: Boolean): Intent = Intent(context, CallActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(EXTRA_ANSWER, answer)
+    }
+}

@@ -1,5 +1,7 @@
 package au.com.whiterabbit.secretsquirrels.messaging
 
+import au.com.whiterabbit.secretsquirrels.transport.SecureTextInbound
+import au.com.whiterabbit.secretsquirrels.calling.Calls
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -43,6 +45,7 @@ internal object SecureSyncWake {
 internal object SecureBackgroundSync {
     private const val CHANNEL_MESSAGES = "ss_secure_messages"
     private const val NOTIFICATION_MESSAGE = 4102
+    private const val NOTIFICATION_MISSED = 4103
     private val lock = Any()
 
     internal fun syncAndNotify(context: Context) {
@@ -53,6 +56,42 @@ internal object SecureBackgroundSync {
             }
         )
         runCatching { SecurePushRegistrar.ensureRegistered(context.applicationContext) }
+    }
+
+    /** The same, without the housekeeping, while a call is being set up and seconds matter. */
+    internal fun syncForCall(context: Context) {
+        runSync(
+            context,
+            sync = { appContext, handle, readReceipts, peers ->
+                SecureTextBridge.sync(appContext, handle, readReceipts, peers)
+            },
+            syncBlocks = { _, _, _ -> true }
+        )
+    }
+
+    /**
+     * Passes on anything about a call and returns the rest. A call can ring here with the
+     * app closed and locked, so it only uses what the sync settings already hold.
+     */
+    private fun withoutCalls(
+        context: Context,
+        config: SecureSyncConfig,
+        result: SecureTextSyncResult,
+        already: Set<String>
+    ): List<SecureTextInbound> {
+        val (calls, others) = result.inbound.partition { MessageBody.parse(it.text) is MessageBody.Call }
+        val fresh = calls.filter { it.envelopeId !in already }
+        if (fresh.isEmpty()) return others
+        SecureSyncConfigStore.markNotified(context, fresh.map { it.envelopeId })
+        // Read again: a changed key noticed in this very sync must stop the phone ringing.
+        val current = SecureSyncConfigStore.load(context) ?: config
+        val quiet = (current.blocked + current.muted + current.noRing).mapTo(HashSet()) { it.trim().lowercase() }
+        for (message in fresh) {
+            val signal = (MessageBody.parse(message.text) as? MessageBody.Call)?.signal ?: continue
+            if (message.groupId.isNotBlank()) continue
+            Calls.arrived(context, message.fromHandle, signal, message.fromHandle.lowercase() !in quiet)
+        }
+        return others
     }
 
     /**
@@ -94,14 +133,15 @@ internal object SecureBackgroundSync {
                 }
                 if (!InternetRoute.light) syncBlocks(appContext, config.handle, config.blocked)
                 val already = SecureSyncConfigStore.notifiedIds(appContext)
-                val unseen = result.inbound
+                val messages = withoutCalls(appContext, config, result, already)
+                val unseen = messages
                     .map { it.envelopeId }
                     .filter { it !in already }
                     .distinct()
                 if (unseen.isNotEmpty()) {
                     SecureSyncConfigStore.markNotified(appContext, unseen)
                     val muted = config.muted.toSet()
-                    val audible = result.inbound
+                    val audible = messages
                         .filter { it.envelopeId in unseen && !NotificationMutePolicy.isMuted(it, muted) }
                         .map { it.envelopeId }
                         .distinct()
@@ -131,7 +171,17 @@ internal object SecureBackgroundSync {
         )
     }
 
+    internal fun notifyMissedCall(context: Context) {
+        createChannel(context)
+        notify(context, "Missed Secret Squirrel call", NOTIFICATION_MISSED)
+    }
+
     private fun notifyNewMessages(context: Context, count: Int) {
+        val title = if (count == 1) "New encrypted message" else "$count new encrypted messages"
+        notify(context, title, NOTIFICATION_MESSAGE)
+    }
+
+    private fun notify(context: Context, title: String, id: Int) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
@@ -146,7 +196,6 @@ internal object SecureBackgroundSync {
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val title = if (count == 1) "New encrypted message" else "$count new encrypted messages"
         val notification = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
             .setSmallIcon(R.drawable.ss_notification)
             .setContentTitle(title)
@@ -155,7 +204,7 @@ internal object SecureBackgroundSync {
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()
-        runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_MESSAGE, notification) }
+        runCatching { NotificationManagerCompat.from(context).notify(id, notification) }
     }
 }
 

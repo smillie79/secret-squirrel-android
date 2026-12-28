@@ -93,6 +93,8 @@ data class SettingsState(
     /** Opt-in same-Wi-Fi nearby discovery; answers nearby searches while the app is open. */
     var discoverNearby: Boolean = false,
     var readReceipts: Boolean = false,
+    /** Calls only through the relay, so the other person cannot see this phone's address. */
+    var hideCallAddress: Boolean = false,
     var defaultDisappearing: Int = 0,
     /** True until the current discovery/profile state has been confirmed by the directory. */
     var directorySyncPending: Boolean = false
@@ -110,6 +112,7 @@ data class SettingsState(
         .put("discoverEmail", discoverEmail)
         .put("discoverNearby", discoverNearby)
         .put("readReceipts", readReceipts)
+        .put("hideCallAddress", hideCallAddress)
         .put("defaultDisappearing", defaultDisappearing)
         .put("directorySyncPending", directorySyncPending)
 
@@ -127,6 +130,7 @@ data class SettingsState(
             discoverEmail = o.optBoolean("discoverEmail"),
             discoverNearby = o.optBoolean("discoverNearby"),
             readReceipts = o.optBoolean("readReceipts"),
+            hideCallAddress = o.optBoolean("hideCallAddress"),
             defaultDisappearing = o.optInt("defaultDisappearing"),
             directorySyncPending = o.optBoolean("directorySyncPending")
         )
@@ -230,7 +234,9 @@ data class Message(
     /** MLS envelope id for a Tor secure-text message; blank for local-only messages. */
     var secureRef: String = "",
     /** Sender handle for group-chat messages (blank for direct chats). */
-    var senderHandle: String = ""
+    var senderHandle: String = "",
+    /** How to fetch and open a file that has not been fetched yet; blank afterwards. */
+    var fileTicket: String = ""
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("id", id)
@@ -245,6 +251,7 @@ data class Message(
         .put("state", state)
         .put("secureRef", secureRef)
         .put("senderHandle", senderHandle)
+        .put("fileTicket", fileTicket)
 
     companion object {
         fun fromJson(o: JSONObject): Message = Message(
@@ -259,7 +266,8 @@ data class Message(
             timestamp = o.optLong("timestamp", System.currentTimeMillis()),
             state = o.optString("state", "local"),
             secureRef = o.optString("secureRef"),
-            senderHandle = o.optString("senderHandle")
+            senderHandle = o.optString("senderHandle"),
+            fileTicket = o.optString("fileTicket")
         )
     }
 }

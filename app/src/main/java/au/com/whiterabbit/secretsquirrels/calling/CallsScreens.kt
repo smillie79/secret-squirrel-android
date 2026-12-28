@@ -107,7 +107,7 @@ internal fun MainActivity.renderCalls(): LinearLayout {
             }
             col.addView(image)
             col.addView(Ui.heading(this, "No calls yet", 22f).apply { gravity = Gravity.CENTER_HORIZONTAL })
-            col.addView(Ui.body(this, "Calling is planned for a future release and is never recorded. The peer-to-peer relay is not connected in this build, so calls cannot connect yet.", 14f).apply {
+            col.addView(Ui.body(this, "Voice, video and screen sharing, encrypted from phone to phone. Secret Squirrel never records calls.", 14f).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
             })
             col.addView(Ui.primaryButton(this, "Start a call") { pickContactForCall(video = false) })
@@ -123,7 +123,7 @@ internal fun MainActivity.renderCalls(): LinearLayout {
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 }
                 info.addView(Ui.text(this, contact?.label() ?: "Unknown", 15f, Ui.color(this, R.color.ss_text), bold = true))
-                info.addView(Ui.muted(this, (if (call.outgoing) "Outgoing" else "Incoming") + " · " + Formatting.duration(call.durationSeconds), 12f))
+                info.addView(Ui.muted(this, (if (call.outgoing) "Outgoing " else "Incoming ") + callName(call.kind == "video") + if (call.durationSeconds > 0) " · " + Formatting.duration(call.durationSeconds) else "", 12f))
                 row.addView(info)
                 row.addView(Ui.muted(this, Formatting.timestamp(call.timestamp), 12f))
                 card.addView(row)
@@ -142,7 +142,7 @@ internal fun MainActivity.pickContactForCall(video: Boolean) {
             Ui.alert(this, "No contacts yet", "Find someone or add a local contact first.")
             return
         }
-        val contacts = data.contacts.filter { !it.blocked }
+        val contacts = data.contacts.filter { !it.blocked && !it.isComsend() && it.handle.isNotBlank() }
         if (contacts.isEmpty()) {
             Ui.alert(this, "No one to call", "All saved contacts are blocked.")
             return
@@ -150,7 +150,7 @@ internal fun MainActivity.pickContactForCall(video: Boolean) {
         val labels = contacts.map { it.label() }.toTypedArray()
         val dialog = AlertDialog.Builder(this)
             .setTitle(if (video) "Video call" else "Voice call")
-            .setItems(labels) { _, which -> navigate(Dest.CallScreen(contacts[which].id, video)) }
+            .setItems(labels) { _, which -> startCall(contacts[which], video) }
             .setNegativeButton("Cancel", null)
             .create()
         Ui.secureDialog(this, dialog)
@@ -165,59 +165,110 @@ internal fun MainActivity.startCall(contact: Contact, video: Boolean) {
             promptFriendsOnly(contact) { startCall(contact, video) }
             return
         }
-        navigate(Dest.CallScreen(contact.id, video))
+        Calls.blockedReason(this)?.let { reason ->
+            Ui.alert(this, "Can't call right now", reason)
+            return
+        }
+        if (ContactPolicy.askBeforeSending(contact)) {
+            askIfStillThem(contact) { startCall(contact, video) }
+            return
+        }
+        val wanted = listOfNotNull(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA.takeIf { video })
+            .filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
+        if (wanted.isNotEmpty()) {
+            pendingCall = contact.id to video
+            suppressLockOnce = true
+            callPermissions.launch(wanted.toTypedArray())
+            return
+        }
+        placeCall(contact, video)
     }
 
-internal fun MainActivity.renderCallScreen(contactId: String, video: Boolean): LinearLayout {
-        val contact = data.contactById(contactId)
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val bar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(8), dp(12), dp(8))
+/** The user has answered Android's questions about the microphone and camera. */
+internal fun MainActivity.callPermissionsAnswered() {
+        val (contactId, video) = pendingCall ?: return
+        pendingCall = null
+        val contact = data.contactById(contactId) ?: return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            Ui.toast(this, "The microphone is needed for calls.")
+            return
         }
-        bar.addView(Ui.iconButton(this, R.drawable.ss_back, "Back") { goBack() })
-        bar.addView(Ui.text(this, if (video) "Video call" else "Voice call", 21f, Ui.color(this, R.color.ss_text), bold = true).apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        root.addView(bar)
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(24), dp(36), dp(24), dp(24))
+        // Without the camera it is still a perfectly good voice call.
+        val camera = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        placeCall(contact, video && camera)
+    }
+
+private fun MainActivity.placeCall(contact: Contact, video: Boolean) {
+        updateSecureSync()
+        if (Calls.start(this, contact.handle, contact.label(), video)) {
+            startActivity(CallActivity.intent(this, answer = false))
         }
-        if (contact != null) {
-            val avatar = avatarView(contact.avatar, contact.avatarMediaId, 120, "${contact.label()} avatar")
-            avatar.layoutParams = LinearLayout.LayoutParams(dp(120), dp(120)).apply { gravity = Gravity.CENTER_HORIZONTAL }
-            col.addView(avatar)
-            col.addView(Ui.heading(this, contact.label(), 23f).apply { gravity = Gravity.CENTER_HORIZONTAL })
-            if (contact.handle.isNotBlank() && contact.handle != contact.label()) {
-                col.addView(Ui.muted(this, contact.handle, 14f))
+    }
+
+// ---------------------------------------------------------------- the history
+
+/** A step of a call reached the open app. Returns true if the chat changed. */
+internal fun MainActivity.callArrived(contact: Contact, chat: Chat, signal: CallSignal): Boolean {
+        Calls.remember(contact.handle, contact.label())
+        val mayRing = !contact.blocked && !chat.muted && isConnectionAllowed(contact) &&
+            !ContactPolicy.askBeforeSending(contact)
+        Calls.arrived(this, contact.handle, signal, mayRing)
+        if (signal.step != CallSignal.Step.OFFER) return false
+        if (chat.messages.any { it.kind == MsgKind.CALL && it.id == signal.callId }) return false
+        // Written down as missed until the call itself says otherwise.
+        addCall(chat, contact, signal.callId, signal.video, outgoing = false, "Missed ${callName(signal.video)}", signal.at)
+        return true
+    }
+
+internal fun MainActivity.recordFinishedCalls() {
+        if (!sessionUnlocked || !hasIdentity) return
+        val results = Calls.takeResults()
+        if (results.isEmpty()) return
+        for (result in results) {
+            val contact = data.contacts.firstOrNull { it.handle.equals(result.info.peer, ignoreCase = true) } ?: continue
+            val chat = data.chatForContact(contact.id) ?: continue
+            val words = describe(result)
+            val known = chat.messages.firstOrNull { it.kind == MsgKind.CALL && it.id == result.info.id }
+            if (known != null) {
+                known.text = words
+            } else {
+                addCall(chat, contact, result.info.id, result.info.video, result.info.outgoing, words, System.currentTimeMillis())
             }
-        } else {
-            col.addView(Ui.body(this, "Unknown contact", 16f))
+            data.calls.firstOrNull { it.id == result.info.id }?.durationSeconds = result.seconds
         }
-        val status = Ui.body(this, "Calling…", 15f).apply {
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(0, dp(18), 0, dp(8))
+        save()
+        if ((current is Dest.ChatScreen || current is Dest.Chats || current is Dest.Calls) && !userIsTyping()) render()
+    }
+
+private fun MainActivity.addCall(
+    chat: Chat,
+    contact: Contact,
+    callId: String,
+    video: Boolean,
+    outgoing: Boolean,
+    words: String,
+    at: Long
+) {
+        chat.messages.add(Message(id = callId, kind = MsgKind.CALL, text = words, outgoing = outgoing, timestamp = at, state = "local"))
+        chat.updatedAt = System.currentTimeMillis()
+        if (data.calls.none { it.id == callId }) {
+            data.calls.add(CallEntry(callId, contact.id, if (video) "video" else "voice", outgoing, 0, at))
         }
-        col.addView(status)
-        val strip = Ui.row(this).apply {
-            gravity = Gravity.CENTER
-            addView(Ui.icon(self, R.drawable.ss_lock, "", 16, Ui.color(self, R.color.ss_outgoing)))
-            addView(Ui.muted(self, "  Local preview · calls not connected", 12f))
+    }
+
+private fun callName(video: Boolean) = if (video) "video call" else "voice call"
+
+private fun describe(result: FinishedCall): String {
+        val name = callName(result.info.video)
+        return when {
+            result.seconds > 0 || result.info.connectedAt > 0 ->
+                "${name.replaceFirstChar(Char::uppercase)}, ${Formatting.duration(result.seconds)}"
+            result.end == CallEnd.MISSED -> "Missed $name"
+            result.end == CallEnd.DECLINED && !result.info.outgoing -> "You declined a $name"
+            result.end == CallEnd.DECLINED -> "Declined $name"
+            result.end == CallEnd.BUSY -> "They were on another call"
+            result.end == CallEnd.NO_ANSWER -> "No answer to your $name"
+            result.end == CallEnd.FAILED -> "The $name could not connect"
+            else -> "Cancelled $name"
         }
-        col.addView(strip)
-        col.addView(Ui.spacer(this, 18))
-        val card = Ui.card(this, 14)
-        card.addView(Ui.body(this, "Calls are planned as app-to-app, end-to-end encrypted and never recorded by Secret Squirrel. The relay and peer-to-peer calling are not connected yet, so this call cannot connect.", 14f))
-        col.addView(card)
-        col.addView(Ui.primaryButton(this, "End call") { goBack() })
-        root.addView(col)
-        uiHandler.postDelayed({
-            if (!isFinishing && !isDestroyed && current is Dest.CallScreen) {
-                status.text = self.getString(R.string.call_relay_not_configured)
-            }
-        }, 2200L)
-        return root
     }

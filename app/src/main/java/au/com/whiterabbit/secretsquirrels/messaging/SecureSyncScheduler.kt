@@ -1,5 +1,7 @@
 package au.com.whiterabbit.secretsquirrels.messaging
 
+import au.com.whiterabbit.secretsquirrels.calling.Calls
+import au.com.whiterabbit.secretsquirrels.contacts.ContactPolicy
 import android.Manifest
 import android.app.job.JobInfo
 import android.app.job.JobParameters
@@ -90,6 +92,7 @@ internal fun MainActivity.updateSecureSync() {
     ) {
         return
     }
+    if (Calls.available) data.contacts.forEach { if (it.handle.isNotBlank()) Calls.remember(it.handle, it.label()) }
     val peers = securePeers().map { it.handle to it.fingerprint }
     val blocked = data.contacts
         .filter { it.blocked && it.handle.isNotBlank() }
@@ -114,7 +117,11 @@ internal fun MainActivity.updateSecureSync() {
         data.settings.readReceipts,
         peers,
         blocked,
-        NotificationMutePolicy.normalise(muted)
+        NotificationMutePolicy.normalise(muted),
+        noRing = data.contacts
+            .filter { it.handle.isNotBlank() && (ContactPolicy.askBeforeSending(it) || !isConnectionAllowed(it)) }
+            .map { it.handle.trim().lowercase() },
+        hideCallAddress = data.settings.hideCallAddress
     )
     if (!SecureSyncConfigStore.save(applicationContext, config)) return
     SecureSyncScheduler.schedule(applicationContext)

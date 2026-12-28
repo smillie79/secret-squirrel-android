@@ -37,6 +37,7 @@ import android.provider.OpenableColumns
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.util.LruCache
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -99,7 +100,6 @@ class MainActivity : AppCompatActivity() {
         object DeleteIdentity : Dest()
         object SecurityExplainer : Dest()
         data class Report(val contactId: String) : Dest()
-        data class CallScreen(val contactId: String, val video: Boolean) : Dest()
         data class VoiceRecorder(val chatId: String) : Dest()
         object Lora : Dest()
         object TopSecret : Dest()
@@ -190,7 +190,26 @@ class MainActivity : AppCompatActivity() {
     internal var mediaPlayer: MediaPlayer? = null
     internal var playingMessageId: String? = null
 
-    internal val pickImage = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    internal var pendingCall: Pair<String, Boolean>? = null
+    internal val callPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        suppressLockOnce = false
+        callPermissionsAnswered()
+    }
+
+    internal val filesIo = Executors.newSingleThreadExecutor()
+    internal var fileMoveBusy = false
+    internal val fileRetryAt = HashMap<String, Long>()
+    internal val filesAskedFor = HashSet<String>()
+    internal val fileRetry = Runnable { moveFiles() }
+    internal val thumbnails = LruCache<String, Bitmap>(12)
+    internal var pendingSaveMediaId: String? = null
+    internal val saveMedia = registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        suppressLockOnce = false
+        finishSavingMedia(uri)
+    }
+
+    /** The phone's own gallery picker. It hands over only what was chosen; no permission needed. */
+    internal val pickImage = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         suppressLockOnce = false
         if (uri != null) handlePickedUri(uri, preferPhoto = true)
     }
@@ -232,20 +251,8 @@ class MainActivity : AppCompatActivity() {
         val chatId = cameraChatId
         cameraFile = null
         cameraChatId = null
-        if (ok && file != null && file.exists() && chatId != null) {
-            try {
-                val bytes = file.readBytes()
-                if (bytes.isNotEmpty() && bytes.size <= MAX_MEDIA_BYTES) {
-                    val mediaId = store.saveMedia(bytes)
-                    addMediaMessage(chatId, MsgKind.PHOTO, mediaId, "Photo", "image/jpeg", "")
-                }
-            } catch (e: Exception) {
-                Ui.toast(this, "Could not keep that photo.")
-            }
-        }
-        file?.delete()
         pendingChatId = null
-        if (current is Dest.ChatScreen) render()
+        if (ok && file != null && chatId != null) keepCameraPhoto(chatId, file) else file?.delete()
     }
 
     /** Contact whose code the open scanner is for; null accepts anyone's. */
@@ -424,6 +431,8 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+        Calls.onFinished = { recordFinishedCalls() }
+        recordFinishedCalls()
         uiHandler.removeCallbacks(expiryTicker)
         uiHandler.post(expiryTicker)
         if (cleanupBlocked == null && data.settings.onboardingDone && data.settings.appLockEnabled && !sessionUnlocked &&
@@ -459,6 +468,7 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         SecureSyncWake.onWake = null
+        Calls.onFinished = null
         uiHandler.removeCallbacks(expiryTicker)
         if (!suppressLockOnce && !isChangingConfigurations && data.settings.appLockEnabled && data.settings.onboardingDone) {
             sessionUnlocked = false
@@ -478,6 +488,7 @@ class MainActivity : AppCompatActivity() {
         NearbyDiscovery.stopResponder()
         NearbyDiscovery.onRevealRequested = null
         io.shutdownNow()
+        filesIo.shutdownNow()
         nearbyIo.shutdownNow()
     }
 
@@ -533,7 +544,6 @@ class MainActivity : AppCompatActivity() {
             Dest.DeleteIdentity -> renderDeleteIdentity()
             Dest.SecurityExplainer -> renderSecurityExplainer()
             is Dest.Report -> renderReport(dest.contactId)
-            is Dest.CallScreen -> renderCallScreen(dest.contactId, dest.video)
             is Dest.VoiceRecorder -> renderVoiceRecorder(dest.chatId)
             Dest.Lora -> renderLora()
             Dest.TopSecret -> renderTopSecret()
@@ -564,10 +574,6 @@ class MainActivity : AppCompatActivity() {
         when (current) {
             is Dest.VoiceRecorder -> {
                 stopRecording(send = false)
-                return
-            }
-            is Dest.CallScreen -> {
-                goBack()
                 return
             }
             else -> {}
@@ -654,8 +660,9 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             setPadding(dp(8), dp(4), dp(8), dp(4))
         }
-        val items = listOf(
+        val items = listOfNotNull(
             Triple("chats", "Chats", R.drawable.ss_chats),
+            Triple("calls", "Calls", R.drawable.ss_call).takeIf { Calls.available },
             Triple("settings", "Settings", R.drawable.ss_settings)
         )
         for ((key, label, iconRes) in items) {
@@ -670,6 +677,7 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener {
                     when (key) {
                         "chats" -> navigateRoot(Dest.Chats)
+                        "calls" -> navigateRoot(Dest.Calls)
                         else -> navigateRoot(Dest.Settings)
                     }
                 }
@@ -930,7 +938,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
-        internal const val MAX_MEDIA_BYTES = 8 * 1024 * 1024
+        internal const val MAX_MEDIA_BYTES = SharedFile.MAX_BYTES
         internal const val EXPIRY_CHECK_MS = 15_000L
         internal const val VOICE_MIME = "audio/aac"
         internal const val CLIPBOARD_CLEAR_MS = 30_000L
