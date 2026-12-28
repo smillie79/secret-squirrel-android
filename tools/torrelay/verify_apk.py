@@ -74,6 +74,19 @@ def main() -> int:
         ):
             if required not in names:
                 failures.append(f"missing native library {required}")
+        # The embedded-Tor implementation is loaded by class name via TopSecretBridge
+        # reflection. If R8 renames or removes it the lookup fails and Top Secret would
+        # fail open to a direct connection (found in the 0.5.0 crypto review, 2026-12-28).
+        tor_class = b"Lau/com/whiterabbit/secretsquirrels/transport/topsecret/TopSecretTor;"
+        dex_blob = b""
+        with zipfile.ZipFile(apk) as archive:
+            for dex_name in sorted(n for n in names if n.startswith("classes") and n.endswith(".dex")):
+                dex_blob += archive.read(dex_name)
+        if tor_class not in dex_blob:
+            failures.append(
+                "Top Secret Tor implementation missing or renamed in dex "
+                "(TopSecretBridge reflection would fail open)"
+            )
     else:
         if package != "au.com.whiterabbit.secretsquirrels":
             failures.append("unexpected default package id")
