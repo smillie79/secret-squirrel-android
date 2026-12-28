@@ -53,7 +53,10 @@ class CarryBridge(val bag: Mailbag = Mailbag(), private val store: BagStore? = n
     @Synchronized
     fun received(parcels: List<CarryParcel>, today: Int): Int {
         if (!allowed()) return 0
-        val fresh = bag.accept(parcels, today)
+        // Storage limits apply to carrying for others. Everything new is still checked for
+        // this phone, or copies with a stolen tag could keep its real messages out.
+        val fresh = bag.unseen(parcels, today)
+        bag.accept(parcels, today)
         if (fresh.isEmpty()) return 0
         synchronized(inbound) {
             inbound.addAll(fresh)
