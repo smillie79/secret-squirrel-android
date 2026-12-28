@@ -102,7 +102,7 @@ at the relay, while server-side Friends-only enforcement and invite expiry remai
 **Directory.** To let people find you, the app registers your `#handle`, public key
 fingerprint, optional mascot avatar key, your discovery switch settings and a self-signed
 public identity card with the Secret Squirrel directory at
-`https://comsend.com.au/secret-squirrel/api/v1/` over HTTPS. Registration is signed with
+`https://secret.comsend.com.au/secret-squirrel/api/v1/` over HTTPS. Registration is signed with
 your on-device identity key. If **Discoverable by name** is on, the directory stores your
 display name; if it is off, no display name is stored. If **Discoverable by phone** or
 **Discoverable by email** is on, the raw value is sent over HTTPS to the directory only to

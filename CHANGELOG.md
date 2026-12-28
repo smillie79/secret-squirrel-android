@@ -14,6 +14,11 @@ What changed in each version, newest first. For what the app does today, see the
 - **Messages somebody else carried are collected from the relay**, in every production-profile build. A carrying phone hands them in when it finds internet. Handing in is in test builds only.
 - **The unfinished Comsend link is gone.** You can no longer add a Comsend contact or turn on Comsend discovery; neither was ever connected. Ones already saved stay readable.
 - **The terms and privacy text inside the app is up to date.** It still said you could only have one encrypted contact.
+- **If a contact's security key changes, the app asks before it sends anything else.** It used to show only a small label. A card in the chat explains why, and "It's them" carries on.
+- **Invites and their QR codes now name the message key**, so the first chat can only be with the person who made the invite. Both people need 0.5.0 for this; older invites still work.
+- **Strangers cannot fill your mailbox.** A little post from people you have not added may wait; the rest is let go. Needs the matching relay update.
+- **Taken single-use keys are replaced on the next sync**, using the relay's own count.
+- **Only a group's owner can change it, and every phone now checks.** Before, only the sending app did.
 - Phones still on 0.4.9 keep the limit of 8, so update both sides before testing.
 
 ## 0.4.9
