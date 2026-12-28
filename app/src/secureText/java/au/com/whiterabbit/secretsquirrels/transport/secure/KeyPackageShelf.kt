@@ -1,6 +1,7 @@
 package au.com.whiterabbit.secretsquirrels.transport.secure
 
 import android.content.Context
+import androidx.core.content.edit
 import java.security.MessageDigest
 
 /**
@@ -18,9 +19,9 @@ internal class KeyPackageShelf(
     private fun number(key: String): Long = prefs.getString(key, null)?.toLongOrNull() ?: 0L
 
     private fun put(vararg values: Pair<String, Long>) {
-        val editor = prefs.edit()
-        for ((key, value) in values) editor.putString(key, value.toString())
-        editor.apply()
+        prefs.edit {
+            for ((key, value) in values) putString(key, value.toString())
+        }
     }
 
     /** A key can be taken by someone whose chat never arrives, so add one each week anyway. */
@@ -42,7 +43,7 @@ internal class KeyPackageShelf(
     fun usedBy(invitationIds: List<String>) {
         val counted = prefs.getString("counted_$me", null).orEmpty().split(',').toSet()
         val fresh = invitationIds.count { it !in counted }
-        prefs.edit().putString("counted_$me", invitationIds.joinToString(",")).apply()
+        prefs.edit { putString("counted_$me", invitationIds.joinToString(",")) }
         if (fresh > 0) put("stock_$me" to (number("stock_$me") - fresh).coerceAtLeast(0L))
     }
 
@@ -89,7 +90,7 @@ internal class KeyPackageShelf(
 
         fun clear(context: Context) {
             context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit().clear().commit()
+                .edit(commit = true) { clear() }
         }
 
         private fun short(value: String): String = MessageDigest.getInstance("SHA-256")
