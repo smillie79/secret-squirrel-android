@@ -15,16 +15,20 @@ import java.util.UUID
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 
-object ComsendDisclosure {
-    const val TITLE = "Not private — recorded by Comsend"
-    const val WARNING = "Chats with Comsend users are not end-to-end encrypted. Comsend keeps a record of everything you send."
-    const val WITHHELD = "Secret Squirrel does not send Comsend your phone number, email or other Secret Squirrel chats."
-    const val HEADER = "Not private · recorded by Comsend"
-    const val POLICY_HUB = "https://secret.comsend.com.au/"
-    const val TERMS_URL = "https://secret.comsend.com.au/terms/"
-    const val PRIVACY_URL = "https://secret.comsend.com.au/privacy/"
-    const val SECURITY_URL = "https://secret.comsend.com.au/security/"
-    const val MIXED_CHAT_URL = "https://secret.comsend.com.au/comsend-mixed-chats/"
+object PolicyLinks {
+    const val HUB = "https://secret.comsend.com.au/"
+    const val TERMS = "https://secret.comsend.com.au/terms/"
+    const val PRIVACY = "https://secret.comsend.com.au/privacy/"
+    const val SECURITY = "https://secret.comsend.com.au/security/"
+}
+
+/**
+ * Up to 0.4.9 people could save a Comsend contact for a link between the apps that was never
+ * connected. No more can be added. Ones already saved stay readable, and cannot be messaged.
+ */
+object OldComsendContact {
+    const val LABEL = "Comsend contact · can't be messaged"
+    const val NOTE = "Secret Squirrel does not connect to Comsend, and nothing you wrote here was sent. You can still read it on this phone, or delete it."
 }
 
 object ConnectionPolicy {
@@ -90,8 +94,6 @@ data class SettingsState(
     var discoverNearby: Boolean = false,
     var readReceipts: Boolean = false,
     var defaultDisappearing: Int = 0,
-    /** Opt-in discovery for mixed Secret Squirrel <-> Comsend chats (off by default). */
-    var discoverComsend: Boolean = false,
     /** True until the current discovery/profile state has been confirmed by the directory. */
     var directorySyncPending: Boolean = false
 ) {
@@ -109,7 +111,6 @@ data class SettingsState(
         .put("discoverNearby", discoverNearby)
         .put("readReceipts", readReceipts)
         .put("defaultDisappearing", defaultDisappearing)
-        .put("discoverComsend", discoverComsend)
         .put("directorySyncPending", directorySyncPending)
 
     companion object {
@@ -127,7 +128,6 @@ data class SettingsState(
             discoverNearby = o.optBoolean("discoverNearby"),
             readReceipts = o.optBoolean("readReceipts"),
             defaultDisappearing = o.optInt("defaultDisappearing"),
-            discoverComsend = o.optBoolean("discoverComsend"),
             directorySyncPending = o.optBoolean("directorySyncPending")
         )
     }
@@ -153,10 +153,8 @@ data class Contact(
     var email: String = "",
     /** Encrypted media id for a locally chosen contact photo; blank uses the mascot avatar. */
     var avatarMediaId: String = "",
-    /** "ss" (Secret Squirrel) or "comsend" (opt-in mixed chat contact). */
+    /** "ss" (Secret Squirrel) or "comsend" (saved by an old version, see [OldComsendContact]). */
     var platform: String = "ss",
-    /** True once the user has accepted the plain Comsend recorded-chat warning. */
-    var comsendWarningAcknowledged: Boolean = false,
     /** Explicit friend. Existing contacts default to true so upgrades stay connected. */
     var isFriend: Boolean = true,
     /** True when this contact was admitted through an invite link. */
@@ -187,7 +185,6 @@ data class Contact(
         .put("email", email)
         .put("avatarMediaId", avatarMediaId)
         .put("platform", platform)
-        .put("comsendWarningAcknowledged", comsendWarningAcknowledged)
         .put("isFriend", isFriend)
         .put("invited", invited)
         .put("secureTextPaired", secureTextPaired)
@@ -211,7 +208,6 @@ data class Contact(
             email = o.optString("email"),
             avatarMediaId = o.optString("avatarMediaId"),
             platform = o.optString("platform", "ss").ifBlank { "ss" },
-            comsendWarningAcknowledged = o.optBoolean("comsendWarningAcknowledged"),
             isFriend = o.optBoolean("isFriend", true),
             invited = o.optBoolean("invited"),
             secureTextPaired = o.optBoolean("secureTextPaired"),

@@ -79,7 +79,7 @@ import java.util.zip.ZipOutputStream
 
     /** Trust terminology kept distinct across every contact/messaging screen. */
 internal fun MainActivity.contactTrustLabel(c: Contact): String = when {
-        c.isComsend() -> ComsendDisclosure.TITLE
+        c.isComsend() -> OldComsendContact.LABEL
         c.keyChanged -> "Identity changed — verification required"
         c.verified -> "Verified contact"
         c.profileSigned -> "Signed profile"
@@ -116,7 +116,7 @@ internal fun MainActivity.contactRow(c: Contact): LinearLayout {
         }
         info.addView(nameRow)
         if (c.isComsend()) {
-            info.addView(Ui.text(this, ComsendDisclosure.HEADER, 11f, Ui.color(this, R.color.ss_warning), bold = true))
+            info.addView(Ui.text(this, OldComsendContact.LABEL, 11f, Ui.color(this, R.color.ss_warning), bold = true))
         } else {
             if (c.handle.isNotBlank() && c.handle != c.label()) {
                 info.addView(Ui.muted(this, c.handle, 12f))
@@ -138,14 +138,6 @@ internal fun MainActivity.contactRow(c: Contact): LinearLayout {
 internal fun MainActivity.openChat(chatId: String) {
         val chat = data.chatById(chatId) ?: return
         val contact = data.contactById(chat.contactId)
-        if (contact != null && contact.isComsend() && !contact.comsendWarningAcknowledged) {
-            confirmComsendMixedChat {
-                contact.comsendWarningAcknowledged = true
-                save()
-                openChat(chatId)
-            }
-            return
-        }
         backStack.clear()
         backStack.addLast(Dest.Chats)
         current = Dest.ChatScreen(chatId)
@@ -329,10 +321,8 @@ internal fun MainActivity.renderFirstContact(contactId: String): LinearLayout {
             val idCard = Ui.card(this, 14)
             val firstContactSafety = safetyNumberFor(contact)
             if (contact.isComsend()) {
-                idCard.addView(Ui.sectionLabel(this, "Comsend mixed chat"))
-                idCard.addView(Ui.body(this, ComsendDisclosure.WARNING, 15f))
-                idCard.addView(Ui.muted(this, ComsendDisclosure.WITHHELD, 12f))
-                idCard.addView(Ui.muted(this, "What you send can identify you. Your #handle is the same across chats, and the Comsend bridge sees network details needed to deliver messages.", 12f))
+                idCard.addView(Ui.sectionLabel(this, "Comsend contact"))
+                idCard.addView(Ui.body(this, OldComsendContact.NOTE, 15f))
                 col.addView(idCard)
             } else {
                 idCard.addView(Ui.sectionLabel(this, "Identity"))
@@ -359,7 +349,7 @@ internal fun MainActivity.renderFirstContact(contactId: String): LinearLayout {
                     render()
                 })
             } else {
-                col.addView(Ui.primaryButton(this, if (contact.isComsend()) "Accept recorded Comsend chat" else "Start chat") {
+                col.addView(Ui.primaryButton(this, if (contact.isComsend()) "Read saved notes" else "Start chat") {
                     openChatForContact(contact)
                 })
                 if (!contact.isComsend()) {
@@ -381,14 +371,6 @@ internal fun MainActivity.openChatForContact(contact: Contact) {
         }
         if (!isConnectionAllowed(contact)) {
             promptFriendsOnly(contact) { openChatForContact(contact) }
-            return
-        }
-        if (contact.isComsend() && !contact.comsendWarningAcknowledged) {
-            confirmComsendMixedChat {
-                contact.comsendWarningAcknowledged = true
-                save()
-                openChatForContact(contact)
-            }
             return
         }
         val chat = data.chatForContact(contact.id) ?: Chat(
@@ -423,7 +405,7 @@ internal fun MainActivity.renderContactSettings(contactId: String): LinearLayout
                 })
             }
             if (contact.isComsend()) {
-                header.addView(Ui.text(this, ComsendDisclosure.HEADER, 11f, Ui.color(this, R.color.ss_warning), bold = true).apply {
+                header.addView(Ui.text(this, OldComsendContact.LABEL, 11f, Ui.color(this, R.color.ss_warning), bold = true).apply {
                     gravity = Gravity.CENTER_HORIZONTAL
                     setPadding(0, dp(4), 0, 0)
                 })
@@ -435,7 +417,7 @@ internal fun MainActivity.renderContactSettings(contactId: String): LinearLayout
                     bottomMargin = dp(10)
                 }
             }
-            actions.addView(Ui.compactButton(this, if (contact.isComsend()) "Comsend" else "Verify") { navigate(Dest.Verify(contact.id)) }.apply {
+            actions.addView(Ui.compactButton(this, if (contact.isComsend()) "About" else "Verify") { navigate(Dest.Verify(contact.id)) }.apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
             col.addView(actions)
@@ -516,9 +498,8 @@ internal fun MainActivity.renderVerify(contactId: String): LinearLayout {
             if (safety == null) {
                 val card = Ui.card(this, 16)
                 if (contact.isComsend()) {
-                    card.addView(Ui.heading(this, ComsendDisclosure.TITLE, 17f))
-                    card.addView(Ui.body(this, ComsendDisclosure.WARNING, 15f))
-                    card.addView(Ui.muted(this, ComsendDisclosure.WITHHELD, 13f))
+                    card.addView(Ui.heading(this, OldComsendContact.LABEL, 17f))
+                    card.addView(Ui.body(this, OldComsendContact.NOTE, 15f))
                 } else {
                     card.addView(Ui.heading(this, "No safety number yet", 17f))
                     card.addView(Ui.body(this, if (SecureTextBridge.available) "Open Secret Squirrel with internet and send a message or sync to establish encrypted messaging, then compare the 60-digit safety number here before sharing anything private." else "Key exchange is not connected in this local build, so there is no fingerprint to compare. Verify the safety number once the relay is connected.", 14f))

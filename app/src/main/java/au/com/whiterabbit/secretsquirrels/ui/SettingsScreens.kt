@@ -220,22 +220,6 @@ internal fun MainActivity.renderSettings(): LinearLayout {
             updateNearbyDiscovery()
             if (checked) Ui.toast(this, "Nearby discovery is on while Secret Squirrel is open.")
         })
-        privacy.addView(settingSwitchRow(
-            "Discoverable to Comsend users",
-            ComsendDisclosure.WARNING + " Off by default. Lets opt-in Comsend users find your #handle for mixed chats when the Comsend bridge is connected.",
-            data.settings.discoverComsend
-        ) { checked ->
-            if (checked) {
-                confirmComsendMixedChat(onCancel = { render() }) {
-                    data.settings.discoverComsend = true
-                    save()
-                    render()
-                }
-            } else {
-                data.settings.discoverComsend = false
-                save()
-            }
-        })
         privacy.addView(settingRow("Default disappearing messages", Formatting.disappearingLabel(data.settings.defaultDisappearing), null) {
             chooseDisappearing(data.settings.defaultDisappearing) { seconds ->
                 data.settings.defaultDisappearing = seconds
@@ -279,34 +263,34 @@ internal fun MainActivity.renderSettings(): LinearLayout {
         val about = Ui.card(this, 8)
         about.addView(settingRow("How Secret Squirrel protects you", "", null) { navigate(Dest.SecurityExplainer) })
         about.addView(settingRow("All policies on secret.comsend.com.au", "Terms, privacy, security and threat model", null) {
-            openPolicyUrl(ComsendDisclosure.POLICY_HUB)
+            openPolicyUrl(PolicyLinks.HUB)
         })
         about.addView(settingRow("Privacy policy", "", null) {
             showPolicyDialog(
                 "Privacy policy",
-                "Secret Squirrel keeps your identity, messages, media and contacts encrypted on this phone. No phone number, email or contact upload is required. Optional profile phone/email and local contacts stay on the phone. If you turn on a discovery switch, the Secret Squirrel directory stores your handle, public key fingerprint and only that opted-in field (display name, or a keyed hash for phone/email); no raw phone or email is stored. Nearby discovery answers same-Wi-Fi probes with only a one-time random ID; your handle, display name, public key and key fingerprint are shared only after you approve a reveal request, encrypted and signed in v3.\n\nFriends only is on by default: only contacts you add as friends or people who accept your active invite link can start a chat or call with you. Invite links carry a random token, expire after 7 days and can be revoked and replaced. Discovery switches only make you findable and do not override Friends only.\n\nEncrypted one-to-one text uses OpenMLS over HTTPS to the Secret Squirrel relay on three Australian nodes at secret.comsend.com.au. The relay stores only routing handles, MLS fingerprints, key packages and opaque ciphertext, deleted on acknowledgement, identity deletion or after 7 days. In 0.3.2+ the app registers an opaque Google Firebase Cloud Messaging token with the relay so a content-free wake (\"wake\":\"1\" only — no message text, sender or handle) can wake the app. Google receives the push token and delivery metadata; a periodic 15-minute check remains as fallback.\n\nThere is no account recovery or app cloud backup. Reports stay on this phone in this build. Blocks are saved locally and synced to the relay in 0.3.2 so blocked accounts cannot send new encrypted envelopes to you after the next sync; report transmission, server-side reports/IP restrictions and relay friend enforcement are not implemented yet. No independent security review has been completed.",
-                ComsendDisclosure.PRIVACY_URL
+                "Secret Squirrel keeps your identity, messages, media and contacts encrypted on this phone. No phone number, email or contact upload is required. Optional profile phone/email and local contacts stay on the phone. If you turn on a discovery switch, the Secret Squirrel directory stores your handle, public key fingerprint and only that opted-in field (display name, or a keyed hash for phone/email); no raw phone or email is stored. Nearby discovery answers same-Wi-Fi probes with only a one-time random ID; your handle, display name, public key and key fingerprint are shared only after you approve a reveal request, encrypted and signed in v3.\n\nFriends only is on by default: only contacts you add as friends or people who accept your active invite link can start a chat or call with you. Invite links carry a random token, expire after 7 days and can be revoked and replaced. Discovery switches only make you findable and do not override Friends only.\n\nEncrypted one-to-one and group text uses OpenMLS over HTTPS to the Secret Squirrel relay on three Australian nodes at secret.comsend.com.au. The relay stores only routing handles, MLS fingerprints, key packages and opaque ciphertext, deleted on acknowledgement, identity deletion or after 7 days. A message another phone carried for its sender is kept without names, and expires within about 9 days if it is not collected.\n\nThe app registers an opaque Google Firebase Cloud Messaging token with the relay so a content-free wake (\"wake\":\"1\" only — no message text, sender or handle) can wake the app. Google receives the push token and delivery metadata; a periodic 15-minute check remains as fallback.\n\nThere is no account recovery or app cloud backup. Reports stay on this phone in this build. Blocks are saved locally and synced to the relay so blocked accounts cannot send new encrypted envelopes to you after the next sync; report transmission, server-side reports/IP restrictions and relay friend enforcement are not implemented yet. No independent security review has been completed.",
+                PolicyLinks.PRIVACY
             )
         })
         about.addView(settingRow("Terms & conditions", "", null) {
             showPolicyDialog(
                 "Terms & conditions",
-                "Secret Squirrel is for private, lawful conversations. Do not use it for unlawful threats, harassment or illegal content. You are responsible for files you save or share outside the app.\n\nEncrypted one-to-one text messaging works over the internet with OpenMLS. In 0.3.2+ the app uses content-free push wakes through Google Firebase Cloud Messaging with a periodic background-check fallback; push payloads contain only a generic wake signal, never message content, sender or handle. This build supports one encrypted contact per identity (one MLS group), one-to-one text only; pairing with a different contact requires deleting the identity. Calls, encrypted attachments and multiple encrypted contacts are not supported yet.\n\nAbuse reports stay on this phone in this build. Blocks are saved locally and synced to the relay in 0.3.2 so blocked accounts cannot send new encrypted envelopes to you after the next sync; report transmission, server-side reports/IP restrictions and Friends-only relay enforcement are not connected. Discovery switches make you findable only when you turn them on. There is no account recovery or cloud backup, and no independent security review has been completed; do not treat Secret Squirrel as equivalent to an audited messenger.",
-                ComsendDisclosure.TERMS_URL
+                "Secret Squirrel is for private, lawful conversations. Do not use it for unlawful threats, harassment or illegal content. You are responsible for files you save or share outside the app.\n\nEncrypted one-to-one and group text messaging works over the internet with OpenMLS. The app uses content-free push wakes through Google Firebase Cloud Messaging with a periodic background-check fallback; push payloads contain only a generic wake signal, never message content, sender or handle. You can have up to 32 encrypted chats, with up to 16 people in a group. Calls, and sending photos, files and voice notes, are not supported yet.\n\nAbuse reports stay on this phone in this build. Blocks are saved locally and synced to the relay so blocked accounts cannot send new encrypted envelopes to you after the next sync; report transmission, server-side reports/IP restrictions and Friends-only relay enforcement are not connected. Discovery switches make you findable only when you turn them on. There is no account recovery or cloud backup, and no independent security review has been completed; do not treat Secret Squirrel as equivalent to an audited messenger.",
+                PolicyLinks.TERMS
             )
         })
         about.addView(settingRow("Open-source licences / security policy", "", null) {
             showPolicyDialog(
                 "Open-source licences and security policy",
-                "Built with AndroidX Core, AppCompat, Material Components and ConstraintLayout (Apache License 2.0), OpenMLS (MIT) and JNA (Apache 2.0), plus Google Firebase Messaging for content-free push wakes.\n\nReport security issues privately to ian@white-rabbit.com.au. Do not include live secrets or production data.\n\nSecurity policy and threat model are published on secret.comsend.com.au. Directory and relay connections use HTTPS to secret.comsend.com.au with fail-closed certificate pinning. The encrypted text relay is connected for one-to-one text and syncs block lists for 0.3.2; calls, encrypted attachments, report transmission, server-side reports and multiple encrypted contacts are not connected yet. No independent security review has been completed.",
-                ComsendDisclosure.SECURITY_URL
+                "Built with AndroidX Core, AppCompat, Material Components and ConstraintLayout (Apache License 2.0), OpenMLS (MIT) and JNA (Apache 2.0), plus Google Firebase Messaging for content-free push wakes.\n\nReport security issues privately to ian@white-rabbit.com.au. Do not include live secrets or production data.\n\nSecurity policy and threat model are published on secret.comsend.com.au. Directory and relay connections use HTTPS to secret.comsend.com.au with fail-closed certificate pinning. The encrypted text relay is connected for one-to-one and group text and syncs block lists; calls, encrypted attachments, report transmission and server-side reports are not connected yet. No independent security review has been completed.",
+                PolicyLinks.SECURITY
             )
         })
-        about.addView(settingRow("Anonymouse (planned)", "Future bridging communicator between Secret Squirrel and Comsend", null) {
+        about.addView(settingRow("Anonymouse (planned)", "A separate app, not part of Secret Squirrel", null) {
             showPolicyDialog(
                 "Anonymouse (planned)",
-                "Anonymouse is planned as a separate internet-based bridging communicator between Secret Squirrel and Comsend. It is not part of Secret Squirrel and is not connected in this build.",
-                ComsendDisclosure.MIXED_CHAT_URL
+                "Anonymouse is planned as a separate app that could pass messages between Secret Squirrel and Comsend. It is not part of Secret Squirrel, and nothing is connected today.\n\nSecret Squirrel itself does not connect to Comsend. Comsend keeps records, so anything passed on to it would not be private.",
+                PolicyLinks.HUB
             )
         })
         about.addView(settingRow(

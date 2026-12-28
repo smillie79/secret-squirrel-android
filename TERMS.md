@@ -1,6 +1,6 @@
 # Secret Squirrel — Terms & conditions
 
-**Last updated:** 26 December 2026 (version 0.4.9 (31))
+**Last updated:** 28 December 2026 (version 0.5.0 (32))
 **Canonical public version:** https://secret.comsend.com.au/terms/
 
 By installing or using Secret Squirrel you agree to these terms.
@@ -9,17 +9,17 @@ By installing or using Secret Squirrel you agree to these terms.
 
 - The Secret Squirrel Android client source is published under the Business Source License 1.1 licence in
   [LICENSE](LICENSE).
-- Secret Squirrel is in production on Google Play as **0.4.9 (31)**. The Secret Squirrel
+- These terms cover Secret Squirrel **0.5.0 (32)** on Google Play. The Secret Squirrel
   directory is live, and the Secret Squirrel relay at `secret.comsend.com.au` carries
   end-to-end encrypted one-to-one and multi-person group text messages using OpenMLS
   (RFC 9420), with automatic key exchange, content-free push wakes and a 15-minute
   background-check fallback. An identity can hold up to 32 encrypted chats, with up to 16
   members in a group chat.
-- Testing and experimental features in the same build: the embedded Tor client starts and
+- Testing and experimental features in the same build: the embedded Tor client
   sends relay and directory traffic through Tor when turned on (off by default); LoRa radio text delivery is a testing slice; the HF
   experimental transport is **withheld from release** because encrypted payload delivery
   has not demonstrated sufficient reliability under test conditions.
-- Not connected in this release: the Comsend bridge, encrypted attachments, voice-note
+- Not connected in this release: encrypted attachments, voice-note
   sending over the relay, peer-to-peer calls and abuse-report
   transmission. Reports prepared in this build remain on the phone and are not
   transmitted. Blocked accounts sync to the relay and are enforced there.
@@ -59,7 +59,7 @@ By installing or using Secret Squirrel you agree to these terms.
   approve a specific reveal request; the approved reveal is encrypted, authenticated and
   signed in v3, and Nearby is not an operational end-to-end encrypted chat transport.
 
-## 4. End-to-end encryption and Comsend mixed chats
+## 4. End-to-end encryption
 
 - Text messages between Secret Squirrel users are end-to-end encrypted using OpenMLS
   (RFC 9420): message content is encrypted on the sender's phone and decrypted only on the
@@ -70,40 +70,25 @@ By installing or using Secret Squirrel you agree to these terms.
   calls; calls are not connected in this release.
 - **Limits in this release:** encrypted messaging is text only (photos, files and voice
   notes are not sent over encrypted messaging yet). One-to-one and group chats up to 16
-  members are supported, with a maximum of 8 encrypted chats per identity. Group
+  members are supported, with a maximum of 32 encrypted chats per identity. Group
   membership changes use MLS proposals and commits; removing a member rotates the group
   epoch so the removed member cannot read later messages. Deleting a message or
   conversation, or a disappearing message expiring, removes the local copy on this phone
   only and does not delete the other person's copy. LoRa radio text delivery is a testing
   slice and the HF experimental transport is withheld from release.
-- **Chats with Comsend users are not end-to-end encrypted. Comsend keeps a record of
-  everything you send.** This includes messages, photos, files, voice notes and other
-  content sent in a mixed chat. The Comsend bridge is not connected in this release.
-- **What is not sent to Comsend:** Secret Squirrel does not send Comsend your own phone
-  number, your email address or your other Secret Squirrel chats.
-- **Do not rely on anonymity in a mixed Comsend chat.** What you send can identify you
-  from its content. Your `#handle` is the same across chats, and any profile details you
-  share in a mixed chat (such as a display name or photo) can identify you. When the
-  Comsend bridge is connected, it will receive network details such as IP addresses
-  needed to deliver the messages.
-- **Mixed Comsend chats are opt-in and warned.** Before you add a Comsend contact or
-  accept a mixed chat, the app shows a plain warning: "Chats with Comsend users are not
-  end-to-end encrypted. Comsend keeps a record of everything you send." An active mixed
-  chat shows **"Not private · recorded by Comsend"** in the chat header. The Comsend
-  discovery switch is off by default and repeats the same warning. By opting in you
-  accept that Comsend records the mixed chat.
-- Comsend is the professional, evidence-oriented app and is not an end-to-end encrypted
-  service. Comsend and Secret Squirrel are operated by White Rabbit Project (trading as
-  Comsend), Cairns, Queensland, Australia. Records Comsend keeps for mixed chats are held
-  by Comsend under the Comsend privacy policy at <https://comsend.com.au/privacy>.
+- **Messages carried by other phones.** If a sender has no signal, another person's phone may
+  carry their sealed message and hand it to the relay. The carrier cannot read it. Delivery
+  is not guaranteed, and a carried message expires if it is not collected in time.
+- **Comsend is a separate app.** Secret Squirrel does not connect to it, and nothing is sent
+  to it. Both are operated by White Rabbit Project (trading as Comsend), Cairns, Queensland,
+  Australia.
 
 ## 5. Reports and abuse
 
-- Chats are not recorded by Secret Squirrel. In 0.4.9 an abuse report stays on the phone
+- Chats are not recorded by Secret Squirrel. In this release an abuse report stays on the phone
   and is not transmitted: it blocks the contact locally, and blocks sync to the relay so
   new encrypted envelopes from that handle are discarded. Report transmission, server-side
   report handling and reported-account IP recording/restriction are not connected yet.
-  Comsend mixed-chat records are held separately by Comsend.
 - Blocking without a report also syncs to the relay and is enforced there after the next
   sync.
 
@@ -118,9 +103,8 @@ By installing or using Secret Squirrel you agree to these terms.
   Bluetooth scan permission with `neverForLocation`. See the Privacy policy for the full
   permission list.
 - See the [Privacy policy](https://comsend.com.au/secret-squirrel/privacy/),
-  [Security policy](https://comsend.com.au/secret-squirrel/security/),
-  [Threat model](https://comsend.com.au/secret-squirrel/threat-model/) and
-  [Comsend mixed chats notice](https://comsend.com.au/secret-squirrel/comsend-mixed-chats/).
+  [Security policy](https://comsend.com.au/secret-squirrel/security/) and
+  [Threat model](https://comsend.com.au/secret-squirrel/threat-model/).
   Source copies are in [SECURITY.md](SECURITY.md), [docs/SPEC.md](docs/SPEC.md) and
   [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
 
