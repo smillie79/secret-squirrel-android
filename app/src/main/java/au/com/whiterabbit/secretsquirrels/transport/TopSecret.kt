@@ -17,6 +17,9 @@ interface TopSecretTransport {
     fun stop(context: Context)
     fun status(context: Context): String
     fun phase(context: Context): String
+
+    /** Local port of Tor's HTTPS tunnel, or 0 while Tor is not connected. */
+    fun tunnelPort(): Int
 }
 
 object TopSecretBridge {
@@ -58,6 +61,8 @@ object TopSecretBridge {
     fun status(context: Context): String =
         runCatching { implementation?.status(context) }.getOrNull()
             ?: "Top Secret is not available in this build."
+
+    fun tunnelPort(): Int = runCatching { implementation?.tunnelPort() }.getOrNull() ?: 0
 
     fun phase(context: Context): String =
         runCatching { implementation?.phase(context) }.getOrNull() ?: "UNAVAILABLE"

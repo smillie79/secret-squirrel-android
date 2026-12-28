@@ -8,10 +8,13 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Build
 import androidx.core.content.ContextCompat
 import au.com.whiterabbit.secretsquirrels.MainActivity
 import au.com.whiterabbit.secretsquirrels.notifications.NotificationMutePolicy
+import au.com.whiterabbit.secretsquirrels.transport.NetworkWatch
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextBridge
 import java.util.concurrent.Executors
 
@@ -46,24 +49,37 @@ class SecureSyncJobService : JobService() {
 }
 
 object SecureSyncScheduler {
-    const val JOB_ID = 4101
+    const val JOB_ID = 4103
+
+    /** Scheduled by versions before 0.5.0, which would not run on a satellite connection. */
+    private const val OLD_JOB_ID = 4101
     private const val PERIOD_MS = 15 * 60 * 1000L
 
     fun schedule(context: Context) {
         val manager = context.getSystemService(JobScheduler::class.java) ?: return
+        runCatching { manager.cancel(OLD_JOB_ID) }
         if (manager.getPendingJob(JOB_ID) != null) return
         val job = JobInfo.Builder(
             JOB_ID,
             ComponentName(context.applicationContext, SecureSyncJobService::class.java)
         )
-            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+            .setRequiredNetwork(anyNetwork())
             .setPeriodic(PERIOD_MS)
             .setPersisted(true)
             .build()
         runCatching { manager.schedule(job) }
     }
 
+    /** The same as "any network", plus satellite. */
+    private fun anyNetwork(): NetworkRequest = NetworkWatch.allowSatellite(
+        NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+    ).build()
+
     fun cancel(context: Context) {
+        runCatching { context.getSystemService(JobScheduler::class.java)?.cancel(OLD_JOB_ID) }
         runCatching { context.getSystemService(JobScheduler::class.java)?.cancel(JOB_ID) }
     }
 }

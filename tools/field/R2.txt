@@ -1,0 +1,53 @@
+SQUIRREL TALK R2    |    0.5.0-talk.2    |    version code 4
+Standalone Android 13+ lab only. Use test content. No production messaging, relay or dispatch.
+Install TalkR2.apk on all phones. It is signed with a new lab key under a separate
+package au.com.whiterabbit.secretsquirrels.field.r2. Keep R1 installed but close it.
+Open Squirrel Talk R2 > Talk lab. Use the same R2 APK on both ends. Turn on Wi-Fi
+and Location, grant Nearby devices and repeat the action after any permission prompts.
+Keep both apps foreground. Use your previous network settings for the first comparison.
+Strict isolation is deferred. Do not count wireless ADB trials as router-free.
+
+Every attempt
+- Copy the starter's fresh 16 characters privately to the other phone for Auto or Aware.
+  The invitation changes after disconnect. Use no real names, files or sensitive data.
+- Compare ALL eight groups on both phones in person. If any differ, disconnect immediately.
+  Confirm on both only if identical. Manual comparison remains essential. Never log codes.
+- Send the random 1 KiB probe both ways, match the fingerprint at the receiver and
+  check ACKs. Disconnect and export both CSVs before leaving Talk. Include failures.
+- Each session is numbered locally. Match phones using your run number and role.
+  attempt_N starts a route, transport_ready precedes socket setup, tls_start follows it,
+  compare marks completion of TLS, confirmed includes time spent approving on both phones.
+  failed_* and retry identify failures. Milliseconds are relative to each local session.
+  Do not compare these directly to R1 UI automation wall times. Keep the same harness too.
+
+1   Manual Aware, no fallback
+Run Pixel publishes / S24 joins first, then reverse (10 each, alternate start order).
+Select the manual Aware buttons. R2 submits the passphrase-protected publisher request
+on publish start. Discovery exchange is retained. Only one socket is accepted per session,
+though Android can establish more than one underlying path. Count first-attempt results.
+Wrong passphrase must produce no matching session. Cancel during discovery, then reconnect.
+
+2   Auto
+Tap Auto Start on the first phone and Auto Join on the other within a few seconds.
+Test Pixel starting first. Where available, try Aware, reverse once on qualifying setup
+failure, then scan Direct. The two phones run their own timers and can get out of step.
+No automatic retry after TLS starts, rejection, cancellation or active session loss.
+When Direct scans, wait for both to scan. Only the starter taps Invite for the correct
+device. The other accepts the Android dialog. Never accept an unexpected invitation.
+Report the first route, final route, failures and total time. A fallback is a recovery.
+Auto comparison includes the invitation. A wrong invitation can still reach Direct
+and show DIFFERENT codes. Disconnect without approving. Manual Direct ignores the invitation.
+
+3   Shark 9
+Confirm Aware buttons are absent. Start Auto on Shark first. Its D-prefixed invitation
+makes both phones skip Aware. Test separately with Pixel and S24. Reverse starters too.
+If a capable phone starts, it can spend about 38 seconds trying Aware before Direct.
+Manual Direct works independently. Run 10 rapid reconnects for each pair. Check a third
+idle phone receives nothing. On cancel, verify no new scan begins. Test negative cases
+and media from TALK.txt steps 5–9, ignoring legacy R1 installation instructions.
+
+Source
+Apply 0006-Talk-R2.patch on top of 0001–0005 with git am. This changes lab sources only.
+Standalone build uses JDK 21, Kotlin 2.2.10, Android API 36, build tools 35, R8 8.12.22.
+Run tools/field/test.sh and tools/field/build-local.sh with JARS and OUT absolute paths.
+No private signing material included. Independently rebuilt APKs use your own key.

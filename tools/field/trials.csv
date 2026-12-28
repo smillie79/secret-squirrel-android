@@ -1,0 +1,1 @@
+run,mode,model_A,android_A,model_B,android_B,distance_m,obstructions,sim_off,other_links_off,discovery_s,elapsed_A_ms,elapsed_B_ms,id_match_AB,id_match_BA,duplicates,battery_before,battery_after,result,notes

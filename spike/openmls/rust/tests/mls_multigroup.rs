@@ -336,7 +336,7 @@ fn forged_sender_name_does_not_use_up_the_real_message() {
 fn new_private_chat_replaces_old_direct_group_at_chat_limit() {
     let mut bob = MlsClient::new("#bob").unwrap();
     let mut peers = Vec::new();
-    for i in 0..8 {
+    for i in 0..32 {
         let mut peer = MlsClient::new(&format!("#peer{i}")).unwrap();
         let start = peer
             .create_group(&bob.create_key_package().unwrap())
@@ -344,7 +344,7 @@ fn new_private_chat_replaces_old_direct_group_at_chat_limit() {
         bob.process_incoming(&start.welcome).unwrap();
         peers.push((peer, start.group_id));
     }
-    assert_eq!(bob.list_groups().len(), 8);
+    assert_eq!(bob.list_groups().len(), 32);
     let (mut first, old_gid) = peers.remove(0);
     first.drop_group(&old_gid).unwrap();
     let fresh = first
@@ -352,7 +352,7 @@ fn new_private_chat_replaces_old_direct_group_at_chat_limit() {
         .unwrap();
     let joined = bob.process_incoming(&fresh.welcome).unwrap();
     assert_eq!(joined.kind, "welcome");
-    assert_eq!(bob.list_groups().len(), 8);
+    assert_eq!(bob.list_groups().len(), 32);
     assert!(bob.list_groups().iter().all(|group| group.group_id != old_gid));
     assert!(bob
         .list_groups()

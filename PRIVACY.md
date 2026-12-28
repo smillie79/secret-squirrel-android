@@ -25,8 +25,13 @@ Squirrel's end-to-end protection: optional mixed chats with Comsend users.
   background check is the fallback), and — when you turn it on — same-Wi-Fi nearby
   discovery. When you select Prefer LoRa or Auto fallback and pair a compatible radio, short
   one-to-one texts may be sent over that local LoRa broadcast; Internet only never uses LoRa.
-  Top Secret starts an embedded Tor client and shows its status only; onion-gateway message
-  routing is not connected yet, so messages still use the standard internet route.
+  Top Secret (off by default) sends relay and directory traffic through the built-in Tor
+  client, so those servers do not see the phone's IP address. They still see the handle, who
+  a message is for, its size and the time. Google push wakes do not go through Tor.
+- **Satellite.** On supported phones and plans, relay traffic can travel over the carrier's phone-to-satellite service. It is encrypted and pinned the same way; the carrier and satellite operator can see that the phone is using it.
+- **Keys are swapped when a contact is added.** Adding a contact with a handle sends them an
+  encrypted chat invitation straight away, so the relay learns of the contact at that point
+  instead of at the first message. Blocked and phone-only contacts are not included.
 - **Reports stay on the phone.** Abuse-report transmission is not connected in 0.4.x; blocked
   accounts sync to the relay so relay-enforced block lists can reject new envelopes.
 - **Mixed Comsend chats are not private from Comsend.** Chats with Comsend users are not

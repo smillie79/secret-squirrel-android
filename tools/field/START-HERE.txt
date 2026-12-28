@@ -1,0 +1,27 @@
+SECRET SQUIRREL   /   FIELD 0.5.0
+Test phones only. Do not use for emergencies. Use two consenting testers and random data. No production sign-in.
+
+INSTALLER • Android 13 or later
+Extract the ZIP. Install Squirrel-Field-0.5.0.apk on both phones. It uses a separate test key and package au.com.whiterabbit.secretsquirrels.field. The signature protects the APK from changes after signing. It does not identify the Play publisher. Never uninstall your regular app for this test.
+
+Set up before leaving coverage. Remove SIMs, disable eSIMs, USB networking and hotspots. Turn on airplane mode. Keep both apps visible. The lab does not require contacts, a mobile account or a router. It holds random parcels in memory until the activity is recreated. Save CSV before closing or rotating the screen. The app keeps the display awake. It never sends an emergency alert.
+
+01  All radios off
+Keep Wi-Fi and Bluetooth off. Run local datagram and audio checks. Look near the top for four results. HF and PC5 are generic test budgets, not radio implementations. Device capability check displays model, SoC, modem and coarse SIM state. Telephony hardware alone says nothing about sidelink.
+Tap B • listen first, allow microphone on B, tap again. During the six seconds tap A • play once at low media volume, 30 cm apart. Compare all eight hex digits. Repeat in reverse. Negative control: listen in silence. The 0.576 s audible probe contains only a random code, framing and CRC. No chat data, no speech capture file, no authentication. If sound is routed to headphones disconnect them first. Audio is optional.
+
+02  Bluetooth LE only
+Keep airplane mode on. Enable only Bluetooth. On A tap Queue fresh test parcel and note its 12-character ID. Repeat on B. Tap Bluetooth LE on both, grant Nearby devices and tap again. Wait up to 90 seconds. On each tap Show received IDs. Match the other phone's ID. Save both CSVs. A swap with zero new parcels is not delivery. Repeat without queueing. Held counts should not increase. Stop the link before moving to a new test.
+For three phones, keep C off or away. A sends a fresh ID to B. Stop A and B. Do not close the app on B. Start B and C, then check C has A's ID. Screen-off and restart persistence require the integrated candidate.
+
+03  Wi-Fi Direct
+Bluetooth off. Keep airplane mode on, enable Wi-Fi without joining any router and turn Location services on. Disconnect any existing Wi-Fi Direct groups. Queue a fresh parcel on each phone. Tap Wi-Fi Direct on both. After granting Nearby devices tap again. Only A taps Invite under the scan button. B accepts the system invitation. Compare the received IDs. Repeat in reverse. Negative control: decline the invitation.
+
+04  Wi-Fi Aware
+Use compatible phones. Stop Direct and reopen the app if Aware is unavailable. Queue fresh parcels. Copy A's random 16-character code onto B in person. A taps Aware • A publishes, B taps Aware • B joins. Wait up to 90 seconds. Compare received IDs. Try one incorrect character and require no exchange. Restart the lab for a fresh code.
+
+05  Auto and load
+Enable Bluetooth and Wi-Fi while disconnected from routers. First queue one fresh parcel on each phone. Tap Auto on both. Repeat with 20 fresh parcels on each. The lab ranks BLE and Direct using illustrative rate, setup and energy weights, local outcomes and battery percentage. BLE can switch after 30 seconds without an exchange. Direct still needs manual invitation acceptance. Choices are independent and may disagree. Record mismatches. Use fixed routes for distance trials.
+
+06  Collect evidence
+Start at 1 m. Repeat ten times per supported route, including no-discovery attempts. Increase to 5, 10, 20, 40 and 80 m as appropriate. Use trials.csv for distance, handset and ID matches. Save CSV on both devices after each series. An event's elapsed time is measured from pressing start on THAT phone, including discovery. It is not packet RTT. Given is a transfer count, not an authenticated receipt. Battery percentage is coarse. The label "exchange" alone is insufficient. Never infer physical packet loss, cellular use or actual RF range from local simulations.
