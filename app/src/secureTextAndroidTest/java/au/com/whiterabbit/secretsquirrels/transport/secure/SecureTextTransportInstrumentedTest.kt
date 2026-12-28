@@ -1390,7 +1390,7 @@ class SecureTextTransportInstrumentedTest {
         phoneA.sync(contextA, handleA, false, listOf(peerC))
         val good = bagA.bag.parcelsFor(emptySet(), today).single()
         // Evil carrier: flips bits all through the message, and re-labels copies with other days.
-        val bad = (23 until good.bytes.size step 7).map { at ->
+        val bad = (23 until good.bytes.size step 2).map { at ->
             CarryParcel.parse(good.bytes.copyOf().also { it[at] = (it[at].toInt() xor 1).toByte() })!!
         }
         var shown = 0
