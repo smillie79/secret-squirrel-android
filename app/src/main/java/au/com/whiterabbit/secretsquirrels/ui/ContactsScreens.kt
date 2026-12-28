@@ -271,6 +271,9 @@ internal fun MainActivity.findOrCreateContact(invite: Invite): Contact {
                     profileSigned = if (same) existing.profileSigned else false
                 )
             }
+            if (ContactPolicy.applyInviteMessageKey(existing, invite.messageKey)) {
+                Ui.alert(this, "Check who you are talking to", "This invite has a different security key from the one your chat with ${existing.label()} uses. Compare safety numbers with them before you send anything private.")
+            }
             if (!existing.isFriend) existing.invited = true
             save()
             return existing
@@ -283,6 +286,7 @@ internal fun MainActivity.findOrCreateContact(invite: Invite): Contact {
             discoveredVia = "invite",
             invited = true
         )
+        ContactPolicy.applyInviteMessageKey(contact, invite.messageKey)
         data.contacts.add(contact)
         save()
         return contact

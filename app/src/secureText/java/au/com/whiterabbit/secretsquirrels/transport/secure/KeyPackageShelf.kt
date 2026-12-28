@@ -47,6 +47,11 @@ internal class KeyPackageShelf(
         if (fresh > 0) put("stock_$me" to (number("stock_$me") - fresh).coerceAtLeast(0L))
     }
 
+    /** The relay's own count wins: somebody may have taken keys without starting a chat. */
+    fun counted(waiting: Int) {
+        if (waiting < number("stock_$me")) put("stock_$me" to waiting.toLong().coerceAtLeast(0L))
+    }
+
     fun pairedEarly(peerHandle: String) = put("early_${me}_${short(peerHandle)}" to clock())
 
     fun chatInUse(peerHandle: String) = put("early_${me}_${short(peerHandle)}" to 0L)

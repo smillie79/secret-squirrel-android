@@ -556,6 +556,7 @@ internal class SecureTextTransportImpl(
                     shelf(context, normalized).usedBy(
                         relayRows.filter { it.kind == MlsEnvelope.KIND_WELCOME }.map { it.id }
                     )
+                    relay.keysWaiting()?.let { shelf(context, normalized).counted(it) }
                 }
                 topUpKeyPackages(context, session, normalized)
                 val online = syncError == null
@@ -721,6 +722,12 @@ internal class SecureTextTransportImpl(
                     } catch (_: Exception) {
                         pendingAcks++
                     }
+                }
+                try {
+                    StrangerPost.toLetGo(relayRows) { it in allowed }
+                        .forEach { relay.ack(normalized, it) }
+                } catch (_: Exception) {
+                    // No connection. The next sync carries on.
                 }
                 runCatching { session.pruneReplacedDirectChats() }
                 // The owner confirms pending departures/other proposals on every sync,

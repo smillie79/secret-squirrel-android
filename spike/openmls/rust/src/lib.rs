@@ -1411,6 +1411,15 @@ impl MlsClient {
                 sender_fingerprint,
             },
             ProcessedMessageContent::StagedCommitMessage(staged_commit) => {
+                // The app only lets the owner change a group. Hold other phones to the same
+                // rule, or a member running a changed app could add a stranger unnoticed.
+                if let Some(owner) = self.group_owners.get(&gid) {
+                    if !owner.eq_ignore_ascii_case(&sender_fingerprint) {
+                        return Err(SpikeError::Mls(
+                            "group change refused: not from the group owner".into(),
+                        ));
+                    }
+                }
                 group
                     .merge_staged_commit(&provider, *staged_commit)
                     .map_err(mls_err)?;
@@ -2460,6 +2469,48 @@ mod storage_rollback_tests {
         let start = alice.create_group(&bob_kp).unwrap();
         bob.join_group(&start.welcome, alice.identity()).unwrap();
         (alice, bob, start.group_id)
+    }
+
+    #[test]
+    fn only_the_owner_can_change_a_group() {
+        let mut ann = MlsClient::new("#ann").unwrap();
+        let mut bob = MlsClient::new("#bob").unwrap();
+        let mut cat = MlsClient::new("#cat").unwrap();
+        let spy = MlsClient::new("#spy").unwrap();
+        let dan = MlsClient::new("#dan").unwrap();
+        let g = ann
+            .create_group_multi(&[
+                bob.create_key_package().unwrap(),
+                cat.create_key_package().unwrap(),
+            ])
+            .unwrap();
+        let ann_fp = ann.identity().fingerprint.clone();
+        for member in [&mut bob, &mut cat] {
+            member.process_incoming_from(&g.welcome, "#ann", &ann_fp).unwrap();
+        }
+        let gid = group_id_bytes(&g.group_id).unwrap();
+        // Bob runs a changed app that skips the owner check and adds a stranger.
+        let provider = SqliteProvider::new(&bob.conn, &bob.crypto);
+        let kp = parse_key_package(&provider, &spy.create_key_package().unwrap()).unwrap();
+        let (commit, _, _) = bob
+            .groups
+            .get_mut(&gid)
+            .unwrap()
+            .add_members(&provider, &bob.signer, &[kp])
+            .unwrap();
+        let bob_fp = bob.identity.fingerprint.clone();
+        for member in [&mut cat, &mut ann] {
+            let refused = member.process_incoming_from(&commit.to_bytes().unwrap(), "#bob", &bob_fp);
+            assert!(refused.is_err());
+            assert_eq!(member.snapshot_group(&g.group_id).unwrap().members.len(), 3);
+        }
+        // The group still works, and the owner can still add someone.
+        let added = ann.add_members(&g.group_id, &[dan.create_key_package().unwrap()]).unwrap();
+        cat.process_incoming_from(&added.commit, "#ann", &ann_fp).unwrap();
+        assert_eq!(cat.snapshot_group(&g.group_id).unwrap().members.len(), 4);
+        let hello = ann.encrypt_for(&g.group_id, b"still here").unwrap();
+        let opened = cat.process_incoming_from(&hello, "#ann", &ann_fp).unwrap();
+        assert_eq!(opened.plaintext, b"still here");
     }
 
     #[test]

@@ -44,6 +44,9 @@ internal interface RelayApi {
     fun send(handle: String, toHandle: String, kind: String, ciphertextB64: String): String
     fun inbox(handle: String): List<RelayEnvelopeRow>
     fun ack(handle: String, id: String)
+
+    /** How many single-use keys the relay still holds for us, as of the last [inbox]. */
+    fun keysWaiting(): Int? = null
     fun registerPush(handle: String, pushToken: String)
     fun syncBlocks(handle: String, blockedHandles: List<String>)
 
@@ -204,8 +207,14 @@ internal class InternetRelayClient(
         return id
     }
 
+    @Volatile
+    private var lastKeysWaiting: Int? = null
+
+    override fun keysWaiting(): Int? = lastKeysWaiting
+
     override fun inbox(handle: String): List<RelayEnvelopeRow> {
         val response = call(handle, "inbox", JSONObject())
+        lastKeysWaiting = response.optInt("keys_waiting", -1).takeIf { it >= 0 }
         val rows = response.optJSONArray("envelopes") ?: return emptyList()
         val result = ArrayList<RelayEnvelopeRow>(rows.length())
         for (index in 0 until rows.length()) {

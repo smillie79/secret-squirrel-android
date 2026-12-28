@@ -49,6 +49,34 @@ object ContactPolicy {
         return changedMls || changedAfterVerify
     }
 
+    /**
+     * Remember the message key from an invite, so the first chat can only be with that key.
+     * Without it the app has to take the server's word. A key already in use is never
+     * replaced here; returns true when the invite disagrees with it.
+     */
+    fun applyInviteMessageKey(contact: Contact, messageKey: String): Boolean {
+        val clean = messageKey.trim().lowercase(Locale.US)
+        if (!SECURE_FINGERPRINT.matches(clean)) return false
+        val saved = contact.secureTextFingerprint.trim().lowercase(Locale.US)
+        if (saved.isBlank() || !contact.secureTextPaired) {
+            contact.secureTextFingerprint = clean
+            return false
+        }
+        if (saved == clean) return false
+        contact.keyChanged = true
+        contact.verified = false
+        return true
+    }
+
+    /** After a key change, nothing more is sent until the user says it is the same person. */
+    fun askBeforeSending(contact: Contact): Boolean = !contact.isComsend() && contact.keyChanged
+
+    /** The user says it is them. That allows sending; only a code check earns the shield. */
+    fun acceptChangedKey(contact: Contact) {
+        contact.keyChanged = false
+        contact.verified = false
+    }
+
     private val SECURE_FINGERPRINT = Regex("[0-9a-f]{64}")
 
     /** True when an incoming fingerprint differs from a saved non-blank fingerprint. */

@@ -1,5 +1,8 @@
 package au.com.whiterabbit.secretsquirrels.messaging
 
+import android.app.AlertDialog
+import android.widget.LinearLayout
+import au.com.whiterabbit.secretsquirrels.Contact
 import au.com.whiterabbit.secretsquirrels.Chat
 import au.com.whiterabbit.secretsquirrels.MainActivity
 import au.com.whiterabbit.secretsquirrels.contacts.ContactPolicy
@@ -103,6 +106,41 @@ private fun MainActivity.pairContactsEarly(handle: String, peers: List<SecureTex
     }
 }
 
+private const val KEY_CHANGED_NOTE =
+    "Their security key has changed. That is normal after a new phone or a reinstall, but it can also mean someone else is using their name."
+
+/** Shown in the chat until the user says the person with the new key is who they think. */
+internal fun MainActivity.keyChangedCard(contact: Contact): LinearLayout {
+    val card = Ui.card(this, 12)
+    card.addView(Ui.body(this, "Is this still ${contact.label()}?", 15f))
+    card.addView(Ui.muted(this, "$KEY_CHANGED_NOTE Recent messages here may not be from them.", 12f))
+    card.addView(Ui.compactButton(this, "Check it's them") { askIfStillThem(contact) { render() } })
+    return card
+}
+
+private fun MainActivity.askIfStillThem(contact: Contact, onAccepted: () -> Unit) {
+    val contactId = contact.id
+    val keyAsked = contact.secureTextFingerprint
+    val dialog = AlertDialog.Builder(this)
+        .setTitle("Is this still ${contact.label()}?")
+        .setMessage("$KEY_CHANGED_NOTE\n\nRing them or ask in person before you carry on.")
+        .setPositiveButton("It's them") { _, _ ->
+            val current = data.contactById(contactId) ?: return@setPositiveButton
+            // The key may have changed again while the question was open.
+            if (current.secureTextFingerprint == keyAsked) {
+                ContactPolicy.acceptChangedKey(current)
+                save()
+                onAccepted()
+            } else {
+                render()
+            }
+        }
+        .setNeutralButton("Compare codes") { _, _ -> navigate(Dest.Verify(contactId)) }
+        .setNegativeButton("Not now", null)
+        .create()
+    Ui.secureDialog(this, dialog)
+}
+
 internal fun MainActivity.handleSecureSend(chatId: String, contactId: String, text: String) {
     if (!SecureTextBridge.available) return
     val contact = data.contactById(contactId)
@@ -152,6 +190,10 @@ internal fun MainActivity.handleSecureSend(chatId: String, contactId: String, te
     }
     if (text.toByteArray(Charsets.UTF_8).size > 4096) {
         Ui.toast(this, "Keep secure text to 4096 bytes or fewer.")
+        return
+    }
+    if (ContactPolicy.askBeforeSending(contact)) {
+        askIfStillThem(contact) { handleSecureSend(chatId, contactId, text) }
         return
     }
     val handle = data.identity.handle

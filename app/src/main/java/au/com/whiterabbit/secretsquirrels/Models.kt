@@ -470,7 +470,9 @@ data class Invite(
     val handle: String,
     val fingerprint: String,
     val token: String = "",
-    val expiresAt: Long = 0L
+    val expiresAt: Long = 0L,
+    /** Fingerprint of the key that messages are encrypted with. Blank from older apps. */
+    val messageKey: String = ""
 ) {
     fun isExpired(now: Long = System.currentTimeMillis()): Boolean = expiresAt > 0L && now > expiresAt
 }
@@ -640,9 +642,18 @@ object Invites {
         return bytes.joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
     }
 
-    fun encode(handle: String, fingerprint: String, token: String = "", expiresAt: Long = 0L): String {
+    fun encode(
+        handle: String,
+        fingerprint: String,
+        token: String = "",
+        expiresAt: Long = 0L,
+        messageKey: String = ""
+    ): String {
         val h = URLEncoder.encode(handle, "UTF-8")
-        val base = "ss://invite?handle=$h&fp=${fingerprint.lowercase(Locale.US)}"
+        val mk = messageKey.trim().lowercase(Locale.US)
+        // Older apps skip parts of the link they do not know.
+        val withKey = if (SafetyNumbers.isFullFingerprint(mk)) "&mk=$mk" else ""
+        val base = "ss://invite?handle=$h&fp=${fingerprint.lowercase(Locale.US)}$withKey"
         val t = token.lowercase(Locale.US)
         return if (TOKEN.matches(t) && expiresAt > 0L) "$base&inv=$t&exp=$expiresAt" else base
     }
@@ -658,6 +669,7 @@ object Invites {
         var token = ""
         var expiresAt = 0L
         var hasExpiry = false
+        var messageKey = ""
         for (part in query.split("&")) {
             val idx = part.indexOf('=')
             if (idx <= 0) continue
@@ -670,6 +682,7 @@ object Invites {
             when (key) {
                 "handle" -> handle = Handles.canonical(value)
                 "fp" -> fp = value.lowercase(Locale.US)
+                "mk" -> messageKey = value.lowercase(Locale.US)
                 "inv" -> token = value.lowercase(Locale.US)
                 "exp" -> {
                     expiresAt = value.toLongOrNull() ?: return null
@@ -680,11 +693,12 @@ object Invites {
         if (handle == null) return null
         // Only a full SHA-256 key fingerprint is accepted; shorter prefixes are too easy to collide.
         if (fp.isNotEmpty() && !SafetyNumbers.isFullFingerprint(fp)) return null
+        if (messageKey.isNotEmpty() && !SafetyNumbers.isFullFingerprint(messageKey)) return null
         if (token.isNotEmpty() || hasExpiry) {
             // Offers with an invite token must carry both a valid token and an expiry.
             if (!TOKEN.matches(token) || expiresAt <= 0L) return null
         }
-        return Invite(handle, fp, token, expiresAt)
+        return Invite(handle, fp, token, expiresAt, messageKey)
     }
 }
 

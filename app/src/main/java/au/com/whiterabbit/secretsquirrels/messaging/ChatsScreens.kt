@@ -298,7 +298,13 @@ internal fun MainActivity.activeInviteGrant(): InviteGrant {
     }
 
 internal fun MainActivity.inviteLinkFor(grant: InviteGrant): String =
-        Invites.encode(data.identity.handle, data.identity.fingerprint, grant.token, grant.expiresAt)
+        Invites.encode(
+            data.identity.handle,
+            data.identity.fingerprint,
+            grant.token,
+            grant.expiresAt,
+            SecureTextBridge.localFingerprint(this, data.identity.handle).orEmpty()
+        )
 
 internal fun MainActivity.revokeAndReplaceInvite() {
         val now = System.currentTimeMillis()
@@ -447,6 +453,11 @@ internal fun MainActivity.renderChat(chatId: String): LinearLayout {
         root.addView(mode, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             setMargins(dp(12), 0, dp(12), dp(4))
         })
+        if (ContactPolicy.askBeforeSending(contact)) {
+            root.addView(keyChangedCard(contact), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                setMargins(dp(12), 0, dp(12), dp(4))
+            })
+        }
 
         val scroll = ScrollView(this).apply {
             isFillViewport = false
