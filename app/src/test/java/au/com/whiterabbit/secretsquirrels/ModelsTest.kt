@@ -314,4 +314,14 @@ class ModelsTest {
         assertTrue(lines.any { it.startsWith("    [2026-01-01 00:00] You:") })
         assertTrue(lines.any { it.startsWith("With: Bob You (#bluebadger)") })
     }
+
+    @Test
+    fun inviteCarriesTheMessageKeyAndOlderInvitesStillOpen() {
+        val fp = "ab".repeat(32)
+        val mk = "cd".repeat(32)
+        val token = Invites.newToken()
+        assertEquals(mk, Invites.parse(Invites.encode("#pinkelephant", fp, token, 5L, mk))!!.messageKey)
+        assertEquals("", Invites.parse(Invites.encode("#pinkelephant", fp, token, 5L))!!.messageKey)
+        assertNull(Invites.parse("ss://invite?handle=%23pinkelephant&fp=$fp&mk=abcd"))
+    }
 }

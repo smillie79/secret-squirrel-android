@@ -94,6 +94,17 @@ private class FakeRelay : RelayApi {
         return queues[handle.lowercase()]?.map { it.second } ?: emptyList()
     }
 
+    override fun keysWaiting(): Int? = keysLeft
+
+    /** Set to what the real relay would report for the phone about to sync. */
+    var keysLeft: Int? = null
+
+    fun waitingFor(handle: String): Int = queues[handle.lowercase()]?.size ?: 0
+
+    fun emptyShelf(handle: String) {
+        keyPackages[handle.lowercase()]?.clear()
+    }
+
     override fun ack(handle: String, id: String) {
         queues[handle.lowercase()]?.removeAll { it.first == id }
     }
@@ -1380,6 +1391,87 @@ class SecureTextTransportInstrumentedTest {
         assertTrue(
             phoneC.sync(contextC, handleC, false, listOf(peerA)).inbound.none { it.text == "come get me" }
         )
+    }
+
+    /** Mum's handle is freed after months away, and a stranger registers it with a new key. */
+    @Test
+    fun strangerWithMumsHandleCannotBeSentTheNextMessage() {
+        val son = SecureTextTransportImpl(relay, keyAliasA)
+        val mum = SecureTextTransportImpl(relay, keyAliasC)
+        val mumFp = mum.localFingerprint(contextC, handleC)!!
+        val sonFp = son.localFingerprint(contextA, handleA)!!
+        mum.sync(contextC, handleC, false, listOf(SecureTextPeer(handleA, sonFp)))
+        assertTrue(son.queueText(contextA, handleA, handleC, mumFp, "hi mum").ok)
+        son.sync(contextA, handleA, false, listOf(SecureTextPeer(handleC, mumFp)))
+
+        val stranger = SecureTextTransportImpl(relay, keyAliasB)
+        val strangerFp = stranger.localFingerprint(contextB, handleC)!!
+        stranger.sync(contextB, handleC, false, listOf(SecureTextPeer(handleA, "")))
+        assertTrue(stranger.queueText(contextB, handleC, handleA, "", "new phone, send money").ok)
+        stranger.sync(contextB, handleC, false, listOf(SecureTextPeer(handleA, "")))
+
+        val contact = au.com.whiterabbit.secretsquirrels.Contact(
+            handle = handleC, secureTextFingerprint = mumFp, secureTextPaired = true, verified = true
+        )
+        val policy = au.com.whiterabbit.secretsquirrels.contacts.ContactPolicy
+        assertFalse(policy.askBeforeSending(contact))
+        val result = son.sync(contextA, handleA, false, listOf(SecureTextPeer(handleC, mumFp)))
+        // Even before the screen hears about it, Mum's saved key no longer opens the way.
+        assertFalse(son.queueText(contextA, handleA, handleC, mumFp, "my card is 1234").ok)
+        result.pairedPeers.filter { it.handle.equals(handleC, true) }
+            .forEach { policy.applySecureTextFingerprint(contact, it.fingerprint) }
+        assertEquals(strangerFp, contact.secureTextFingerprint)
+        assertTrue(policy.askBeforeSending(contact))
+        assertFalse(contact.verified)
+    }
+
+    /** A scanned invite names Mum's key, so a relay handing out another key gets nowhere. */
+    @Test
+    fun keyFromTheInviteStopsASwappedKeyAtFirstContact() {
+        val son = SecureTextTransportImpl(relay, keyAliasA)
+        val mumFp = SecureTextTransportImpl(relay, keyAliasC).localFingerprint(contextC, handleC)!!
+        val middle = SecureTextTransportImpl(relay, keyAliasB)
+        middle.sync(contextB, handleC, false, emptyList())
+        assertFalse(son.queueText(contextA, handleA, handleC, mumFp, "hello mum").ok)
+    }
+
+    /** Post from people who are not contacts may wait, but it must not pile up. */
+    @Test
+    fun strangersCannotFillTheMailbox() {
+        val son = SecureTextTransportImpl(relay, keyAliasA)
+        val mum = SecureTextTransportImpl(relay, keyAliasC)
+        val stranger = SecureTextTransportImpl(relay, keyAliasB)
+        val sonPeer = SecureTextPeer(handleA, son.localFingerprint(contextA, handleA)!!)
+        val mumPeer = SecureTextPeer(handleC, mum.localFingerprint(contextC, handleC)!!)
+        mum.sync(contextC, handleC, false, listOf(sonPeer))
+        stranger.sync(contextB, handleB, false, emptyList())
+        assertTrue(stranger.queueText(contextB, handleB, handleC, "", "hello, it is Dot from next door").ok)
+        stranger.sync(contextB, handleB, false, emptyList())
+        repeat(90) { relay.send(handleB, handleC, "application", "anVuaw==") }
+        assertTrue(son.queueText(contextA, handleA, handleC, mumPeer.fingerprint, "come and get me").ok)
+        son.sync(contextA, handleA, false, listOf(mumPeer))
+        val first = mum.sync(contextC, handleC, false, listOf(sonPeer))
+        assertEquals(listOf("come and get me"), first.inbound.map { it.text })
+        assertEquals(StrangerPost.PER_PERSON, relay.waitingFor(handleC))
+        // Mum adds Dot, and the first message is still there.
+        val dot = SecureTextPeer(handleB, stranger.localFingerprint(contextB, handleB)!!)
+        val later = mum.sync(contextC, handleC, false, listOf(sonPeer, dot))
+        assertTrue(later.inbound.any { it.text == "hello, it is Dot from next door" })
+    }
+
+    /** Somebody takes every waiting key without ever starting a chat. */
+    @Test
+    fun takenKeysAreReplacedOnTheNextSync() {
+        val son = SecureTextTransportImpl(relay, keyAliasA)
+        val mum = SecureTextTransportImpl(relay, keyAliasC)
+        mum.sync(contextC, handleC, false, emptyList())
+        relay.emptyShelf(handleC)
+        mum.sync(contextC, handleC, false, emptyList())
+        assertFalse(son.queueText(contextA, handleA, handleC, "", "hello").ok)
+        relay.keysLeft = 0
+        mum.sync(contextC, handleC, false, emptyList())
+        relay.keysLeft = null
+        assertTrue(son.queueText(contextA, handleA, handleC, "", "hello").ok)
     }
 
     /** A has no signal. D is a stranger who walks past A, then finds signal. C is at home. */

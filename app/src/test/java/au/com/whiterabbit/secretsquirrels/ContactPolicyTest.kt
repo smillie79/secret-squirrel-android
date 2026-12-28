@@ -149,4 +149,38 @@ class ContactPolicyTest {
         assertFalse(contact.verified)
         assertFalse(contact.keyChanged)
     }
+
+    @Test
+    fun nothingIsSentToAChangedKeyUntilTheUserSaysItIsThem() {
+        val contact = Contact(handle = "#mum", secureTextFingerprint = oldFp, secureTextPaired = true, verified = true)
+        assertFalse(ContactPolicy.askBeforeSending(contact))
+        ContactPolicy.applySecureTextFingerprint(contact, newFp)
+        assertTrue(ContactPolicy.askBeforeSending(contact))
+        ContactPolicy.acceptChangedKey(contact)
+        assertFalse(ContactPolicy.askBeforeSending(contact))
+        assertFalse("saying it is them does not earn the shield", contact.verified)
+    }
+
+    @Test
+    fun inviteMessageKeyIsRememberedForTheFirstChat() {
+        val contact = Contact(handle = "#mum")
+        assertFalse(ContactPolicy.applyInviteMessageKey(contact, newFp))
+        assertEquals(newFp, contact.secureTextFingerprint)
+        assertFalse(contact.secureTextPaired)
+        // The relay then offers a different key.
+        ContactPolicy.applySecureTextFingerprint(contact, oldFp)
+        assertTrue(ContactPolicy.askBeforeSending(contact))
+    }
+
+    @Test
+    fun inviteNeverReplacesTheKeyOfAChatInUse() {
+        val contact = Contact(handle = "#mum", secureTextFingerprint = oldFp, secureTextPaired = true, verified = true)
+        assertFalse(ContactPolicy.applyInviteMessageKey(contact, oldFp))
+        assertTrue(contact.verified)
+        assertFalse(ContactPolicy.applyInviteMessageKey(contact, "short"))
+        assertTrue(ContactPolicy.applyInviteMessageKey(contact, newFp))
+        assertEquals(oldFp, contact.secureTextFingerprint)
+        assertTrue(ContactPolicy.askBeforeSending(contact))
+        assertFalse(contact.verified)
+    }
 }
