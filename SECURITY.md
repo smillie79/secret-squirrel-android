@@ -62,6 +62,6 @@ The published 0.5.0 assessment is a **static cryptographic and encryption review
 
 ## Status
 
-- Current version: **0.5.0 (32)**. What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
+- Current version: **0.5.1 (33)**. What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 - Package: `au.com.whiterabbit.secretsquirrels`
 - All Secret Squirrel policies: <https://secret.comsend.com.au/>
