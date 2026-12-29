@@ -46,6 +46,15 @@ class Profiles(TestCase):
         for profile in self.counts:
             self.check(self.fixture(profile), profile, 0)
 
+    def test_counts_are_listed_for_each_issue(self):
+        text = self.fixture().replace("[UseKtx]", "[Wakelock]", 1)
+        self.report.write_text(text, encoding="utf-8")
+        result = subprocess.run([sys.executable, str(self.script), "--profile", "preview"],
+                                capture_output=True, text=True)
+        total = self.counts["preview"]
+        self.assertIn(f"::notice::preview lint counts: UseKtx {total - 1}, Wakelock 1", result.stderr)
+        self.assertEqual({"UseKtx": total - 1, "Wakelock": 1}, json.loads(result.stdout)["issue_counts"])
+
     def test_swapped_profiles(self):
         self.check(self.fixture(), "production")
         self.check(self.fixture("production"))

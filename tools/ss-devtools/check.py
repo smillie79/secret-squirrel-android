@@ -40,6 +40,21 @@ meta = dict(status='INCOMPLETE', revision=git('rev-parse','HEAD').stdout.strip()
             server=bool(a.server), runs=[], release_approval=False)
 def record():
     (out/'summary.json').write_text(json.dumps(meta, indent=2)+'\n')
+def annotate(label,lines):
+    """Put the reason for a failed build on the GitHub run page, not only in the log."""
+    if os.environ.get('GITHUB_ACTIONS')!='true':
+        return
+    reason=[line for line in lines if line.startswith(('e: ','error: '))][:8]
+    starts=[i for i,line in enumerate(lines) if line.startswith('* What went wrong')]
+    if starts:
+        for line in lines[starts[0]+1:starts[0]+26]:
+            if line.startswith('* '):
+                break
+            if line.strip():
+                reason.append(line)
+    text='\n'.join(reason or lines[-15:])[:3500]
+    text=text.replace('%','%25').replace('\r','%0D').replace('\n','%0A')
+    print(f'::error::{label}: {text}',flush=True)
 def run(label,cmd,cwd=None,timeout=600):
     log=out/(label+'.log')
     print('Running',label,flush=True)
@@ -58,6 +73,7 @@ def run(label,cmd,cwd=None,timeout=600):
         tail='\n'.join(lines[-60:])
         print(f'--- {label} log tail (last {len(lines[-60:])} lines) ---', flush=True)
         print(tail, flush=True)
+        annotate(label, lines)
         diagnostics=Path('build/check-logs')
         diagnostics.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(log, diagnostics/f'{label}.log')
