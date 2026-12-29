@@ -2,7 +2,7 @@
 
 What changed in each version, newest first. For what the app does today, see the [README](README.md).
 
-## 0.6.0 (not released yet)
+## 0.6.0
 
 - **Town boxes.** A community can run its own small relay on a router, and people on its Wi-Fi can message, send photos and call with no internet. Join by QR code. See [docs/TOWN-BOX.md](docs/TOWN-BOX.md). Needs testing on real phones and a real router.
 - **Phones ring without Google** while connected to a town box.

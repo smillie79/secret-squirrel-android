@@ -20,8 +20,10 @@ By installing or using Secret Squirrel you agree to these terms.
   experimental transport is **withheld from release** because encrypted payload delivery
   has not demonstrated sufficient reliability under test conditions.
 - Photos, voice notes and files up to 20 MB each, and one-to-one voice and video calls with
-  screen sharing, between Secret Squirrel users. Calls need a normal internet connection and
+  screen sharing, between Secret Squirrel users. Calls need a normal internet connection or a town box, and
   are off while Top Secret is on.
+- Town boxes are relays run by communities on their own Wi-Fi. White Rabbit Project does not
+  run them and cannot promise that one is working.
 - Not connected in this release: abuse-report transmission. Reports prepared in this build remain on the phone and are not
   transmitted. Blocked accounts sync to the relay and are enforced there.
 - The older 0.2.8 build is a frozen local-only preview without a message relay; it is not

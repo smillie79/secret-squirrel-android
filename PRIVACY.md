@@ -31,6 +31,7 @@ and nearby discovery receive.
 - **Keys are swapped when a contact is added.** Adding a contact with a handle sends them an
   encrypted chat invitation straight away, so the relay learns of the contact at that point
   instead of at the first message. Blocked and phone-only contacts are not included.
+- **Town boxes.** If you join a town box, messages, files and calls also go through it while you are on its Wi-Fi. The person or group running it can see your `#handle`, public key, who you message, when, and the size. They cannot read messages, open files or hear calls. A box is not sent your display name, phone number or email address. It forgets a message once it is delivered or after 7 days, and forgets you after 90 days without a visit. Boxes are run by communities, not by White Rabbit Project, and are never used while Top Secret is on.
 - **Reports stay on the phone.** Abuse-report transmission is not connected; blocked
   accounts sync to the relay so relay-enforced block lists can reject new envelopes.
 - **Nothing is sent to Comsend.** Secret Squirrel does not connect to it. See section 5.
@@ -177,7 +178,8 @@ they are, with whatever details are inside them.
 encrypted from phone to phone. We do not record or listen to calls, and could not. To join
 two phones directly, each has to know the other's internet address, so the person you
 call gets yours as their phone rings, and you get theirs if they answer. **Hide my address in calls** in Settings sends calls through our call relay
-instead. The call relay sees both addresses, how much is sent and for how long, but not what
+instead. It is on for new profiles from version 0.6.0; if you already had the app, your setting stays as it was. On a town box
+with no internet, calls use local network addresses only. The call relay sees both addresses, how much is sent and for how long, but not what
 is in it. Calls are off while Top Secret is on, because Tor cannot carry them. Your call
 history stays on your phone.
 
