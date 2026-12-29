@@ -1,0 +1,35 @@
+Private messages and calls, without a phone number.
+
+Secret Squirrel is an Android messenger from White Rabbit Project in Cairns, Australia. No advertising, no analytics SDKs and no address book upload.
+
+START WITH A HANDLE
+Create your identity on your phone. Share a QR code or invite link, then compare safety numbers with your contact in person or over another trusted channel.
+
+CHAT AND SHARE
+• End-to-end encrypted private chats and groups of up to 16 people.
+• Up to 32 encrypted chats per identity.
+• Encrypted photos, files and voice notes up to 20 MB each.
+• One-to-one voice and video calls with screen sharing.
+• Disappearing messages, app lock and screenshot protection.
+
+CHOOSE HOW YOU CONNECT
+Top Secret is optional. It routes relay and directory connections through built-in Tor. While Tor connects, internet messages wait. Google notification wake-ups and external browser links use separate connections. Calls are unavailable in Top Secret mode.
+
+Direct calls can reveal your IP address to the other phone. Turn on Hide my address in calls to require the call relay. The relay sees network addresses and traffic timing.
+
+Already started a chat? With compatible LoRa equipment, short encrypted one-to-one messages can also travel by radio. This experimental feature broadcasts metadata including handles, size and timing. LoRa does not use Tor. Choose Internet only to avoid radio delivery.
+
+WHAT STAYS PRIVATE
+The relay handles encrypted content and sees routing information, sizes and timing. Ordinary queued messages expire after seven days or are removed on acknowledgement. Carried messages may remain for about nine days.
+
+Your identity and chat history live on your phone. Clearing storage, losing your phone or uninstalling can permanently erase them. There is no cloud recovery. Local abuse reports stay on your phone.
+
+Secret Squirrel cannot call emergency services or ordinary telephone numbers. Delivery depends on connectivity.
+
+The published static review covers an earlier build. The final release has not had a full independent security audit.
+
+Privacy and support
+https://secret.comsend.com.au/
+
+Source and release information
+https://github.com/smillie79/secret-squirrel-android
