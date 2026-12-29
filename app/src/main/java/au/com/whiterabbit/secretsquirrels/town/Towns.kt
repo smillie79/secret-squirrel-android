@@ -131,6 +131,9 @@ object Towns {
 
     /** Looks somebody up on the joined boxes. Null if none could be reached. */
     fun search(encodedQuery: String): String? {
+        val found = org.json.JSONArray()
+        val seen = HashSet<String>()
+        var reached = false
         for (town in usable()) {
             try {
                 val connection = open(town, URL("https://${town.address}/v1/search?q=$encodedQuery"))
@@ -138,7 +141,17 @@ object Towns {
                 connection.readTimeout = 5_000
                 try {
                     if (connection.responseCode == HttpURLConnection.HTTP_OK) {
-                        return connection.inputStream.bufferedReader().use { it.readText() }
+                        val body = connection.inputStream.bufferedReader().use { it.readText() }
+                        val results = runCatching { org.json.JSONObject(body).optJSONArray("results") }.getOrNull()
+                        if (results != null) {
+                            reached = true
+                            for (index in 0 until results.length()) {
+                                val row = results.optJSONObject(index) ?: continue
+                                val key = row.optString("handle").lowercase() + "|" +
+                                    row.optString("fingerprint").lowercase()
+                                if (seen.add(key)) found.put(row)
+                            }
+                        }
                     }
                 } finally {
                     connection.disconnect()
@@ -147,7 +160,7 @@ object Towns {
                 // Not in this town just now.
             }
         }
-        return null
+        return if (reached) org.json.JSONObject().put("results", found).toString() else null
     }
 
     /** Best effort when an identity is deleted. A box also forgets people by itself after 90 days. */
