@@ -64,21 +64,11 @@ export ANDROID_SERIAL="$SERIAL"
 COMMIT="$(git rev-parse HEAD)"
 COMMIT_TIME="$(git show -s --format=%cI HEAD)"
 
-# The encryption library is built separately and is not in git, so an old one would be
-# packaged without any warning.
-RUST_COMMIT_EPOCH="$(git log -1 --format=%ct -- spike/openmls/rust)"
-for abi in arm64-v8a x86_64; do
-  lib="spike/openmls/jniLibs/$abi/libss_mls.so"
-  if [[ ! -f "$lib" ]]; then
-    echo "BLOCKED: $lib is missing; run spike/openmls/scripts/build-android.sh" >&2
-    exit 2
-  fi
-  if [[ "$(stat -c %Y "$lib")" -lt "$RUST_COMMIT_EPOCH" && "${SS_LIBRARY_CHECKED:-0}" != "1" ]]; then
-    echo "BLOCKED: $lib is older than its source; run spike/openmls/scripts/build-android.sh" >&2
-    echo "If you just rebuilt it and nothing changed, set SS_LIBRARY_CHECKED=1." >&2
-    exit 2
-  fi
-done
+# Check the build receipt and both packaged libraries before installing the APK.
+[[ -s spike/openmls/build/native-receipt.json ]] || {
+  echo "Rebuild with spike/openmls/scripts/build-android.sh first." >&2
+  exit 2
+}
 
 SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/opt/android-sdk}}"
 BUILD_TOOLS="$(find "$SDK/build-tools" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -n 1)"
@@ -180,6 +170,8 @@ if [[ "$AAB_CERT_SHA256" != "$EXPECTED_CERT_SHA256" ]]; then
   exit 1
 fi
 
+NATIVE_RECEIPT="$(python3 scripts/native_receipt.py --apk "$APK" --bundle "$AAB")"
+
 # Provenance must be identical in both release artifacts and match HEAD.
 PROVENANCE="$(unzip -p "$APK" assets/build-provenance.txt)"
 AAB_PROVENANCE="$(unzip -p "$AAB" base/assets/build-provenance.txt)"
@@ -265,9 +257,11 @@ OUT="${1:-$ROOT/docs/release-evidence/$PROV_NAME-${COMMIT:0:12}.md}"
 mkdir -p "$(dirname "$OUT")"
 LIBRARY_SHA="$(sha256sum spike/openmls/jniLibs/arm64-v8a/libss_mls.so | awk '{print $1}')"
 
+printf '%s\n' "$NATIVE_RECEIPT" > "$OUT.native.json"
 cat > "$OUT" <<EOF
 # Release-signed verification evidence — Secret Squirrel $PROV_NAME ($PROV_CODE)
 
+- Native build evidence: $(basename "$OUT").native.json
 - Generated (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)
 - Git commit: \`$COMMIT\`
 - Commit time: \`$COMMIT_TIME\`

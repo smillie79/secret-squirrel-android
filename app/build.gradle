@@ -19,6 +19,8 @@ android {
     buildFeatures { buildConfig = true }
     namespace 'au.com.whiterabbit.secretsquirrels'
     compileSdk 36
+    // The one build-android.sh and CI use, so packaged libraries match the build receipt.
+    ndkVersion "28.2.13676358"
 
     defaultConfig {
         applicationId "au.com.whiterabbit.secretsquirrels"

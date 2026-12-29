@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Direct-dependency inventory and OSV vulnerability query for Secret Squirrel.
 
-Parses Maven coordinates declared in app/build.gradle, queries the OSV API in one
+Parses Maven coordinates declared in app/build.gradle and torcandidate.gradle, queries the OSV API in one
 batch, and fails if any known vulnerability is returned. No credentials are read or
 written. Use --self-test for offline parser/verdict checks.
 """
@@ -17,7 +17,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 GRADLE = ROOT / "app/build.gradle"
-COORD_RE = re.compile(r"['\"]([A-Za-z0-9_.-]+):([A-Za-z0-9_.-]+):([A-Za-z0-9_.+-]+)['\"]")
+PROFILE = ROOT / "tools/torrelay/torcandidate.gradle"
+COORD_RE = re.compile(r"['\"]([A-Za-z0-9_.-]+):([A-Za-z0-9_.-]+):([A-Za-z0-9_.+-]+)(?:@aar)?['\"]")
 OSV_URL = "https://api.osv.dev/v1/querybatch"
 
 
@@ -98,7 +99,7 @@ def main() -> int:
     if not GRADLE.is_file():
         print("ERROR: app/build.gradle not found", file=sys.stderr)
         return 2
-    coords = parse_coordinates(GRADLE.read_text(encoding="utf-8"))
+    coords = parse_coordinates(GRADLE.read_text(encoding="utf-8") + "\n" + PROFILE.read_text(encoding="utf-8"))
     if not coords:
         print("ERROR: no Maven dependencies parsed", file=sys.stderr)
         return 2
@@ -111,12 +112,12 @@ def main() -> int:
     report = {
         "schema": "secret-squirrel-dependency-report-v1",
         "ecosystem": "Maven",
-        "source": "app/build.gradle",
+        "source": "app/build.gradle and tools/torrelay/torcandidate.gradle",
         "dependencies_checked": len(coords),
         "dependencies": coords,
         "vulnerabilities": findings,
         "status": "PASS" if not findings else "FAIL",
-        "note": "Direct declared dependencies only; transitive coverage via CI/Gradle dependency review is a follow-up.",
+        "note": "Direct declared dependencies only; see release_inventory.py for the resolved graph and Cargo.lock.",
     }
     if args.json_out:
         args.json_out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

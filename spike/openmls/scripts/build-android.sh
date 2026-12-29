@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build the OpenMLS evaluation spike for Android arm64-v8a and x86_64 and
-# regenerate the UniFFI Kotlin bindings. Spike only: not linked into the app.
+# regenerate production UniFFI bindings and record the build inputs.
 set -euo pipefail
 
 SPIKE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -31,10 +31,10 @@ echo "API level: $CARGO_NDK_PLATFORM"
 mkdir -p "$OUT_LIBS" "$OUT_BINDINGS"
 
 cd "$RUST_DIR"
-cargo ndk -t arm64-v8a -t x86_64 -o "$OUT_LIBS" build --release
+cargo ndk -t arm64-v8a -t x86_64 -o "$OUT_LIBS" build --release --locked
 rm -rf "$OUT_BINDINGS"
 mkdir -p "$OUT_BINDINGS"
-cargo run --quiet --features bindgen --bin uniffi-bindgen -- \
+cargo run --locked --quiet --features bindgen --bin uniffi-bindgen -- \
   generate --library target/x86_64-linux-android/release/libss_mls.so \
   --language kotlin --no-format --out-dir "$OUT_BINDINGS"
 
@@ -66,3 +66,5 @@ status = "16K_OK" if values and min(values) >= 0x4000 else "BELOW_16K"
 print(f"ABI_CHECK {path} machine={machine} load_align={aligns.strip()} {status}")
 PY
 done
+
+python3 "$SPIKE_DIR/../../scripts/native_receipt.py" --record "$ANDROID_NDK_HOME"
