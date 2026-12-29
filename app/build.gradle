@@ -16,11 +16,13 @@ if (file("google-services.json").exists()) {
 def mlsSpike = (project.findProperty("ssMlsSpike") ?: "false").toString().toBoolean()
 
 android {
+    buildFeatures { buildConfig = true }
     namespace 'au.com.whiterabbit.secretsquirrels'
     compileSdk 36
 
     defaultConfig {
         applicationId "au.com.whiterabbit.secretsquirrels"
+        buildConfigField 'boolean', 'EXPECT_TOR', (project.findProperty("ssTorCandidate")?.toString() == "true").toString()
         minSdk 29
         targetSdk 36
         // Frozen local-only 0.2.8 preview identity. The 0.4.x production messaging

@@ -10,7 +10,6 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import androidx.core.content.ContextCompat
-import androidx.core.content.edit
 import au.com.whiterabbit.secretsquirrels.transport.TopSecretPhases
 import au.com.whiterabbit.secretsquirrels.transport.TopSecretPhases.Phase
 import au.com.whiterabbit.secretsquirrels.transport.TopSecretTransport
@@ -99,17 +98,18 @@ object TopSecretTor : TopSecretTransport {
             true
         }
 
-    override fun setEnabled(context: Context, enabled: Boolean) {
+    override fun setEnabled(context: Context, enabled: Boolean): Boolean {
         val ctx = context.applicationContext
         appContext = ctx
-        prefs(ctx).edit(commit = true) { putBoolean(KEY_ENABLED, enabled) }
-        if (prefs(ctx).getBoolean(KEY_ENABLED, false) != enabled) {
+        // A read-back can see the in-memory value even when the disk write failed.
+        if (!prefs(ctx).edit().putBoolean(KEY_ENABLED, enabled).commit()) {
             // The choice was not saved; report an error instead of pretending it was.
             phase = Phase.ERROR
             notifyChanged()
-            return
+            return false
         }
         if (enabled) start(ctx) else stop(ctx)
+        return true
     }
 
     override fun start(context: Context) {
