@@ -1,16 +1,19 @@
 name: Secret Squirrel CI
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - main
       - release/0.2.8
       - development/0.3.0
+      - development/0.6.0-townbox
       - 'production-candidate/**'
   pull_request:
     branches:
       - main
       - development/0.3.0
+      - development/0.6.0-townbox
 
 permissions:
   contents: read
@@ -42,6 +45,9 @@ jobs:
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
 
+      - name: Lint policy regression tests
+        run: python3 scripts/test_lint_profiles.py
+
       - name: Validator self-test (F11 regression)
         run: python3 scripts/validate_test_reports.py --self-test
 
@@ -63,10 +69,11 @@ jobs:
       - name: Verify default preview build excludes OpenMLS
         run: python3 tools/torrelay/verify_apk.py --mode default --apk app/build/outputs/apk/debug/app-debug.apk
 
-      - name: Validate JVM report and lint review
-        run: |
-          python3 scripts/validate_test_reports.py unit
-          python3 scripts/check_lint_policy.py
+      - name: Validate preview JVM report
+        run: python3 scripts/validate_test_reports.py unit
+
+      - name: Validate preview lint review
+        run: python3 scripts/check_lint_policy.py --profile preview
 
       - name: Architecture/modularity gate
         run: python3 scripts/check_architecture.py --strict
@@ -88,8 +95,14 @@ jobs:
 
   production:
     name: Production messaging (0.5.x) verification
-    # Mandatory on main and PRs to main; also runs for production-candidate branches.
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/production-candidate/') || (github.event_name == 'pull_request' && github.base_ref == 'main')
+    # Keep the existing job name for branch protection rules.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.ref == 'refs/heads/main' ||
+      github.ref == 'refs/heads/development/0.6.0-townbox' ||
+      startsWith(github.ref, 'refs/heads/production-candidate/') ||
+      (github.event_name == 'pull_request' &&
+       (github.base_ref == 'main' || github.base_ref == 'development/0.6.0-townbox'))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -158,10 +171,11 @@ jobs:
           python3 tools/torrelay/verify_apk.py --mode play-internal --apk "$APK"
           python3 scripts/native_receipt.py --apk "$APK" > app/build/native-release.json
 
-      - name: Validate production JVM report and lint review
-        run: |
-          python3 scripts/validate_test_reports.py unit --production
-          python3 scripts/check_lint_policy.py
+      - name: Validate production JVM report
+        run: python3 scripts/validate_test_reports.py unit --production
+
+      - name: Validate production lint review
+        run: python3 scripts/check_lint_policy.py --profile production
 
       - name: Enable KVM for Android emulator
         run: |

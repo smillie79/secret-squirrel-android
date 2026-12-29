@@ -257,10 +257,10 @@
       "stage": "0.2.9",
       "status": "active",
       "checks": [
-        {"name": "lint_policy", "command": ["python3", "scripts/check_lint_policy.py"], "skip_if_missing": "app/build/reports/lint-results-debug.txt"}
+        {"name": "lint_policy", "command": ["python3", "scripts/check_lint_policy.py", "--profile", "preview"], "skip_if_missing": "app/build/reports/lint-results-debug.txt"}
       ],
       "manual_acceptance": [
-        "All 42 lint warnings reviewed/dispositioned in docs/LINT.md; 0 errors",
+        "All preview lint warnings reviewed/dispositioned in docs/LINT.md; 0 errors",
         "Manual screen and accessibility pass on emulator and physical phones"
       ]
     },
