@@ -2,7 +2,7 @@
 
 Private, end-to-end encrypted messaging and calls for Android. One-to-one and group chats, with no phone number or email address needed.
 
-**Current testing release:** 0.6.2 (38) on Google Play internal testing, Android 10 or newer. Production is 0.5.2 (37).
+**Current testing release:** 0.6.3 (40) on Google Play internal testing, Android 10 or newer. Production is 0.5.3 (39).
 
 > **Please read this first.** Secret Squirrel is a young app with few users and no independent audit of the current version. It does not hide your IP address unless you turn on Top Secret. If your safety depends on your messages staying private, use an audited app such as Signal.
 
@@ -57,7 +57,7 @@ More: [security details](docs/SECURITY-DETAILS.md), [threat model](docs/THREAT_M
 
 ## Security assessment
 
-Secret Squirrel 0.6.2 has **not** had an independent audit, and no outside review of what is new in it.
+Secret Squirrel 0.6.3 has **not** had an independent audit, and no outside review of what is new in it.
 
 The 0.5.0 review is a **static cryptographic and encryption review only**. It did not test runtime behaviour, the live relay, directory or call relay, and it does not cover the two 0.5.0 functional fixes (starting a chat when you already have one, and messages arriving out of order); those rest on our own regression tests and CI, not on an external review. Do not read it as a full audit or as verification of the whole app.
 
