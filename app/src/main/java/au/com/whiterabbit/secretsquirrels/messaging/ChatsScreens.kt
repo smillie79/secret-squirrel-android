@@ -154,7 +154,7 @@ internal fun MainActivity.emptyChatsView(): View {
         col.addView(Ui.secondaryButton(this, "Share my code") { navigate(Dest.Invite) })
         col.addView(Ui.textButton(this, "Scan a code") { startCodeScan() })
         val emptyMode = if (SecureTextBridge.available) {
-            "Encrypted messaging works over the internet through the Secret Squirrel relay; the directory is connected for people search. Calls are not connected yet."
+            "Encrypted messaging works over the internet through the Secret Squirrel relay; you can look people up by # name."
         } else {
             "Local mode: messages are stored encrypted on this phone. The Secret Squirrel directory is connected for people search; the message relay and calls are not connected in this build."
         }

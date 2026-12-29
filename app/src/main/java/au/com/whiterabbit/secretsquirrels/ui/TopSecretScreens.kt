@@ -26,7 +26,7 @@ internal fun MainActivity.renderTopSecret(): LinearLayout {
             this,
             "What it does not hide: the servers still see your # name, who a message is for, its size and the time. " +
                 "Your network can see that you are using Tor. Notifications come through Google, not Tor, and may be " +
-                "slower or missing. LoRa radio does not use Tor.",
+                "slower or missing. LoRa radio does not use Tor. Calls are disabled while Top Secret is on.",
             12f
         ).apply { setPadding(0, dp(6), 0, dp(10)) })
 

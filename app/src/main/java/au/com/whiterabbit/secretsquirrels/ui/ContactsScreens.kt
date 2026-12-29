@@ -478,7 +478,7 @@ internal fun MainActivity.renderContactSettings(contactId: String): LinearLayout
                 }
             })
             col.addView(list)
-            col.addView(Ui.muted(this, "Blocking stays on your phone. Only a report sends your conversation for review and triggers a server-side block and IP restriction. Your local contact list never leaves this phone.", 12f))
+            col.addView(Ui.muted(this, "People you block are not told. The relay keeps the list of blocked # names so it can turn their messages away. The rest of your contacts never leave this phone.", 12f))
         }
     }
 

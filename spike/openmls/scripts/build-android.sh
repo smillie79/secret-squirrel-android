@@ -67,4 +67,7 @@ print(f"ABI_CHECK {path} machine={machine} load_align={aligns.strip()} {status}"
 PY
 done
 
-python3 "$SPIKE_DIR/../../scripts/native_receipt.py" --record "$ANDROID_NDK_HOME"
+# Same version as android.ndkVersion in tools/torrelay/torcandidate.gradle.
+STRIP_NDK="$ANDROID_HOME/ndk/28.2.13676358"
+[[ -d "$STRIP_NDK" ]] || STRIP_NDK="$ANDROID_NDK_HOME"
+python3 "$SPIKE_DIR/../../scripts/native_receipt.py" --record "$ANDROID_NDK_HOME" --strip-ndk "$STRIP_NDK"
