@@ -950,6 +950,8 @@ class MlsMessaging(
                 }
             }
         }
+        // Everything the engine opened is safely saved on this side now.
+        client.forgetOpened()
         return DrainResult(joined, delivered, rejected, alreadyDelivered, receiptEvents, groupEvents)
     }
 
