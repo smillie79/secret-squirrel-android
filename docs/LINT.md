@@ -7,7 +7,10 @@ Commands:
 ./gradlew -PssTorCandidate=true -PssTorPlayInternal=true --console=plain lintDebug   # 0.4.x production messaging profile
 ```
 
-Result at review time: **0 errors, 49 warnings** in both profiles (updated 2026-12-28 for
+Result at review time: **0 errors, 50 warnings** in both profiles (updated 2026-12-29 for
+0.5.1: `TopSecretTor.kt` now uses the platform `edit().putBoolean(...).commit()` so a failed
+disk write is detected; the KTX `edit {}` helper returns no commit result, so the extra
+`UseKtx` warning is accepted. Earlier updated 2026-12-28 for
 0.5.0: the call UI is back so `ss_call`, `ss_camera` and `ss_video` are used again
 (`UnusedResources` 25 → 22); the new calls/files code adds one reviewed `StaticFieldLeak`
 (`Calls.kt`, application context) and one reviewed `Wakelock` warning (`CallActivity.kt`,
@@ -23,7 +26,7 @@ writes. The production profile adds the OpenMLS bindings; regenerating them with
 `[bindings.kotlin] android = true` in `spike/openmls/rust/uniffi.toml` fixed three
 `NewApi` errors from `java.lang.ref.Cleaner`, and the remaining profile-specific
 `Recycle`/`ImplicitSamInstance`/`UseKtx`/`SetTextI18n` warnings were fixed in code so both
-profiles now report the same 49 reviewed warnings).
+profiles now report the same 50 reviewed warnings).
 
 This file records the review of every lint warning and the disposition of each
 outstanding exception. Re-run lint before release; new warnings should be fixed or
@@ -63,7 +66,7 @@ warning count and issue-id set.
 | `UseKtx` (2) | `MainActivity.kt` | Replaced `Uri.parse(url)` with `url.toUri()` and `Bitmap.createScaledBitmap(...)` with `cropped.scale(...)`. |
 | `SetTextI18n` (6) | `res/values/strings.xml`, `MainActivity.kt` | Moved the six literal `setText` strings into string resources (`pin_enter_six`, `pin_checking`, `call_relay_not_configured`, `report_ack`, `delete_ack`, `delete_identity_button`). |
 
-## Outstanding exceptions (49 warnings)
+## Outstanding exceptions (50 warnings)
 
 ### UnusedResources — 22 warnings
 
@@ -151,15 +154,17 @@ call controller (it lets a call ring with the app closed) and stores only
 attribute ignored on Android 10–11 (minSdk 29). It is required on Android 12+ to state that
 the scan is not used to derive location; accepted.
 
-### UseKtx — 4 warnings
+### UseKtx — 5 warnings
 
-**Decision: accepted; LoRa preferences use the platform API.**
+**Decision: accepted; LoRa and Top Secret preferences use the platform API.**
 
 Four `SharedPreferences.edit().put…().apply()` calls remain in `LoraRadio.kt`; the calls are
 functionally equivalent to the KTX extension and are covered by the LoRa radio tests. No
-security or correctness impact; accepted. The production-only `TopSecretTor.kt` call was
-fixed with the KTX `edit {}` extension, and the remaining `GroupChatScreens.kt` literal
-`setText("Group")` moved to the `group_default_name` string resource.
+security or correctness impact; accepted. In 0.5.1 the production-only `TopSecretTor.kt`
+`setEnabled()` uses `edit().putBoolean(...).commit()` deliberately so it can detect a failed
+disk write; the KTX `edit {}` helper returns Unit and would hide that result, so the warning
+is accepted. The remaining `GroupChatScreens.kt` literal `setText("Group")` moved to the
+`group_default_name` string resource.
 
 ### Wakelock — 1 warning
 
