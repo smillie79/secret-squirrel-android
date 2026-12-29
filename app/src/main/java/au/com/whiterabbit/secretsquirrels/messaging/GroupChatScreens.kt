@@ -16,10 +16,14 @@ import au.com.whiterabbit.secretsquirrels.transport.SecureGroupSummary
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextBridge
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextPeer
 import au.com.whiterabbit.secretsquirrels.ui.Ui
+import au.com.whiterabbit.secretsquirrels.ui.character
+import au.com.whiterabbit.secretsquirrels.ui.fill
+import au.com.whiterabbit.secretsquirrels.ui.sticker
+import au.com.whiterabbit.secretsquirrels.ui.SkySignal
 import au.com.whiterabbit.secretsquirrels.ui.openChat
 
 internal fun MainActivity.groupChatRow(chat: Chat): LinearLayout {
-    val row = Ui.card(this, 12).apply {
+    val row = Ui.inboxRow(this).apply {
         isClickable = true
         isFocusable = true
         setOnClickListener { openChat(chat.id) }
@@ -32,7 +36,7 @@ internal fun MainActivity.groupChatRow(chat: Chat): LinearLayout {
         Ui.text(this, chat.groupName.ifBlank { "Group chat" }, 16f, Ui.color(this, R.color.ss_text), bold = true)
     )
     if (chat.unread > 0) {
-        nameRow.addView(Ui.text(this, "  ${chat.unread}", 13f, Ui.color(this, R.color.ss_action), bold = true))
+        nameRow.addView(Ui.text(this, "  ${chat.unread}", 13f, Ui.color(this, R.color.ss_outgoing), bold = true))
     }
     if (chat.muted) {
         nameRow.addView(Ui.icon(this, R.drawable.ss_bell, "Muted", 14, Ui.color(this, R.color.ss_secondary)).apply {
@@ -164,15 +168,29 @@ internal fun MainActivity.renderGroupChat(chatId: String): LinearLayout {
         setPadding(dp(16), dp(8), dp(16), dp(8))
     }
     for (message in chat.messages) {
-        val row = Ui.card(this, 10)
+        val style = message.character(this)
+        val ink = Ui.color(this, if (style != null && message.outgoing) R.color.ss_on_outgoing else R.color.ss_text)
+        val row = Ui.card(this, 12).apply {
+            val fill = style?.fill(context, message.outgoing) ?: Ui.color(context, if (message.outgoing) R.color.ss_mint else R.color.ss_surface)
+            background = Ui.bubble(context, message.outgoing, fill)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                gravity = if (message.outgoing) Gravity.END else Gravity.START
+                if (message.outgoing) marginStart = dp(32) else marginEnd = dp(32)
+                bottomMargin = dp(8)
+            }
+        }
         if (!message.outgoing && message.senderHandle.isNotBlank()) {
             row.addView(Ui.muted(this, message.senderHandle, 11f))
         }
         row.addView(
-            mediaContent(message, Ui.color(this, R.color.ss_text))
-                ?: Ui.body(this, message.text.ifBlank { "…" }, 15f)
+            mediaContent(message, ink)
+                ?: Ui.text(this, message.text.ifBlank { "…" }, 15f, ink)
         )
-        row.addView(Ui.muted(this, secureTextStateLabel(message.state), 10f))
+        val receipt = Ui.row(this)
+        style?.let { receipt.addView(it.sticker(this, 24)) }
+        if (SkySignal.radio(message.outgoing, message.state)) receipt.addView(SkySignal.radioBadge(this))
+        receipt.addView(Ui.text(this, secureTextStateLabel(message.state), 11f, ink))
+        row.addView(receipt)
         list.addView(row)
     }
     val scroll = ScrollView(this).apply {
@@ -190,11 +208,16 @@ internal fun MainActivity.renderGroupChat(chatId: String): LinearLayout {
     inputRow.addView(Ui.iconButton(this, R.drawable.ss_mic, "Record voice note") { startVoiceFlow(chat.id) })
     val input = EditText(this).apply {
         hint = "Message group"
+        background = Ui.round(context, Ui.color(context, R.color.ss_surface), 16, Ui.color(context, R.color.ss_line))
+        minimumHeight = dp(48)
+        setPadding(dp(12), dp(8), dp(12), dp(8))
+        setTextColor(Ui.color(context, R.color.ss_text))
+        setHintTextColor(Ui.color(context, R.color.ss_secondary))
         layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
     }
     inputRow.addView(input)
     inputRow.addView(
-        Ui.iconButton(this, R.drawable.ss_send, "Send message", Ui.color(this, R.color.ss_action)) {
+        Ui.iconButton(this, R.drawable.ss_send, "Send message", Ui.color(this, R.color.ss_on_outgoing)) {
             val text = input.text.toString().trim()
             if (text.isNotEmpty()) {
                 input.setText("")
