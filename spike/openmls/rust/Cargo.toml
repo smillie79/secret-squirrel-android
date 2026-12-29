@@ -17,7 +17,7 @@ openmls_basic_credential = "=0.6.0"
 openmls_sqlite_storage = "=0.3.0"
 rusqlite = { version = "=0.37.0", features = ["bundled-sqlcipher"] }
 tls_codec = { version = "0.5", features = ["derive", "mls"] }
-sha2 = "0.10"
+sha2 = "0.11"
 hex = "0.4"
 thiserror = "2"
 base64 = "0.22"
