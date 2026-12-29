@@ -11,6 +11,7 @@ import au.com.whiterabbit.secretsquirrels.calling.CallMedia
 import au.com.whiterabbit.secretsquirrels.calling.CallMediaFactory
 import au.com.whiterabbit.secretsquirrels.calling.CallSignal
 import au.com.whiterabbit.secretsquirrels.calling.DeviceCallMedia
+import au.com.whiterabbit.secretsquirrels.calling.LocalPaths
 import au.com.whiterabbit.secretsquirrels.transport.CallServers
 import org.json.JSONObject
 import org.webrtc.AudioTrack
@@ -90,6 +91,7 @@ private class WebRtcCall(
     relayOnly: Boolean,
     private val events: CallMedia.Events
 ) : DeviceCallMedia {
+    private val localOnly = servers.localOnly
     private val main = Handler(Looper.getMainLooper())
     private var closed = false
 
@@ -197,7 +199,7 @@ private class WebRtcCall(
 
     private fun theirs(type: SessionDescription.Type, sdp: String, next: () -> Unit) {
         if (closed) return
-        connection.setRemoteDescription(done(next), SessionDescription(type, sdp))
+        connection.setRemoteDescription(done(next), SessionDescription(type, paths(sdp)))
     }
 
     /** Takes our newly made details, starts looking for paths, and sends them when found. */
@@ -227,8 +229,10 @@ private class WebRtcCall(
         if (closed) return
         val step = preparing ?: return
         preparing = null
-        events.onReady(step, connection.localDescription.description)
+        events.onReady(step, paths(connection.localDescription.description))
     }
+
+    private fun paths(sdp: String) = if (localOnly) LocalPaths.only(sdp) else sdp
 
     private fun onMain(action: () -> Unit) {
         main.post { if (!closed) action() }

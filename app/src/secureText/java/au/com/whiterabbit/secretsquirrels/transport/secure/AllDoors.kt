@@ -246,7 +246,11 @@ internal class AllDoors(
         atMain { it.dropFile(handle, id, dropKey) }
     }
 
-    override fun callServers(handle: String): CallServers = mainElseTown { it.callServers(handle) }
+    override fun callServers(handle: String): CallServers = try {
+        atMain { it.callServers(handle) }
+    } catch (error: IOException) {
+        everyTown { it.callServers(handle) }?.second?.copy(fromTown = true) ?: throw error
+    }
 
     // A town box is run by neighbours. A report about one of them goes nowhere near it.
     override fun report(handle: String, sealed: ByteArray) = atMain { it.report(handle, sealed) }

@@ -75,7 +75,11 @@ class FetchedFile(val result: FileMove, val bytes: ByteArray? = null)
 data class CallServers(
     val urls: List<String> = emptyList(),
     val username: String = "",
-    val credential: String = ""
+    val credential: String = "",
+    /** A town box answered because the main relay could not be reached. */
+    val fromTown: Boolean = false,
+    /** Use nothing but addresses on the local network. */
+    val localOnly: Boolean = false
 )
 
 data class SecureGroupMemberInfo(

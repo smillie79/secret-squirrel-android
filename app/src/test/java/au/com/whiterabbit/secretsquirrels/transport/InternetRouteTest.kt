@@ -20,6 +20,7 @@ class InternetRouteTest {
     fun reset() {
         InternetRoute.torPort = { null }
         InternetRoute.light = false
+        InternetRoute.forgetAnswers()
     }
 
     @Test
@@ -81,6 +82,33 @@ class InternetRouteTest {
         assertFalse(offline.changed(7, works = true))
         offline.lost(7)
         assertTrue("back again", offline.changed(7, works = true))
+    }
+
+    @Test
+    fun theChatSaysHowARelayLastAnswered() {
+        assertEquals("not connected yet", InternetRoute.inWords())
+        InternetRoute.answered(RelayRoute.DIRECT, at = 0)
+        assertEquals("over the internet", InternetRoute.inWords())
+        InternetRoute.answered(RelayRoute.TOWN, at = 5_000)
+        assertEquals("over the internet and your town box", InternetRoute.inWords())
+        InternetRoute.answered(RelayRoute.TOWN, at = 600_000)
+        assertEquals("through your town box", InternetRoute.inWords())
+        InternetRoute.torPort = { 0 }
+        assertEquals("waiting for Tor", InternetRoute.inWords())
+        InternetRoute.torPort = { 8118 }
+        assertEquals("through Tor", InternetRoute.inWords())
+        InternetRoute.answered(RelayRoute.TOR, at = 700_000)
+        InternetRoute.torPort = { null }
+        assertEquals("Tor was turned off since", "through your town box", InternetRoute.inWords())
+    }
+
+    @Test
+    fun aConnectionKeepsTheNameOfTheWayItWasOpened() {
+        InternetRoute.torPort = { 8118 }
+        val way = InternetRoute.openWay(URL("https://example.invalid/"))
+        InternetRoute.torPort = { null }
+        assertEquals(RelayRoute.TOR, way.route)
+        assertEquals(RelayRoute.DIRECT, InternetRoute.openWay(URL("https://example.invalid/")).route)
     }
 
     @Test
