@@ -170,7 +170,7 @@ object Ui {
         }
 
     fun textButton(context: Context, label: String, onClick: () -> Unit): MaterialButton =
-        MaterialButton(context, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+        MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
             text = label
             isAllCaps = false
             textSize = 15f
