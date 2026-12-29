@@ -800,9 +800,9 @@ object PinAttempts {
  * time since switching on starts again from nothing.
  */
 data class PinWait(val failures: Int, val waitMs: Long, val since: Long, val boot: Int) {
-    /** What is left now. Restarting the phone starts the same wait again. */
+    /** What is left now. After a restart only the time since then counts, never too much. */
     fun left(uptime: Long, bootNow: Int): PinWait {
-        val passed = if (boot == bootNow && uptime >= since) uptime - since else 0L
+        val passed = if (boot == bootNow && uptime >= since) uptime - since else uptime
         return PinWait(failures, (waitMs - passed).coerceAtLeast(0L), uptime, bootNow)
     }
 }
