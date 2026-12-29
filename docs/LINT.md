@@ -9,8 +9,8 @@ Commands:
 
 ## Expected lint results
 
-- Preview: **0 errors, 49 warnings**
-- Production: **0 errors, 50 warnings**
+- Preview: **0 errors, 50 warnings**
+- Production: **0 errors, 51 warnings**
 
 Run `python3 scripts/check_lint_policy.py --profile preview` after the default build.
 Use `--profile production` immediately after the messaging build. They overwrite
@@ -22,6 +22,10 @@ The preview omits the secureText source set, including TopSecretTor.kt (one UseK
 ## Review history
 
 (2026-12-29 for
+Android Gradle plugin 8.13.2: its newer lint adds `AndroidGradlePluginVersion` and `OldTargetApi`,
+both reviewed below, and reports one fewer of the older warnings, so each profile goes up by one.
+The older section counts below were taken with 8.9.1. CI now lists the count for each issue on the
+run page; correct the section that dropped from that list. Earlier updated 2026-12-29 for
 0.5.1: `TopSecretTor.kt` now uses the platform `edit().putBoolean(...).commit()` so a failed
 disk write is detected; the KTX `edit {}` helper returns no commit result, so the extra
 `UseKtx` warning is accepted. Earlier updated 2026-12-28 for
@@ -78,7 +82,7 @@ default preview and the production messaging profile. The current counts are lis
 | `UseKtx` (2) | `MainActivity.kt` | Replaced `Uri.parse(url)` with `url.toUri()` and `Bitmap.createScaledBitmap(...)` with `cropped.scale(...)`. |
 | `SetTextI18n` (6) | `res/values/strings.xml`, `MainActivity.kt` | Moved the six literal `setText` strings into string resources (`pin_enter_six`, `pin_checking`, `call_relay_not_configured`, `report_ack`, `delete_ack`, `delete_identity_button`). |
 
-## Production exceptions (50 warnings)
+## Production exceptions (51 warnings)
 
 ### UnusedResources — 22 warnings
 
@@ -113,6 +117,21 @@ results are attributable to the reviewed code. Re-evaluate and run the full unit
 instrumented and lint suites before the Play release (or in a dedicated dependency PR).
 `androidx.exifinterface:exifinterface:1.4.2` was added only to fix the security-relevant
 `ExifInterface` warning and is at the current stable release.
+
+### AndroidGradlePluginVersion — 1 warning
+
+**Decision: accepted; 8.13.2 is chosen on purpose.**
+
+Lint suggests a newer Android Gradle plugin. The 9.x versions replace the Kotlin plugin and need a
+newer Gradle, so that move is its own change with its own testing. This affects the build only.
+
+### OldTargetApi — 1 warning
+
+**Decision: accepted; the app targets API 36 until a newer one is tested on phones.**
+
+Raising `targetSdk` changes how Android treats the app (background work, permissions and
+notifications), which affects messages and calls arriving. It needs phone testing first, so it is
+not part of a build-tool update.
 
 ### IconLauncherShape — 5 warnings
 
