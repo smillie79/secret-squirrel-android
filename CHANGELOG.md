@@ -2,6 +2,10 @@
 
 What changed in each version, newest first. For what the app does today, see the [README](README.md).
 
+## 0.5.3
+
+- **Calling no longer closes the app.** Making or answering a call closed the app in every Google Play build since calls were added. The step that shrinks the app for release removed a few classes the calling library needs to start. Test builds are not shrunk, so our tests did not see it. The finished app file is now checked for those classes.
+
 ## 0.5.2
 
 - **Encryption library housekeeping.** Three small building blocks are updated: `base64` 0.23.1, `sha2` 0.11.3 and `thiserror` 2.0.24. Nothing changes in how messages are encrypted. Chats made with the old library were checked to open with the new one.

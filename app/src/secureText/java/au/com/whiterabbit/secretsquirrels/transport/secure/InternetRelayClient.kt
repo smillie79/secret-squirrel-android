@@ -112,7 +112,7 @@ internal class InternetRelayClient(
             MlsEnvelope.KIND_COMMIT,
             MlsEnvelope.KIND_PROPOSAL
         )
-        private const val USER_AGENT = "SecretSquirrel/0.5.2 (Android)"
+        private const val USER_AGENT = "SecretSquirrel/0.5.3 (Android)"
     }
 
     private val random = SecureRandom()

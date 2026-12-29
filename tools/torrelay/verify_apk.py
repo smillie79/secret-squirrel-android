@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the built 0.5.2 production messaging APK identity and included native libraries."""
+"""Verify the built 0.5.3 production messaging APK identity and included native libraries."""
 from __future__ import annotations
 
 import argparse
@@ -22,6 +22,24 @@ def find_aapt2() -> str:
     if found.returncode == 0 and found.stdout.strip():
         return found.stdout.strip()
     raise SystemExit("aapt2 not found")
+
+
+WEBRTC_LIBRARY = "libjingle_peerconnection_so.so"
+
+
+def missing_call_classes(dex: bytes, libraries: list[bytes]) -> list[str]:
+    """Classes the calling library looks up by name that are not in the app.
+
+    A lookup that finds nothing stops the whole app when a call starts, and only in the
+    shrunk release build, so it is checked here against the names inside the library itself.
+    """
+    if not libraries:
+        return [WEBRTC_LIBRARY]
+    wanted = {name for library in libraries for name in re.findall(rb"org/jni_zero/\w+", library)}
+    missing = sorted(name.decode() for name in wanted if b"L" + name + b";" not in dex)
+    if not missing and b"Lorg/jni_zero/" not in dex:
+        missing.append("org/jni_zero")
+    return missing
 
 
 def main() -> int:
@@ -61,10 +79,10 @@ def main() -> int:
             if args.mode == "candidate"
             else "au.com.whiterabbit.secretsquirrels"
         )
-        expected_version = "0.5.2-candidate" if args.mode == "candidate" else "0.5.2"
+        expected_version = "0.5.3-candidate" if args.mode == "candidate" else "0.5.3"
         if package != expected_package:
             failures.append("unexpected candidate package id")
-        if version_code != 37 or version_name != expected_version:
+        if version_code != 39 or version_name != expected_version:
             failures.append("unexpected candidate version identity")
         for required in (
             "lib/arm64-v8a/libss_mls.so",
@@ -82,6 +100,9 @@ def main() -> int:
         with zipfile.ZipFile(apk) as archive:
             for dex_name in sorted(n for n in names if n.startswith("classes") and n.endswith(".dex")):
                 dex_blob += archive.read(dex_name)
+            call_libraries = [archive.read(n) for n in native if n.endswith("/" + WEBRTC_LIBRARY)]
+        for name in missing_call_classes(dex_blob, call_libraries):
+            failures.append(f"calls would crash: {name} missing or renamed")
         if tor_class not in dex_blob:
             failures.append(
                 "Top Secret Tor implementation missing or renamed in dex "
