@@ -116,7 +116,7 @@ internal class AllDoors(
             atMain { it.send(handle, toHandle, kind, ciphertextB64) }
         } catch (error: IOException) {
             val id = nearby?.second ?: throw error
-            if (worthAnotherTry(error)) owe(Owed.Post(handle, toHandle, kind, ciphertextB64, clock()))
+            if (shouldOwe(error)) owe(Owed.Post(handle, toHandle, kind, ciphertextB64, clock()))
             id
         }
     }
@@ -219,7 +219,7 @@ internal class AllDoors(
             atMain { it.putPart(handle, id, part, dropHash, bytes) }
         } catch (error: IOException) {
             val door = nearby?.first
-            if (door == null || !worthAnotherTry(error)) throw error
+            if (door == null || !shouldOwe(error)) throw error
             owe(Owed.File(handle, door.id, id, part, dropHash, clock()))
         }
     }
@@ -304,6 +304,15 @@ internal class AllDoors(
     /** Out of reach, full or busy. Any other answer will be the same next time. */
     private fun worthAnotherTry(error: IOException): Boolean =
         error !is RelayHttpException || error.status == 429 || error.status >= 500
+
+    /**
+     * What the town box took should still reach the main relay later when the main relay is
+     * reachable but does not know one of the people yet (the sender has not registered there,
+     * or the recipient is not there yet). A refusal such as 403 must not be retried.
+     */
+    private fun shouldOwe(error: IOException): Boolean =
+        worthAnotherTry(error) || (error is RelayHttpException &&
+            (error.status == 401 || error.error == "recipient_unavailable" || error.error == "not_registered"))
 
     private companion object {
         const val MAIN = ""
