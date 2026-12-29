@@ -16,6 +16,7 @@ class AllDoorsTest {
         var refuse: Int? = null
         var refuseWhy = "refused"
         var knocks = 0
+        val strangers = HashSet<String>()
         val post = ArrayList<RelayEnvelopeRow>()
         val parts = HashMap<String, ByteArray>()
         val dropped = ArrayList<String>()
@@ -37,6 +38,7 @@ class AllDoorsTest {
 
         override fun send(handle: String, toHandle: String, kind: String, ciphertextB64: String): String {
             knock()
+            if (toHandle in strangers) throw RelayHttpException(404, "recipient_unavailable")
             val id = "$name-${next++}"
             post.add(RelayEnvelopeRow(id, handle, kind, ciphertextB64))
             return id
@@ -272,5 +274,42 @@ class AllDoorsTest {
         doors.inbox("#son")
         assertEquals(listOf("a"), main.texts())
         assertTrue(shelf.owed.isEmpty())
+    }
+
+    @Test
+    fun somebodyNotOnTheMainRelayYetIsWaitedForAndHoldsNobodyElseUp() {
+        main.strangers.add("#mum")
+        doors.send("#son", "#mum", "application", "a")
+        doors.send("#son", "#mum", "application", "b")
+        main.up = false
+        now += 60_000
+        doors.send("#son", "#dad", "application", "c")
+        main.up = true
+        now += 60_000
+        main.knocks = 0
+        repeat(3) { doors.inbox("#son") }
+        assertEquals("dad's went; mum's still wait", listOf("c"), main.texts())
+        assertEquals(2, shelf.owed.size)
+        assertEquals("asked about mum once a sync", 3 + 1 + 3, main.knocks)
+        main.strangers.clear()
+        doors.inbox("#son")
+        assertEquals(listOf("c", "a", "b"), main.texts())
+        assertTrue(shelf.owed.isEmpty())
+    }
+
+    @Test
+    fun aSenderTheMainRelayDoesNotKnowYetLosesNothing() {
+        main.refuse = 409
+        main.refuseWhy = "not_registered"
+        doors.send("#son", "#mum", "application", "a")
+        main.up = false
+        now += 60_000
+        doors.send("#son", "#mum", "application", "b")
+        assertEquals(2, shelf.owed.size)
+        main.up = true
+        main.refuse = null
+        now += 60_000
+        doors.inbox("#son")
+        assertEquals(listOf("a", "b"), main.texts())
     }
 }
