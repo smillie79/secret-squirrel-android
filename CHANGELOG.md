@@ -2,6 +2,15 @@
 
 What changed in each version, newest first. For what the app does today, see the [README](README.md).
 
+## 0.5.1 (not released yet)
+
+- **Top Secret fails safe in two more cases.** If Tor is missing from the build, or your choice could not be saved, relay and directory connections stop and the app says so. Tests: `TorGateTest`.
+- **Changing the phone's clock no longer shortens the wait after wrong PINs.** The wait is counted in time the phone has been on. After a restart only the time since then counts. Tests: `PinWaitTest`.
+- **A message can no longer be lost if the phone dies while opening it.** The encryption library now keeps an opened message until the app has saved it. The same tests answer the open 0.5.0 review question about repeats: a repeated message is refused straight away, later, and after a restart.
+- **Settings shows the number of wrong PINs that erases everything.** It showed a piece of code instead.
+- **Old wording in the app is corrected.** It still said calls, files and reviews did not exist.
+- **Build checks.** Every Maven and Rust dependency is checked weekly, the packaged encryption library is compared with the one that was built, and a weekly check warns before the certificate pins expire.
+
 ## 0.5.0
 
 **Security review:** [Mad Hatter Project — Secret Squirrel 0.5.0 (32) static cryptographic and encryption review](https://secret.comsend.com.au/security-assessment/0.5.0-crypto/) (29 December 2026). It is a **static cryptographic and encryption review only**: it does not cover runtime behaviour, the live relay/directory/call relay, or the two functional fixes below. The reviewed APK was built from `8b67798` (SHA-256 `a19fc3e406e01dd01d19e1a845253645eb87b799a83f8b9c4616c6b494090a6c`). The shipped 0.5.0 (32) build is `99ba454` (Play App Bundle SHA-256 `9ce79129ce01cd49ae40e8861e9ee386910f705d0da2541f95353d282b092b7e`; upload-signed release APK SHA-256 `cff3aa1220f34bb27e3d66bf9d0a0532eb856206ac1b2015d013dc31cfe26fad`), which adds photos/files/voice notes, calls and the Top Secret fix after the reviewed APK. The static review therefore does not cover those later additions or the final release binary, and the follow-up delta review did not complete.
