@@ -26,6 +26,11 @@
 # WebRTC's native code finds its Java classes and methods by name.
 -keep class org.webrtc.** { *; }
 -dontwarn org.webrtc.**
+# Its start-up code also looks up org.jni_zero classes by name. Nothing in Java uses them, so
+# R8 removed them, and the app stopped the moment a call was made or answered (0.5.0 to 0.5.2).
+# verify_apk.py checks they are still in the finished app.
+-keep class org.jni_zero.** { *; }
+-dontwarn org.jni_zero.**
 
 # Top Secret (embedded Tor) is loaded by class name through TopSecretBridge reflection.
 # Without this rule R8 renames it, the lookup fails, and Top Secret fails open to a
