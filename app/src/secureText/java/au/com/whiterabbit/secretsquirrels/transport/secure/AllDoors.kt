@@ -267,13 +267,23 @@ internal class AllDoors(
     /**
      * In the order they were sent, so a message never overtakes the photo it is about. A few
      * parts of a file at a time, because messages wait while this runs.
+     *
+     * Somebody the main relay does not know yet is asked about once each time, and what is
+     * for them is kept without holding up anybody else.
      */
     private fun payWhatIsOwed() = synchronized(owed) {
         val waiting = owed.load()
         if (waiting.isEmpty()) return@synchronized
         var done = 0
         var bytes = 0
+        val kept = ArrayList<Owed>()
+        val notThereYet = HashSet<String>()
         for (item in waiting) {
+            if (item is Owed.Post && item.to in notThereYet) {
+                kept.add(item)
+                done++
+                continue
+            }
             if (clock() - item.at < KEEP_MS) {
                 try {
                     when (item) {
@@ -293,12 +303,17 @@ internal class AllDoors(
                         }
                     }
                 } catch (error: IOException) {
-                    if (worthAnotherTry(error)) break
+                    if (item is Owed.Post && isMissing(error)) {
+                        notThereYet.add(item.to)
+                        kept.add(item)
+                    } else if (shouldOwe(error)) {
+                        break
+                    }
                 }
             }
             done++
         }
-        if (done > 0) owed.save(waiting.drop(done))
+        if (done > kept.size) owed.save(kept + waiting.drop(done))
     }
 
     /** Out of reach, full or busy. Any other answer will be the same next time. */
@@ -312,7 +327,10 @@ internal class AllDoors(
      */
     private fun shouldOwe(error: IOException): Boolean =
         worthAnotherTry(error) || (error is RelayHttpException &&
-            (error.status == 401 || error.error == "recipient_unavailable" || error.error == "not_registered"))
+            (error.status == 401 || isMissing(error) || error.error == "not_registered"))
+
+    private fun isMissing(error: IOException): Boolean =
+        error is RelayHttpException && error.error == "recipient_unavailable"
 
     private companion object {
         const val MAIN = ""
