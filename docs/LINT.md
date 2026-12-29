@@ -9,8 +9,8 @@ Commands:
 
 ## Expected lint results
 
-- Preview: **0 errors, 50 warnings**
-- Production: **0 errors, 51 warnings**
+- Preview: **0 errors, 48 warnings**
+- Production: **0 errors, 49 warnings**
 
 Run `python3 scripts/check_lint_policy.py --profile preview` after the default build.
 Use `--profile production` immediately after the messaging build. They overwrite
@@ -21,7 +21,10 @@ The preview omits the secureText source set, including TopSecretTor.kt (one UseK
 
 ## Review history
 
-(2026-12-29 for
+(2026-12-30: AndroidX Core 1.18.0, AppCompat 1.8.0 and ConstraintLayout 2.2.2 clear two
+`GradleDependency` warnings (10 → 8; preview 50 → 48, production 51 → 49). `core-ktx` stays at
+1.18.0 because 1.19.0 and later need `compileSdk` 37 and Android Gradle plugin 9.x; Dependabot now
+ignores `androidx.core:core-ktx` 1.19.0 and later. Earlier 2026-12-29 for
 Android Gradle plugin 8.13.2: its newer lint adds `AndroidGradlePluginVersion` and `OldTargetApi`,
 both reviewed below, and reports one fewer of the older warnings, so each profile goes up by one.
 The older section counts below were taken with 8.9.1. CI now lists the count for each issue on the
@@ -82,7 +85,7 @@ default preview and the production messaging profile. The current counts are lis
 | `UseKtx` (2) | `MainActivity.kt` | Replaced `Uri.parse(url)` with `url.toUri()` and `Bitmap.createScaledBitmap(...)` with `cropped.scale(...)`. |
 | `SetTextI18n` (6) | `res/values/strings.xml`, `MainActivity.kt` | Moved the six literal `setText` strings into string resources (`pin_enter_six`, `pin_checking`, `call_relay_not_configured`, `report_ack`, `delete_ack`, `delete_identity_button`). |
 
-## Production exceptions (51 warnings)
+## Production exceptions (49 warnings)
 
 ### UnusedResources — 22 warnings
 
@@ -105,13 +108,16 @@ screens and fallback mascots. They contain no user data, code, permissions or ne
 surface. Removing them during a privacy-hardening review would add asset churn with no
 security benefit; they are scheduled for pruning/usage during 0.3.0 UI work.
 
-### GradleDependency — 10 warnings
+### GradleDependency — 8 warnings
 
 **Decision: accepted; pinned versions are intentional for this reviewed build.**
 
-Newer versions are available for `androidx.core:core-ktx`, `androidx.appcompat:appcompat`,
-`com.google.android.material:material`, `androidx.constraintlayout:constraintlayout`,
+Newer versions are available for `androidx.core:core-ktx` (1.20.0; 1.19.0 and later need
+`compileSdk` 37 and Android Gradle plugin 9.x, so Dependabot ignores it),
+`com.google.android.material:material`, `com.google.firebase:firebase-bom`,
 `androidx.lifecycle:lifecycle-runtime-ktx`, and the four `androidx.test` artifacts.
+`androidx.appcompat:appcompat` 1.8.0 and `androidx.constraintlayout:constraintlayout` 2.2.2
+are at the current stable release.
 Dependency upgrades are kept out of the privacy-hardening commit so the verified test
 results are attributable to the reviewed code. Re-evaluate and run the full unit,
 instrumented and lint suites before the Play release (or in a dedicated dependency PR).
