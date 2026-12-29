@@ -7,8 +7,11 @@ Commands:
 ./gradlew -PssTorCandidate=true -PssTorPlayInternal=true --console=plain lintDebug   # 0.4.x production messaging profile
 ```
 
-Result at review time: **0 errors, 50 warnings** in both profiles (updated 2026-12-29 for
-0.5.1: `TopSecretTor.kt` now uses the platform `edit().putBoolean(...).commit()` so a failed
+Result at review time: **0 errors, 53 warnings** in both profiles (updated 2026-12-29 for
+0.6.0: the town-box code adds three reviewed `StaticFieldLeak` warnings
+(`SecureTextTransport.app`, its `SealedOwedStore` lambda and `Towns.app`); each holds only an
+application context. Earlier updated 2026-12-29 for 0.5.1: `TopSecretTor.kt` now uses the
+platform `edit().putBoolean(...).commit()` so a failed
 disk write is detected; the KTX `edit {}` helper returns no commit result, so the extra
 `UseKtx` warning is accepted. Earlier updated 2026-12-28 for
 0.5.0: the call UI is back so `ss_call`, `ss_camera` and `ss_video` are used again
@@ -26,7 +29,7 @@ writes. The production profile adds the OpenMLS bindings; regenerating them with
 `[bindings.kotlin] android = true` in `spike/openmls/rust/uniffi.toml` fixed three
 `NewApi` errors from `java.lang.ref.Cleaner`, and the remaining profile-specific
 `Recycle`/`ImplicitSamInstance`/`UseKtx`/`SetTextI18n` warnings were fixed in code so both
-profiles now report the same 50 reviewed warnings).
+profiles now report the same 53 reviewed warnings).
 
 This file records the review of every lint warning and the disposition of each
 outstanding exception. Re-run lint before release; new warnings should be fixed or
@@ -66,7 +69,7 @@ warning count and issue-id set.
 | `UseKtx` (2) | `MainActivity.kt` | Replaced `Uri.parse(url)` with `url.toUri()` and `Bitmap.createScaledBitmap(...)` with `cropped.scale(...)`. |
 | `SetTextI18n` (6) | `res/values/strings.xml`, `MainActivity.kt` | Moved the six literal `setText` strings into string resources (`pin_enter_six`, `pin_checking`, `call_relay_not_configured`, `report_ack`, `delete_ack`, `delete_identity_button`). |
 
-## Outstanding exceptions (50 warnings)
+## Outstanding exceptions (53 warnings)
 
 ### UnusedResources — 22 warnings
 
@@ -135,7 +138,7 @@ negligible. Re-optimize or rasterize only if profiling shows a problem.
 adaptive-icon folder emitted by Android Studio and tools. Merging folders is harmless
 busywork with no runtime or security effect; accepted.
 
-### StaticFieldLeak — 3 warnings
+### StaticFieldLeak — 6 warnings
 
 **Decision: accepted; application context only.**
 
@@ -144,7 +147,10 @@ constructed with `context.applicationContext` from `LoraRadio.ensureBle`, so the
 `Context` is the application context and cannot leak an Activity. Lint cannot infer the
 application context through the constructor; accepted. `Calls` (0.5.0) is the process-lifetime
 call controller (it lets a call ring with the app closed) and stores only
-`context.applicationContext` in `Calls.app`; accepted.
+`context.applicationContext` in `Calls.app`; accepted. The 0.6.0 town-box additions add three
+more process-lifetime fields: `SecureTextTransport.app`, the `SealedOwedStore` context lambda
+that reads it, and `Towns.app`. `SecureTextTransport.start()` and `Towns.init()` store
+`context.applicationContext` only; accepted.
 
 ### UnusedAttribute — 1 warning
 
