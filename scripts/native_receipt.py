@@ -33,20 +33,21 @@ def inputs():
     return {p.relative_to(ROOT).as_posix(): sha(p.read_bytes()) for p in paths}
 
 
-def record(ndk):
+def record(ndk, strip_ndk):
     # AGP normally strips debug symbols. Record the alternate digest from
-    # the same NDK without modifying either generated library.
+    # the NDK that Gradle is pinned to, without modifying either generated library.
     stripped = {}
     with tempfile.TemporaryDirectory() as tmp:
         for abi in ABIS:
             source = SPIKE / "jniLibs" / abi / "libss_mls.so"
             target = Path(tmp) / abi
-            command(ndk / "toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip",
+            command(strip_ndk / "toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip",
                     "--strip-unneeded", "-o", target, source)
             stripped[abi] = sha(target.read_bytes())
     data = {"built_at_commit": command("git", "rev-parse", "HEAD"),
             "rustc": command("rustc", "-Vv"), "cargo": command("cargo", "-V"),
             "ndk": (ndk / "source.properties").read_text().strip(),
+            "strip_ndk": (strip_ndk / "source.properties").read_text().strip(),
             "sha256": inputs(), "stripped": stripped}
     RECEIPT.parent.mkdir(parents=True, exist_ok=True)
     RECEIPT.write_text(json.dumps(data, indent=2) + "\n")
@@ -81,8 +82,9 @@ if __name__ == "__main__":
     mode.add_argument("--record", type=Path)
     mode.add_argument("--apk", type=Path)
     parser.add_argument("--bundle", type=Path)
+    parser.add_argument("--strip-ndk", type=Path)
     args = parser.parse_args()
     if args.record:
-        record(args.record.resolve())
+        record(args.record.resolve(), (args.strip_ndk or args.record).resolve())
     else:
         verify(args.apk, args.bundle)

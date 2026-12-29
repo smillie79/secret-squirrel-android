@@ -34,7 +34,7 @@ Private, end-to-end encrypted messaging and calls for Android. One-to-one and gr
 **Private**
 
 - Only you and the people in the chat can read your messages. The server carries them sealed and can't open them.
-- Messages are deleted from the server once delivered, or after 7 days.
+- Messages are deleted from the server once delivered, or after 7 days. Carried messages have their own limit, below.
 - Your chats, contacts and keys are stored encrypted on your phone. There is no cloud backup, so if you delete the app, they're gone.
 - No ads, analytics or tracking.
 
