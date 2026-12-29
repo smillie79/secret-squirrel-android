@@ -1,4 +1,5 @@
 package au.com.whiterabbit.secretsquirrels.ui
+import au.com.whiterabbit.secretsquirrels.reports.*
 import au.com.whiterabbit.secretsquirrels.attachments.*import au.com.whiterabbit.secretsquirrels.authentication.*import au.com.whiterabbit.secretsquirrels.calling.*import au.com.whiterabbit.secretsquirrels.messaging.*import au.com.whiterabbit.secretsquirrels.notifications.*import au.com.whiterabbit.secretsquirrels.privacy.*
 import au.com.whiterabbit.secretsquirrels.contacts.*
 import au.com.whiterabbit.secretsquirrels.discovery.*
@@ -821,6 +822,7 @@ internal fun MainActivity.renderReport(contactId: String): LinearLayout {
         val contact = data.contactById(contactId)
             ?: return screenScaffold("Report abuse") { col -> col.addView(Ui.body(this, "This contact is no longer available.")) }
         val chat = data.chatForContact(contactId)
+        val sending = canSendReports()
         return screenScaffold("Report abuse") { col ->
             val summary = Ui.card(this, 14)
             val row = Ui.row(this)
@@ -867,33 +869,36 @@ internal fun MainActivity.renderReport(contactId: String): LinearLayout {
             val callCount = messages.count { it.kind == MsgKind.CALL }
             val snapshotCard = Ui.card(this, 14)
             snapshotCard.addView(Ui.sectionLabel(this, "Conversation snapshot"))
-            snapshotCard.addView(Ui.body(this, "In this build a report saves a one-sided snapshot of your conversation with ${contact.label()} on this phone only. Nothing is transmitted yet.", 14f))
+            snapshotCard.addView(Ui.body(this, if (sending) "The report includes your conversation with ${contact.label()} as it is on this phone. It is locked before it leaves, and only Secret Squirrel's report reviewer can open it."
+                else "The report saves your conversation with ${contact.label()} on this phone. Nothing is sent.", 14f))
             snapshotCard.addView(Ui.muted(this, "${messages.size} message(s) · $photoCount photo(s) · $voiceCount voice note(s) · $fileCount file(s) · $callCount call event(s)", 12f).apply {
                 setPadding(0, dp(6), 0, dp(4))
             })
             snapshotCard.addView(Ui.muted(this, "Anything you have deleted or that has disappeared is not included — Secret Squirrel has no server copy.", 12f))
-            snapshotCard.addView(Ui.muted(this, "In this build the snapshot is text only: photos, voice notes and files appear as placeholders like [Photo] and are not attached.", 12f).apply {
+            snapshotCard.addView(Ui.muted(this, "It is text only. Photos, voice notes and files show as [Photo] and are not attached.", 12f).apply {
                 setPadding(0, dp(4), 0, 0)
             })
-            snapshotCard.addView(Ui.textButton(this, "Preview what will be sent") {
+            snapshotCard.addView(Ui.textButton(this, if (sending) "See what will be sent" else "See what will be saved") {
                 purgeExpiredMessages()
                 val body = if (chat != null) Exports.chatTranscript(contact, chat) else "No conversation is stored with this contact."
                 Ui.alert(this, "Conversation preview", body)
             })
-            snapshotCard.addView(Ui.text(this, "Report transmission is not connected in this build, so nothing leaves this phone. If transmission is added in a future update, the snapshot would leave Secret Squirrel's encrypted vault and may include your own messages and personal details too.", 12f, Color.rgb(154, 98, 22)))
+            if (sending) {
+                snapshotCard.addView(Ui.text(this, "Your own messages and # name go with it, and anything personal in them.", 12f, Color.rgb(154, 98, 22)))
+            }
             col.addView(snapshotCard)
 
             val blockCard = Ui.card(this, 14)
-            blockCard.addView(Ui.body(this, "Saving this report blocks ${contact.handle} on this phone. The block is synced to the relay so new encrypted envelopes from them are discarded after the next sync. Report transmission and server-side report/IP restrictions are not implemented yet, so the report and snapshot stay on this phone.", 14f))
+            blockCard.addView(Ui.body(this, "This also blocks ${contact.handle}. They cannot message or call you, and they are not told.", 14f))
             col.addView(blockCard)
 
             col.addView(Ui.muted(this, "Reply email (optional)", 12f))
             val replyField = Ui.editText(this, "you@example.com", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, 254, data.identity.email)
             col.addView(replyField)
-            col.addView(Ui.muted(this, "Only if you want an update on this report. Not used for login.", 12f))
+            col.addView(Ui.muted(this, if (sending) "Only if you would like an answer. It is sent with the report." else "Saved with the report. Not used for login.", 12f))
 
             val ack = CheckBox(this).apply {
-                text = self.getString(R.string.report_ack)
+                text = self.getString(if (sending) R.string.report_ack_send else R.string.report_ack)
                 textSize = 13f
                 setTextColor(Ui.color(self, R.color.ss_text))
                 minimumHeight = dp(48)
@@ -901,7 +906,7 @@ internal fun MainActivity.renderReport(contactId: String): LinearLayout {
             }
             col.addView(ack)
 
-            col.addView(Ui.primaryButton(this, "Save report and block") {
+            col.addView(Ui.primaryButton(this, if (sending) "Send report and block" else "Save report and block") {
                 val checkedId = radioGroup.checkedRadioButtonId
                 if (checkedId < 1000) {
                     Ui.toast(this, "Choose a reason first.")
@@ -930,15 +935,17 @@ internal fun MainActivity.renderReport(contactId: String): LinearLayout {
                         replyEmail = reply,
                         snapshot = snapshot,
                         snapshotMessages = messages.size,
-                        status = "local_only",
+                        status = if (sending) ReportStatus.WAITING else ReportStatus.LOCAL,
                         createdAt = System.currentTimeMillis()
                     )
                 )
                 save()
+                sendWaitingReports()
                 Ui.alert(
                     this,
-                    "Report saved on this phone",
-                    "${contact.label()} is blocked on this phone. The block is synced to the relay so new encrypted envelopes from them are discarded after the next sync.\n\nReport transmission and server-side report/IP restrictions are not connected in this build, so the report and conversation snapshot were saved on this phone only and were not transmitted.",
+                    if (sending) "Thank you" else "Report saved on this phone",
+                    "${contact.label()} is blocked." +
+                        if (sending) " Your report is on its way. If there is no connection now, it goes the next time you open Secret Squirrel with one.\n\nIf you are in danger, call 000." else " The report was not sent anywhere.\n\nIf you are in danger, call 000.",
                     onClose = { if (current is Dest.Report) goBack() }
                 )
             })
@@ -946,7 +953,7 @@ internal fun MainActivity.renderReport(contactId: String): LinearLayout {
                 contact.blocked = true
                 save()
                 updateSecureSync()
-                Ui.toast(this, "Blocked on this phone and queued to sync to the relay. No report was sent.")
+                Ui.toast(this, "Blocked. No report was sent.")
                 if (current is Dest.Report) goBack()
             })
         }

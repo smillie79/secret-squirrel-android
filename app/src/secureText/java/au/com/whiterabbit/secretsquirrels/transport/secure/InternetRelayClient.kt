@@ -46,6 +46,12 @@ internal interface RelayApi {
     fun inbox(handle: String): List<RelayEnvelopeRow>
     fun ack(handle: String, id: String)
 
+    /**
+     * Every place that keeps single-use keys for us, with a name for each. The main relay's
+     * is blank. A key is only ever left in one place, because it only works once.
+     */
+    fun eachDoor(): List<Pair<String, RelayApi>> = listOf("" to this)
+
     /** How many single-use keys the relay still holds for us, as of the last [inbox]. */
     fun keysWaiting(): Int? = null
     fun registerPush(handle: String, pushToken: String)
@@ -68,6 +74,11 @@ internal interface RelayApi {
     fun getPart(handle: String, id: String, part: Int): ByteArray = throw IOException("Not available")
     fun dropFile(handle: String, id: String, dropKey: String) = Unit
     fun callServers(handle: String): CallServers = CallServers()
+
+    /** An abuse report, already sealed. */
+    fun report(handle: String, sealed: ByteArray) {
+        throw IOException("This relay does not take reports")
+    }
 
     fun cancel()
 
@@ -97,6 +108,7 @@ internal class InternetRelayClient(
     private val baseUrls: List<String> = DEFAULT_BASE_URLS,
     private val connectTimeoutMs: Int = 8000,
     private val readTimeoutMs: Int = 12000,
+    private val link: RelayLink = MainLink,
 ) : RelayApi {
     companion object {
         const val DEFAULT_BASE_URL = "https://secret.comsend.com.au/secret-squirrel/api/v1"
@@ -112,7 +124,13 @@ internal class InternetRelayClient(
             MlsEnvelope.KIND_COMMIT,
             MlsEnvelope.KIND_PROPOSAL
         )
-        private const val USER_AGENT = "SecretSquirrel/0.5.0 (Android)"
+        private const val USER_AGENT = "SecretSquirrel/0.6.0 (Android)"
+
+        /** A box answers a waiting phone within 50 seconds even if nothing happened. */
+        private const val WAIT_READ_MS = 65_000
+
+        /** A box may need to tell us its time and then meet us. */
+        private const val MOST_FIXES = 2
     }
 
     private val random = SecureRandom()
@@ -336,6 +354,10 @@ internal class InternetRelayClient(
         call(handle, "file_drop", JSONObject().put("id", id).put("drop_key", dropKey))
     }
 
+    override fun report(handle: String, sealed: ByteArray) {
+        call(handle, "report", JSONObject().put("sealed_b64", Base64.encodeToString(sealed, Base64.NO_WRAP)))
+    }
+
     override fun callServers(handle: String): CallServers {
         val answer = call(handle, "turn", JSONObject())
         val urls = answer.optJSONArray("urls") ?: JSONArray()
@@ -364,24 +386,50 @@ internal class InternetRelayClient(
         throw lastFailure ?: IOException("Could not reach the secure-text relay")
     }
 
+    /** Town boxes only: answers when something new arrives, or after about a minute. */
+    fun wait(handle: String, mark: Long): Long {
+        val normalized = handle.trim().lowercase()
+        if (!HANDLE.matches(normalized)) throw IOException("Invalid Secret Squirrel handle")
+        val body = JSONObject().put("mark", mark).toString()
+        return callOnce(baseUrls.first(), normalized, "wait", body, WAIT_READ_MS).getLong("mark")
+    }
+
     private fun callOnce(
         baseUrl: String,
         normalized: String,
         op: String,
         rawBody: String,
+        readMs: Int = readTimeoutMs,
     ): JSONObject {
-        val timestamp = (System.currentTimeMillis() / 1000L).toString()
+        repeat(MOST_FIXES) {
+            try {
+                return exchange(baseUrl, normalized, op, rawBody, readMs)
+            } catch (error: RelayHttpException) {
+                if (!link.putRight(normalized, error)) throw error
+            }
+        }
+        return exchange(baseUrl, normalized, op, rawBody, readMs)
+    }
+
+    private fun exchange(
+        baseUrl: String,
+        normalized: String,
+        op: String,
+        rawBody: String,
+        readMs: Int,
+    ): JSONObject {
+        val timestamp = link.now().toString()
         val nonceBytes = ByteArray(16).also { random.nextBytes(it) }
         val nonce = nonceBytes.joinToString("") { "%02x".format(it) }
-        val canonical = "ss-relay-v1\n$op\n$normalized\n$timestamp\n$nonce\n$rawBody"
+        val canonical = link.signedFor + "ss-relay-v1\n$op\n$normalized\n$timestamp\n$nonce\n$rawBody"
         val signature = IdentityKeyStore.signSha256(canonical.toByteArray(Charsets.UTF_8))
             ?: throw IOException("Identity key is unavailable")
         val url = URL("$baseUrl/relay/$op")
         val body = rawBody.toByteArray(Charsets.UTF_8)
-        val conn = (InternetRoute.open(url) as HttpsURLConnection).apply {
+        val conn = link.connect(url).apply {
             requestMethod = "POST"
-            connectTimeout = InternetRoute.timeout(connectTimeoutMs)
-            readTimeout = InternetRoute.timeout(readTimeoutMs)
+            connectTimeout = link.timeout(connectTimeoutMs)
+            readTimeout = link.timeout(readMs)
             instanceFollowRedirects = false
             useCaches = false
             doOutput = true
@@ -393,7 +441,6 @@ internal class InternetRelayClient(
             setRequestProperty("X-SS-Nonce", nonce)
             setRequestProperty("X-SS-Signature", signature)
             setFixedLengthStreamingMode(body.size)
-            sslSocketFactory = pinnedFactory(url.host)
         }
         return try {
             conn.outputStream.use { it.write(body) }
@@ -413,7 +460,7 @@ internal class InternetRelayClient(
         } catch (_: Exception) {
             throw IOException("Could not reach the secure-text relay")
         } finally {
-            InternetRoute.finished(conn)
+            link.done(conn)
         }
     }
 

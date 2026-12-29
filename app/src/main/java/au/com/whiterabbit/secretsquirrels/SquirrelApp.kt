@@ -1,5 +1,7 @@
 package au.com.whiterabbit.secretsquirrels
 
+import au.com.whiterabbit.secretsquirrels.town.Towns
+import au.com.whiterabbit.secretsquirrels.transport.SecureTextBridge
 import android.app.Application
 import au.com.whiterabbit.secretsquirrels.messaging.SecureBackgroundSync
 import au.com.whiterabbit.secretsquirrels.messaging.SecureSyncWake
@@ -18,6 +20,8 @@ class SquirrelApp : Application() {
             if (TopSecretBridge.isEnabled(this)) TopSecretBridge.tunnelPort() else null
         }
         if (TopSecretBridge.isEnabled(this)) TopSecretBridge.start(this)
+        Towns.init(this)
+        SecureTextBridge.start(this)
         NetworkWatch.start(this) {
             // An open screen does its own sync, which also updates "Queued" to "Sent".
             if (SecureSyncWake.onWake != null) SecureSyncWake.notifyUi()

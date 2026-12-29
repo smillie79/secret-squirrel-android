@@ -3,6 +3,8 @@ package au.com.whiterabbit.secretsquirrels.vault
 import android.os.SystemClock
 import android.provider.Settings
 import au.com.whiterabbit.secretsquirrels.PinWait
+import au.com.whiterabbit.secretsquirrels.town.TownService
+import au.com.whiterabbit.secretsquirrels.town.Towns
 import au.com.whiterabbit.secretsquirrels.R
 import au.com.whiterabbit.secretsquirrels.*
 import au.com.whiterabbit.secretsquirrels.deletion.CleanupPendingRecord
@@ -89,10 +91,7 @@ class VaultStore(context: Context) {
 
     private fun uptime(): Long = SystemClock.elapsedRealtime()
 
-    /** The same number each time if a phone will not say; [PinWait] copes. */
-    private fun boot(): Int = runCatching {
-        Settings.Global.getInt(appContext.contentResolver, Settings.Global.BOOT_COUNT, 0)
-    }.getOrDefault(0)
+    private fun boot(): Int = Settings.Global.getInt(appContext.contentResolver, Settings.Global.BOOT_COUNT, 0)
 
     init {
         migrateFromCacheDir()
@@ -521,7 +520,8 @@ class VaultStore(context: Context) {
         val tempRemoved = cleanupTempVerified()
         val identityKeyAbsent = IdentityKeyStore.deleteKey()
         val vaultKeyAbsent = deleteVaultKey()
-        val syncConfigRemoved = SecureSyncConfigStore.deleteAll(appContext)
+        val syncConfigRemoved = SecureSyncConfigStore.deleteAll(appContext) && Towns.forgetAll(appContext)
+        TownService.update(appContext)
         val secureTextRemoved = SecureTextBridge.wipeAll(appContext) && syncConfigRemoved
         dataKey?.fill(0)
         dataKey = null
@@ -600,13 +600,9 @@ class VaultStore(context: Context) {
             PinWait(0, 0L, 0L, 0)
         } else {
             val o = JSONObject(attemptsFile.readText())
-            if (o.has("wait")) {
-                PinWait(o.optInt("failures"), o.optLong("wait"), o.optLong("since"), o.optInt("boot"))
-            } else {
-                // 0.5.0 and older held clock times. Start that wait again; the clock cannot be trusted.
-                val before = (o.optLong("lockedUntil") - o.optLong("lastFailureAt")).coerceIn(0L, 3_600_000L)
-                PinWait(o.optInt("failures"), before, uptime(), boot())
-            }
+            // Before 0.6.0 this held clock times. Start that wait again; the clock cannot be trusted.
+            val before = (o.optLong("lockedUntil") - o.optLong("lastFailureAt")).coerceIn(0L, 3_600_000L)
+            PinWait(o.optInt("failures"), o.optLong("wait", before), o.optLong("since"), o.optInt("boot", -1))
         }
     } catch (e: Exception) {
         PinWait(0, 0L, 0L, 0)

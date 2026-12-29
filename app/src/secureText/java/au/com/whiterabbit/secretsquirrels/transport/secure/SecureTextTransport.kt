@@ -1,6 +1,7 @@
 package au.com.whiterabbit.secretsquirrels.transport.secure
 
 import android.content.Context
+import au.com.whiterabbit.secretsquirrels.town.Town
 import au.com.whiterabbit.secretsquirrels.transport.CallServers
 import au.com.whiterabbit.secretsquirrels.transport.FetchedFile
 import au.com.whiterabbit.secretsquirrels.transport.FileMove
@@ -14,7 +15,19 @@ import au.com.whiterabbit.secretsquirrels.transport.SecureTextTransport as Secur
 
 /** Reflective bridge entry point compiled only into the secure-text candidate build. */
 object SecureTextTransport : SecureTextTransportContract {
-    internal val implementation = SecureTextTransportImpl(InternetRelayClient(), carry = { CarryHub.bridge(it) })
+    @Volatile
+    private var app: Context? = null
+
+    internal val implementation = SecureTextTransportImpl(
+        AllDoors(InternetRelayClient(), SealedOwedStore({ app }, MlsKeystore.DEFAULT_ALIAS, "ss_secure_text_owed.bin")) { TownDoors.open() },
+        carry = { CarryHub.bridge(it) }
+    )
+
+    override fun start(context: Context) {
+        app = context.applicationContext
+    }
+
+    override fun waitAtTown(town: Town, handle: String, mark: Long): Long? = TownDoors.wait(town, handle, mark)
 
     override fun localFingerprint(context: Context, handle: String): String? =
         implementation.localFingerprint(context, handle)
