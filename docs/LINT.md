@@ -9,8 +9,8 @@ Commands:
 
 ## Expected lint results
 
-- Preview: **0 errors, 50 warnings**
-- Production: **0 errors, 51 warnings**
+- Preview: **0 errors, 49 warnings**
+- Production: **0 errors, 50 warnings**
 
 Run `python3 scripts/check_lint_policy.py --profile preview` after the default build.
 Use `--profile production` immediately after the messaging build. They overwrite
@@ -24,8 +24,9 @@ The preview omits the secureText source set, including TopSecretTor.kt (one UseK
 (2026-12-29 for
 Android Gradle plugin 8.13.2: its newer lint adds `AndroidGradlePluginVersion` and `OldTargetApi`,
 both reviewed below, and reports one fewer of the older warnings, so each profile goes up by one.
-The older section counts below were taken with 8.9.1. CI now lists the count for each issue on the
-run page; correct the section that dropped from that list. Earlier updated 2026-12-29 for
+The one that went is `VectorPath` (`drawable/ss_mono_swirl.xml`), confirmed from the counts CI now
+lists on the run page, so its section is removed. Firebase BoM 35.3.0 clears one `GradleDependency`
+warning. Earlier updated 2026-12-29 for
 0.5.1: `TopSecretTor.kt` now uses the platform `edit().putBoolean(...).commit()` so a failed
 disk write is detected; the KTX `edit {}` helper returns no commit result, so the extra
 `UseKtx` warning is accepted. Earlier updated 2026-12-28 for
@@ -82,7 +83,7 @@ default preview and the production messaging profile. The current counts are lis
 | `UseKtx` (2) | `MainActivity.kt` | Replaced `Uri.parse(url)` with `url.toUri()` and `Bitmap.createScaledBitmap(...)` with `cropped.scale(...)`. |
 | `SetTextI18n` (6) | `res/values/strings.xml`, `MainActivity.kt` | Moved the six literal `setText` strings into string resources (`pin_enter_six`, `pin_checking`, `call_relay_not_configured`, `report_ack`, `delete_ack`, `delete_identity_button`). |
 
-## Production exceptions (51 warnings)
+## Production exceptions (50 warnings)
 
 ### UnusedResources — 22 warnings
 
@@ -105,7 +106,7 @@ screens and fallback mascots. They contain no user data, code, permissions or ne
 surface. Removing them during a privacy-hardening review would add asset churn with no
 security benefit; they are scheduled for pruning/usage during 0.3.0 UI work.
 
-### GradleDependency — 10 warnings
+### GradleDependency — 9 warnings
 
 **Decision: accepted; pinned versions are intentional for this reviewed build.**
 
@@ -149,14 +150,6 @@ asset is a design follow-up, not a privacy or security issue.
 `mipmap-anydpi-v26/ss_shadow.xml` has no `<monochrome>` layer, so themed-icon devices
 fall back to the normal adaptive icon. Adding a monochrome layer requires design sign-off
 on the themed rendering; it has no security impact.
-
-### VectorPath — 1 warning
-
-**Decision: accepted; static brand asset.**
-
-`drawable/ss_mono_swirl.xml` contains a 1,356-character vector path. It is a static
-brand/mascot vector, not an animated or repeated per-frame draw; performance impact is
-negligible. Re-optimize or rasterize only if profiling shows a problem.
 
 ### ObsoleteSdkInt — 1 warning
 
