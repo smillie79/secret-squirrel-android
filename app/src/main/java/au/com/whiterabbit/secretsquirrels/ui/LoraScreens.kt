@@ -21,6 +21,7 @@ internal fun MainActivity.renderLora(): LinearLayout {
     val enabled = LoraRadio.isEnabled(this)
     val handle = data.identity.handle
     return screenScaffold("LoRa radio") { col ->
+        col.characterBanner(CharacterStyle.RANGER)
         col.addView(Ui.body(
             this,
             "Connect a LoRa radio over Bluetooth — Meshtastic or MeshCore firmware (hybrid) — the Heltec V4 portable kit ($150) or the D5L solar node ($250). " +

@@ -2,6 +2,13 @@
 
 What changed in each version, newest first. For what the app does today, see the [README](README.md).
 
+## 0.6.4
+
+- **A new look.** Landscape banners, clearer message bubbles, bigger headings and easier-to-read buttons. Settings → Appearance has three choices: Classic, Highlands (the default) and Full Squirrel, which adds the characters and call artwork.
+- **Two new avatars:** Ranger and Rescue.
+- **A star on messages sent by LoRa radio.** It means sent, not delivered.
+- The finished app and the Google Play bundle are both checked for everything calls need to start.
+
 ## 0.6.3
 
 - **Calling no longer closes the app.** Making or answering a call closed the app in every Google Play build since calls were added. The step that shrinks the app for release removed a few classes the calling library needs to start. Test builds are not shrunk, so our tests did not see it. The finished app file is now checked for those classes.
