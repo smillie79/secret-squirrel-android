@@ -2,6 +2,10 @@
 
 What changed in each version, newest first. For what the app does today, see the [README](README.md).
 
+## 0.6.3
+
+- **Calling no longer closes the app.** Making or answering a call closed the app in every Google Play build since calls were added. The step that shrinks the app for release removed a few classes the calling library needs to start. Test builds are not shrunk, so our tests did not see it. The finished app file is now checked for those classes.
+
 ## 0.6.2
 
 - **Build number is now 38.** 0.5.2 took 37, and Google Play gives testers the highest number.

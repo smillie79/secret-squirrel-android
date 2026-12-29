@@ -132,7 +132,7 @@ jobs:
       - name: Tor relay gateway host tests and helper syntax
         run: |
           python3 -m py_compile tools/torrelay/gateway.py tools/torrelay/configure.py tools/torrelay/verify_apk.py
-          (cd tools/torrelay && python3 -B -m unittest -v test_gateway)
+          (cd tools/torrelay && python3 -B -m unittest -v test_gateway test_verify_apk)
 
       - name: Install Rust Android targets and cargo-ndk
         run: |
