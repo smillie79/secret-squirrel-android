@@ -16,7 +16,7 @@ def playInternal = project.findProperty("ssTorPlayInternal")?.toString() == "tru
 // Gradle strips the encryption library with this NDK. build-android.sh uses the same one for
 // its receipt, so the two can be compared.
 android.ndkVersion = "28.2.13676358"
-android.defaultConfig.versionCode = 36
+android.defaultConfig.versionCode = 38
 android.defaultConfig.versionName = "0.6.2"
 if (!playInternal) {
     android.defaultConfig.applicationIdSuffix = ".candidate"
