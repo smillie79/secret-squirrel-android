@@ -1,0 +1,48 @@
+#!/bin/sh /etc/rc.common
+# Runs the town box on OpenWrt and starts it again if it ever stops.
+START=95
+STOP=10
+USE_PROCD=1
+
+options() {
+	local name port data files address
+	config_load townbox
+	config_get name main name ""
+	config_get port main port 8470
+	config_get data main data /etc/townbox
+	config_get files main files ""
+	config_get address main address ""
+	[ -n "$address" ] || address="$(uci -q get network.lan.ipaddr | cut -d' ' -f1 | cut -d/ -f1)"
+	set -- -name "$name" -address "$address:$port" -data "$data"
+	# Photos and files need a USB drive. Without one, messages and calls still work.
+	if [ -n "$files" ]; then
+		set -- "$@" -files "$files"
+	else
+		# Gentler on the router's own small flash.
+		set -- "$@" -save 30m
+	fi
+	"$RUN" "$@"
+}
+
+start_box() {
+	procd_open_instance
+	procd_set_param command /usr/bin/townbox "$@"
+	procd_set_param env GOMEMLIMIT=96MiB
+	procd_set_param respawn 3600 5 0
+	procd_set_param stderr 1
+	procd_set_param term_timeout 20
+	procd_close_instance
+}
+
+start_service() { RUN=start_box options; }
+
+service_triggers() { procd_add_reload_trigger townbox network; }
+
+reload_service() { restart; }
+
+EXTRA_COMMANDS="join"
+EXTRA_HELP="	join	Show the QR code people scan to join"
+
+show_join() { /usr/bin/townbox "$@" join; }
+
+join() { RUN=show_join options; }
