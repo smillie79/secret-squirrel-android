@@ -2,7 +2,7 @@
 
 What changed in each version, newest first. For what the app does today, see the [README](README.md).
 
-## 0.5.0 (not released yet)
+## 0.5.0
 
 - **Keys are swapped as soon as a contact is added**, so a first message can be written with no signal.
 - **More than one person can add you.** The app only put up a new single-use key while it had no chats; it now keeps four waiting on the relay.
