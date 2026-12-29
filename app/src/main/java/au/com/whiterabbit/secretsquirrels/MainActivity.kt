@@ -1,4 +1,5 @@
 package au.com.whiterabbit.secretsquirrels
+import au.com.whiterabbit.secretsquirrels.reports.*
 import au.com.whiterabbit.secretsquirrels.attachments.*import au.com.whiterabbit.secretsquirrels.authentication.*import au.com.whiterabbit.secretsquirrels.calling.*import au.com.whiterabbit.secretsquirrels.messaging.*import au.com.whiterabbit.secretsquirrels.notifications.*import au.com.whiterabbit.secretsquirrels.privacy.*
 import au.com.whiterabbit.secretsquirrels.contacts.*
 import au.com.whiterabbit.secretsquirrels.discovery.*
@@ -103,6 +104,7 @@ class MainActivity : AppCompatActivity() {
         data class VoiceRecorder(val chatId: String) : Dest()
         object Lora : Dest()
         object TopSecret : Dest()
+        object Town : Dest()
     }
 
     internal lateinit var store: VaultStore
@@ -451,6 +453,7 @@ class MainActivity : AppCompatActivity() {
             if (SecureTextBridge.available) {
                 scheduleSecureSync()
                 updateSecureSync()
+                sendWaitingReports()
                 requestSecureNotificationPermissionIfNeeded()
             }
         } else if (cleanupBlocked != null || (sessionUnlocked && !hasIdentity)) {
@@ -547,6 +550,7 @@ class MainActivity : AppCompatActivity() {
             is Dest.VoiceRecorder -> renderVoiceRecorder(dest.chatId)
             Dest.Lora -> renderLora()
             Dest.TopSecret -> renderTopSecret()
+            Dest.Town -> renderTown()
         }
         root.addView(view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT))
         setContentView(root)

@@ -5,6 +5,7 @@ import au.com.whiterabbit.secretsquirrels.*
 import au.com.whiterabbit.secretsquirrels.identity.IdentityKeyStore
 import au.com.whiterabbit.secretsquirrels.security.CertificatePinner
 import org.json.JSONObject
+import au.com.whiterabbit.secretsquirrels.town.Towns
 import java.net.URL
 import java.net.URLEncoder
 import java.security.KeyFactory
@@ -67,7 +68,7 @@ data class DirectoryResult(
 object DirectoryClient {
     const val BASE_URL = "https://secret.comsend.com.au/secret-squirrel/api/v1"
     private val BASE_URLS = listOf(BASE_URL)
-    private const val USER_AGENT = "SecretSquirrel/0.3.7 (Android)"
+    private const val USER_AGENT = "SecretSquirrel/0.6.0 (Android)"
     private const val CONNECT_TIMEOUT_MS = 8000
     private const val READ_TIMEOUT_MS = 8000
     private const val UNREGISTER_CONNECT_TIMEOUT_MS = 2500
@@ -220,6 +221,7 @@ object DirectoryClient {
             .put("public_key", publicKey)
             .put("signature", signature)
         if (cleanHandle.isNotBlank()) json.put("handle", cleanHandle)
+        Towns.unregister(json.toString().toByteArray(Charsets.UTF_8))
         val response = try {
             request(
                 "POST",
@@ -260,7 +262,16 @@ object DirectoryClient {
     @Throws(DirectoryUnavailable::class)
     fun search(query: String): List<DirectoryResult> {
         val encoded = URLEncoder.encode(query, "UTF-8")
-        return parseSearchResults(get("/search?q=$encoded"))
+        // Town boxes only know # names. A name, phone number or email address is never sent to one.
+        val askTowns = query.trim().startsWith("#")
+        val found = try {
+            parseSearchResults(get("/search?q=$encoded"))
+        } catch (error: Exception) {
+            val nearby = (if (askTowns) Towns.search(encoded) else null) ?: throw error
+            return parseSearchResults(nearby)
+        }
+        if (found.isNotEmpty() || !askTowns) return found
+        return Towns.search(encoded)?.let(::parseSearchResults) ?: found
     }
 
     fun parseSearchResults(body: String): List<DirectoryResult> {

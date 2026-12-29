@@ -1,5 +1,6 @@
 package au.com.whiterabbit.secretsquirrels.transport
 
+import au.com.whiterabbit.secretsquirrels.town.Town
 import android.content.Context
 
 data class SecureTextPeer(
@@ -152,6 +153,15 @@ interface SecureTextTransport {
     fun dropFile(handle: String, id: String, dropKey: String): Boolean
     fun callServers(handle: String): CallServers?
 
+    /** Hands in a report only the report key can open. True once the relay has it. */
+    fun sendReport(handle: String, sealed: ByteArray): Boolean = false
+
+    /** Called once as the app starts. */
+    fun start(context: Context) = Unit
+
+    /** Waits at a town box for something new. Null if the box is out of reach. */
+    fun waitAtTown(town: Town, handle: String, mark: Long): Long? = null
+
     // ---- multi-person group chats (0.4.0) ----
     fun groups(context: Context, handle: String): List<SecureGroupSummary>
     fun createGroup(context: Context, handle: String, name: String, members: List<SecureTextPeer>): SecureGroupResult
@@ -268,6 +278,16 @@ object SecureTextBridge {
 
     fun dropFile(handle: String, id: String, dropKey: String): Boolean =
         runCatching { implementation?.dropFile(handle, id, dropKey) == true }.getOrDefault(false)
+
+    fun sendReport(handle: String, sealed: ByteArray): Boolean =
+        runCatching { implementation?.sendReport(handle, sealed) == true }.getOrDefault(false)
+
+    fun start(context: Context) {
+        runCatching { implementation?.start(context) }
+    }
+
+    fun waitAtTown(town: Town, handle: String, mark: Long): Long? =
+        runCatching { implementation?.waitAtTown(town, handle, mark) }.getOrNull()
 
     /** Null when the servers could not be asked. */
     fun callServers(handle: String): CallServers? =

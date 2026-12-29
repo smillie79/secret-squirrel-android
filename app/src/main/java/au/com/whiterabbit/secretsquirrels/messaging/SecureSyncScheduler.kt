@@ -1,5 +1,6 @@
 package au.com.whiterabbit.secretsquirrels.messaging
 
+import au.com.whiterabbit.secretsquirrels.town.TownService
 import au.com.whiterabbit.secretsquirrels.calling.Calls
 import au.com.whiterabbit.secretsquirrels.contacts.ContactPolicy
 import android.Manifest
@@ -125,6 +126,7 @@ internal fun MainActivity.updateSecureSync() {
     )
     if (!SecureSyncConfigStore.save(applicationContext, config)) return
     SecureSyncScheduler.schedule(applicationContext)
+    TownService.update(applicationContext)
     SecurePushRegistrar.ensureRegistered(applicationContext)
 }
 

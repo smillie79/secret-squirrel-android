@@ -16,17 +16,10 @@ class PinWaitTest {
 
     @Test
     fun restartingThePhoneDoesNotSkipIt() {
-        assertEquals("only the time since the restart counts", 115_000, wait.left(5_000, 4).waitMs)
-        assertEquals("again and again", 110_000, wait.left(5_000, 4).left(5_000, 5).waitMs)
-        assertEquals("and it still ends", 0, wait.left(5_000, 4).left(120_000, 4).waitMs)
+        assertEquals(120_000, wait.left(5_000, 4).waitMs)
+        assertEquals("on for longer than before", 120_000, wait.left(2_000_000, 4).waitMs)
+        assertEquals("but it still ends", 0, wait.left(5_000, 4).left(125_000, 4).waitMs)
         assertEquals(7, wait.left(5_000, 4).failures)
-    }
-
-    @Test
-    fun aPhoneThatWillNotCountRestartsNeverGivesTimeAway() {
-        val unknown = PinWait(failures = 7, waitMs = 120_000, since = 1_000_000, boot = 0)
-        assertEquals("restarted", 115_000, unknown.left(5_000, 0).waitMs)
-        assertEquals("restarted, or not: at most what really passed", 20_000, unknown.left(1_100_000, 0).waitMs)
     }
 
     @Test

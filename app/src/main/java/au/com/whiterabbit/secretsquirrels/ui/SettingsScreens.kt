@@ -1,4 +1,6 @@
 package au.com.whiterabbit.secretsquirrels.ui
+import au.com.whiterabbit.secretsquirrels.reports.canSendReports
+import au.com.whiterabbit.secretsquirrels.transport.SecureTextBridge
 import au.com.whiterabbit.secretsquirrels.attachments.*import au.com.whiterabbit.secretsquirrels.authentication.*import au.com.whiterabbit.secretsquirrels.calling.*import au.com.whiterabbit.secretsquirrels.messaging.*import au.com.whiterabbit.secretsquirrels.notifications.*import au.com.whiterabbit.secretsquirrels.privacy.*
 import au.com.whiterabbit.secretsquirrels.contacts.*
 import au.com.whiterabbit.secretsquirrels.discovery.*
@@ -279,21 +281,21 @@ internal fun MainActivity.renderSettings(): LinearLayout {
         about.addView(settingRow("Privacy policy", "", null) {
             showPolicyDialog(
                 "Privacy policy",
-                "Secret Squirrel keeps your identity, messages, media and contacts encrypted on this phone. No phone number, email or contact upload is required. Optional profile phone/email and local contacts stay on the phone. If you turn on a discovery switch, the Secret Squirrel directory stores your handle, public key fingerprint and only that opted-in field (display name, or a keyed hash for phone/email); no raw phone or email is stored. Nearby discovery answers same-Wi-Fi probes with only a one-time random ID; your handle, display name, public key and key fingerprint are shared only after you approve a reveal request, encrypted and signed in v3.\n\nFriends only is on by default: only contacts you add as friends or people who accept your active invite link can start a chat or call with you. Invite links carry a random token, expire after 7 days and can be revoked and replaced. Discovery switches only make you findable and do not override Friends only.\n\nEncrypted one-to-one and group text uses OpenMLS over HTTPS to the Secret Squirrel relay on three Australian nodes at secret.comsend.com.au. The relay stores only routing handles, MLS fingerprints, key packages and opaque ciphertext, deleted on acknowledgement, identity deletion or after 7 days. A message another phone carried for its sender is kept without names, and expires within about 9 days if it is not collected.\n\nPhotos, voice notes and files are locked on your phone with a key the relay never gets, and kept there for up to 7 days. Photos lose their location data first; other files are sent as they are. Calls are encrypted from phone to phone and never recorded. The person you call can see your internet address unless Hide my address in calls is on.\n\nThe app registers an opaque Google Firebase Cloud Messaging token with the relay so a content-free wake (\"wake\":\"1\" only — no message text, sender or handle) can wake the app. Google receives the push token and delivery metadata; a periodic 15-minute check remains as fallback.\n\nThere is no account recovery or app cloud backup. Reports stay on this phone in this build. Blocks are saved locally and synced to the relay so blocked accounts cannot send new encrypted envelopes to you after the next sync; report transmission, server-side reports/IP restrictions and relay friend enforcement are not implemented yet. A static review of the encryption in 0.5.0 was published on 29 December 2026. There has been no full independent audit.",
+                "Secret Squirrel keeps your identity, messages, media and contacts encrypted on this phone. No phone number, email or contact upload is required. Optional profile phone/email and local contacts stay on the phone. If you turn on a discovery switch, the Secret Squirrel directory stores your handle, public key fingerprint and only that opted-in field (display name, or a keyed hash for phone/email); no raw phone or email is stored. Nearby discovery answers same-Wi-Fi probes with only a one-time random ID; your handle, display name, public key and key fingerprint are shared only after you approve a reveal request, encrypted and signed in v3.\n\nFriends only is on by default: only contacts you add as friends or people who accept your active invite link can start a chat or call with you. Invite links carry a random token, expire after 7 days and can be revoked and replaced. Discovery switches only make you findable and do not override Friends only.\n\nEncrypted one-to-one and group text uses OpenMLS over HTTPS to the Secret Squirrel relay on three Australian nodes at secret.comsend.com.au. The relay stores only routing handles, MLS fingerprints, key packages and opaque ciphertext, deleted on acknowledgement, identity deletion or after 7 days. A message another phone carried for its sender is kept without names, and expires within about 9 days if it is not collected.\n\nPhotos, voice notes and files are locked on your phone with a key the relay never gets, and kept there for up to 7 days. Photos lose their location data first; other files are sent as they are. Calls are encrypted from phone to phone and never recorded. The person you call can see your internet address unless Hide my address in calls is on.\n\nThe app registers an opaque Google Firebase Cloud Messaging token with the relay so a content-free wake (\"wake\":\"1\" only — no message text, sender or handle) can wake the app. Google receives the push token and delivery metadata; a periodic 15-minute check remains as fallback.\n\nThere is no account recovery or app cloud backup. ${reportPolicyLine()} Blocks are saved on this phone and sent to the relay, which then turns away messages from those # names.\n\nIf you join a town box, whoever runs it can see your # name, who you message and when while you are on its Wi-Fi. They cannot read your messages or hear your calls. A box forgets messages once they are delivered, or after 7 days.\n\nA static review of the encryption in 0.5.0 was published on 29 December 2026. There has been no full independent audit.",
                 PolicyLinks.PRIVACY
             )
         })
         about.addView(settingRow("Terms & conditions", "", null) {
             showPolicyDialog(
                 "Terms & conditions",
-                "Secret Squirrel is for private, lawful conversations. Do not use it for unlawful threats, harassment or illegal content. You are responsible for files you save or share outside the app.\n\nEncrypted one-to-one and group text messaging works over the internet with OpenMLS. The app uses content-free push wakes through Google Firebase Cloud Messaging with a periodic background-check fallback; push payloads contain only a generic wake signal, never message content, sender or handle. You can have up to 32 encrypted chats, with up to 16 people in a group. You can send photos, files and voice notes up to 20 MB each, and make one-to-one voice and video calls with screen sharing. Secret Squirrel cannot call 000 or any phone number.\n\nAbuse reports stay on this phone in this build. Blocks are saved locally and synced to the relay so blocked accounts cannot send new encrypted envelopes to you after the next sync; report transmission, server-side reports/IP restrictions and Friends-only relay enforcement are not connected. Discovery switches make you findable only when you turn them on. There is no account recovery or cloud backup, and no full independent audit; do not treat Secret Squirrel as equivalent to an audited messenger.",
+                "Secret Squirrel is for private, lawful conversations. Do not use it for unlawful threats, harassment or illegal content. You are responsible for files you save or share outside the app.\n\nEncrypted one-to-one and group text messaging works over the internet with OpenMLS. The app uses content-free push wakes through Google Firebase Cloud Messaging with a periodic background-check fallback; push payloads contain only a generic wake signal, never message content, sender or handle. You can have up to 32 encrypted chats, with up to 16 people in a group. You can send photos, files and voice notes up to 20 MB each, and make one-to-one voice and video calls with screen sharing. Secret Squirrel cannot call 000 or any phone number.\n\n${reportPolicyLine()} Discovery switches make you findable only when you turn them on. There is no account recovery or cloud backup, and no full independent audit; do not treat Secret Squirrel as equivalent to an audited messenger.",
                 PolicyLinks.TERMS
             )
         })
         about.addView(settingRow("Open-source licences / security policy", "", null) {
             showPolicyDialog(
                 "Open-source licences and security policy",
-                "Built with AndroidX Core, AppCompat, Material Components and ConstraintLayout (Apache License 2.0), OpenMLS (MIT) and JNA (Apache 2.0), WebRTC (BSD) for calls, plus Google Firebase Messaging for content-free push wakes.\n\nReport security issues privately to ian@white-rabbit.com.au. Do not include live secrets or production data.\n\nSecurity policy and threat model are published on secret.comsend.com.au. Directory and relay connections use HTTPS to secret.comsend.com.au with fail-closed certificate pinning. The encrypted text relay is connected for one-to-one and group text and syncs block lists; report transmission and server-side reports are not connected yet. A static review of the encryption in 0.5.0 was published on 29 December 2026. There has been no full independent audit.",
+                "Built with AndroidX Core, AppCompat, Material Components and ConstraintLayout (Apache License 2.0), OpenMLS (MIT) and JNA (Apache 2.0), WebRTC (BSD) for calls, plus Google Firebase Messaging for content-free push wakes.\n\nReport security issues privately to ian@white-rabbit.com.au. Do not include live secrets or production data.\n\nSecurity policy and threat model are published on secret.comsend.com.au. Directory and relay connections use HTTPS to secret.comsend.com.au with fail-closed certificate pinning. The encrypted text relay is connected for one-to-one and group text and syncs block lists. A static review of the encryption in 0.5.0 was published on 29 December 2026. There has been no full independent audit.",
                 PolicyLinks.SECURITY
             )
         })
@@ -321,9 +323,16 @@ internal fun MainActivity.renderSettings(): LinearLayout {
             "unknown"
         }
         about.addView(settingRow("App version", versionLabel, null) {
-            Ui.alert(this, "Secret Squirrel", "Version $versionLabel\nPackage au.com.whiterabbit.secretsquirrels\n\nEncrypted private and group text messaging over the internet with OpenMLS, content-free push wakes with periodic fallback, directory search and opt-in Nearby discovery. Up to 32 encrypted chats per identity, with photos, files, voice notes and one-to-one calls. Reports stay on this phone, blocks sync to the relay, and there has been no full independent audit.")
+            Ui.alert(this, "Secret Squirrel", "Version $versionLabel\nPackage au.com.whiterabbit.secretsquirrels\n\nEncrypted private and group text messaging over the internet with OpenMLS, content-free push wakes with periodic fallback, directory search and opt-in Nearby discovery. Up to 32 encrypted chats per identity, with photos, files, voice notes and one-to-one calls. Works on a town box without internet.")
         })
         col.addView(about)
+
+        if (SecureTextBridge.available) {
+            col.addView(Ui.sectionLabel(this, "Town box"))
+            val town = Ui.card(this, 8)
+            town.addView(settingRow("Town box", townSettingsValue(), null) { navigate(Dest.Town) })
+            col.addView(town)
+        }
 
         col.addView(Ui.sectionLabel(this, "LoRa radio"))
         val lora = Ui.card(this, 8)
@@ -418,4 +427,11 @@ internal fun MainActivity.formatSize(bytes: Long): String = when {
         bytes >= 1024L * 1024L -> String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
         bytes >= 1024L -> String.format(java.util.Locale.US, "%.0f KB", bytes / 1024.0)
         else -> "$bytes B"
+    }
+
+private fun MainActivity.reportPolicyLine(): String =
+    if (canSendReports()) {
+        "An abuse report is sent only when you choose to. It is locked on your phone so the relay cannot read it, and deleted from the relay after 60 days."
+    } else {
+        "Abuse reports stay on this phone and are not sent to anyone."
     }

@@ -1,5 +1,6 @@
 package au.com.whiterabbit.secretsquirrels.ui
 
+import au.com.whiterabbit.secretsquirrels.town.Town
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -85,6 +86,10 @@ internal fun MainActivity.handleScanResult(result: ScanIntentResult) {
         return
     }
     if (!sessionUnlocked || !hasIdentity || cleanupBlocked != null) return
+    if (Town.isLink(raw)) {
+        offerTown(raw)
+        return
+    }
     fun contactFor(handle: String): Contact? =
         data.contacts.firstOrNull { !it.isComsend() && it.handle.equals(handle, ignoreCase = true) }
     val outcome = ScanCodes.evaluate(

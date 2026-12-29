@@ -1,5 +1,6 @@
 package au.com.whiterabbit.secretsquirrels.transport.secure
 
+import androidx.core.content.edit
 import android.content.Context
 import android.util.Base64
 import au.com.whiterabbit.secretsquirrels.lora.LoraProtocol
@@ -283,20 +284,23 @@ internal class SecureTextTransportImpl(
 
     private fun topUpKeyPackages(context: Context, session: MlsMessaging, handle: String) {
         if (InternetRoute.light) return
-        val shelf = shelf(context, handle)
-        try {
-            repeat(shelf.missing()) {
-                val identity = session.identity()
-                relay.publish(
-                    handle,
-                    identity.fingerprint,
-                    Base64.encodeToString(session.createKeyPackage(), Base64.NO_WRAP)
-                )
-                publishedHandles.add(handle)
-                shelf.added()
+        for ((door, place) in relay.eachDoor()) {
+            val shelf = shelf(context, handle + door)
+            if (door.isNotEmpty()) place.keysWaiting()?.let(shelf::counted)
+            try {
+                repeat(shelf.missing()) {
+                    val identity = session.identity()
+                    place.publish(
+                        handle,
+                        identity.fingerprint,
+                        Base64.encodeToString(session.createKeyPackage(), Base64.NO_WRAP)
+                    )
+                    publishedHandles.add(handle)
+                    shelf.added()
+                }
+            } catch (_: Exception) {
+                // No connection, or the shelf is full. The next sync tries again.
             }
-        } catch (_: Exception) {
-            // No connection, or the shelf is full. The next sync tries again.
         }
     }
 
@@ -397,6 +401,13 @@ internal class SecureTextTransportImpl(
     override fun dropFile(handle: String, id: String, dropKey: String): Boolean = files.drop(handle, id, dropKey)
 
     override fun callServers(handle: String): CallServers? = files.callServers(handle)
+
+    override fun sendReport(handle: String, sealed: ByteArray): Boolean = try {
+        relay.report(handle, sealed)
+        true
+    } catch (_: IOException) {
+        false
+    }
 
     override fun queueText(
         context: Context,
@@ -912,6 +923,7 @@ internal class SecureTextTransportImpl(
             SecureTextLoRaBridge.clear()
             carry(appContext)?.clear()
             KeyPackageShelf.clear(appContext)
+            appContext.getSharedPreferences("ss_town_seen", Context.MODE_PRIVATE).edit(commit = true) { clear() }
             appContext.filesDir.listFiles()?.forEach { file ->
                 if (file.name.startsWith(FILE_PREFIX)) {
                     runCatching { file.delete() }
