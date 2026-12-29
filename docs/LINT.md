@@ -1,13 +1,27 @@
-# Android lint review — 0.4.x
+# Android lint review by build profile
 
 Commands:
 
 ```bash
 ./gradlew --console=plain lintDebug   # default local-only preview
-./gradlew -PssTorCandidate=true -PssTorPlayInternal=true --console=plain lintDebug   # 0.4.x production messaging profile
+./gradlew -PssTorCandidate=true -PssTorPlayInternal=true --console=plain lintDebug   # production messaging profile
 ```
 
-Result at review time: **0 errors, 50 warnings** in both profiles (updated 2026-12-29 for
+## Expected lint results
+
+- Preview: **0 errors, 49 warnings**
+- Production: **0 errors, 50 warnings**
+
+Run `python3 scripts/check_lint_policy.py --profile preview` after the default build.
+Use `--profile production` immediately after the messaging build. They overwrite
+the same report. These expected counts are based on reviewed source sets.
+Confirm them against clean reports before release.
+
+The preview omits the secureText source set, including TopSecretTor.kt (one UseKtx warning).
+
+## Review history
+
+(2026-12-29 for
 0.5.1: `TopSecretTor.kt` now uses the platform `edit().putBoolean(...).commit()` so a failed
 disk write is detected; the KTX `edit {}` helper returns no commit result, so the extra
 `UseKtx` warning is accepted. Earlier updated 2026-12-28 for
@@ -25,8 +39,7 @@ permission-gated callbacks and `BluetoothStatusCodes.SUCCESS` for API 33+ charac
 writes. The production profile adds the OpenMLS bindings; regenerating them with
 `[bindings.kotlin] android = true` in `spike/openmls/rust/uniffi.toml` fixed three
 `NewApi` errors from `java.lang.ref.Cleaner`, and the remaining profile-specific
-`Recycle`/`ImplicitSamInstance`/`UseKtx`/`SetTextI18n` warnings were fixed in code so both
-profiles now report the same 50 reviewed warnings).
+`Recycle`/`ImplicitSamInstance`/`UseKtx`/`SetTextI18n` warnings were fixed in that earlier review).
 
 This file records the review of every lint warning and the disposition of each
 outstanding exception. Re-run lint before release; new warnings should be fixed or
@@ -54,8 +67,7 @@ implicit-SAM warning was fixed. The 0.4.x production messaging profile (OpenMLS 
 sets/bindings, JNA and embedded Tor dependencies) lives in
 `tools/torrelay/torcandidate.gradle` and is applied with `-PssTorCandidate=true`
 (`-PssTorPlayInternal=true` for the production package id). CI runs lint on both the
-default preview and the production messaging profile; both are reviewed here at the same
-warning count and issue-id set.
+default preview and the production messaging profile. The current counts are listed above.
 
 ## Fixed during this review (10 warnings removed)
 
@@ -66,7 +78,7 @@ warning count and issue-id set.
 | `UseKtx` (2) | `MainActivity.kt` | Replaced `Uri.parse(url)` with `url.toUri()` and `Bitmap.createScaledBitmap(...)` with `cropped.scale(...)`. |
 | `SetTextI18n` (6) | `res/values/strings.xml`, `MainActivity.kt` | Moved the six literal `setText` strings into string resources (`pin_enter_six`, `pin_checking`, `call_relay_not_configured`, `report_ack`, `delete_ack`, `delete_identity_button`). |
 
-## Outstanding exceptions (50 warnings)
+## Production exceptions (50 warnings)
 
 ### UnusedResources — 22 warnings
 
