@@ -794,6 +794,19 @@ object PinAttempts {
     }
 }
 
+/**
+ * A wait after wrong PINs, counted in time the phone has been on. The phone's clock can be
+ * set forward by whoever is holding it; this cannot. [boot] counts restarts, because the
+ * time since switching on starts again from nothing.
+ */
+data class PinWait(val failures: Int, val waitMs: Long, val since: Long, val boot: Int) {
+    /** What is left now. After a restart only the time since then counts, never too much. */
+    fun left(uptime: Long, bootNow: Int): PinWait {
+        val passed = if (boot == bootNow && uptime >= since) uptime - since else uptime
+        return PinWait(failures, (waitMs - passed).coerceAtLeast(0L), uptime, bootNow)
+    }
+}
+
 /** 0.2.0 PIN hash. Only used to migrate an existing locked vault; not used for new PINs. */
 object PinHasher {
     private const val ITERATIONS = 12000

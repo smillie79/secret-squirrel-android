@@ -1,5 +1,8 @@
 package au.com.whiterabbit.secretsquirrels.vault
 
+import android.os.SystemClock
+import android.provider.Settings
+import au.com.whiterabbit.secretsquirrels.PinWait
 import au.com.whiterabbit.secretsquirrels.R
 import au.com.whiterabbit.secretsquirrels.*
 import au.com.whiterabbit.secretsquirrels.deletion.CleanupPendingRecord
@@ -83,6 +86,13 @@ class VaultStore(context: Context) {
     class UnlockOutcome(val ok: Boolean, val data: VaultData? = null, val needsSave: Boolean = false)
 
     data class PinLockState(val failures: Int, val lockedUntil: Long, val lastFailureAt: Long)
+
+    private fun uptime(): Long = SystemClock.elapsedRealtime()
+
+    /** The same number each time if a phone will not say; [PinWait] copes. */
+    private fun boot(): Int = runCatching {
+        Settings.Global.getInt(appContext.contentResolver, Settings.Global.BOOT_COUNT, 0)
+    }.getOrDefault(0)
 
     init {
         migrateFromCacheDir()
@@ -549,26 +559,21 @@ class VaultStore(context: Context) {
 
     // ------------------------------------------------------- PIN attempt limit
 
-    /** Current lockout state. Also repairs it if the clock was moved backwards. */
+    /** Current lockout state, with the wait measured from [now]. Changing the clock does not shorten it. */
     @Synchronized
     fun pinLockState(now: Long): PinLockState {
-        val state = readAttempts()
-        if (state.lockedUntil > 0 && now < state.lastFailureAt) {
-            // Clock went backwards: keep the remaining wait, measured from now.
-            val repaired = PinLockState(state.failures, now + (state.lockedUntil - state.lastFailureAt), now)
-            writeAttempts(repaired)
-            return repaired
-        }
-        return state
+        val wait = readAttempts()
+        val left = wait.left(uptime(), boot())
+        writeAttempts(left)
+        return PinLockState(left.failures, if (left.waitMs > 0) now + left.waitMs else 0L, now)
     }
 
     @Synchronized
     fun recordPinFailure(now: Long): PinLockState {
         val failures = readAttempts().failures + 1
         val delay = PinAttempts.delayAfter(failures)
-        val state = PinLockState(failures, if (delay > 0) now + delay else 0L, now)
-        writeAttempts(state)
-        return state
+        writeAttempts(PinWait(failures, delay, uptime(), boot()))
+        return PinLockState(failures, if (delay > 0) now + delay else 0L, now)
     }
 
     /** Wrong PINs in a row that erase everything; 0 means off (the default). */
@@ -590,22 +595,30 @@ class VaultStore(context: Context) {
         attemptsFile.delete()
     }
 
-    private fun readAttempts(): PinLockState = try {
+    private fun readAttempts(): PinWait = try {
         if (!attemptsFile.exists()) {
-            PinLockState(0, 0L, 0L)
+            PinWait(0, 0L, 0L, 0)
         } else {
             val o = JSONObject(attemptsFile.readText())
-            PinLockState(o.optInt("failures"), o.optLong("lockedUntil"), o.optLong("lastFailureAt"))
+            if (o.has("wait")) {
+                PinWait(o.optInt("failures"), o.optLong("wait"), o.optLong("since"), o.optInt("boot"))
+            } else {
+                // 0.5.0 and older held clock times. Start that wait again; the clock cannot be trusted.
+                val before = (o.optLong("lockedUntil") - o.optLong("lastFailureAt")).coerceIn(0L, 3_600_000L)
+                PinWait(o.optInt("failures"), before, uptime(), boot())
+            }
         }
     } catch (e: Exception) {
-        PinLockState(0, 0L, 0L)
+        PinWait(0, 0L, 0L, 0)
     }
 
-    private fun writeAttempts(state: PinLockState) {
+    private fun writeAttempts(state: PinWait) {
+        if (state.failures == 0) return
         val json = JSONObject()
             .put("failures", state.failures)
-            .put("lockedUntil", state.lockedUntil)
-            .put("lastFailureAt", state.lastFailureAt)
+            .put("wait", state.waitMs)
+            .put("since", state.since)
+            .put("boot", state.boot)
         try {
             writeAtomic(AtomicFile(attemptsFile), json.toString().toByteArray(Charsets.UTF_8))
         } catch (e: Exception) {
