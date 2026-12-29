@@ -9,6 +9,9 @@ import au.com.whiterabbit.secretsquirrels.transport.*
 import au.com.whiterabbit.secretsquirrels.vault.*
 import au.com.whiterabbit.secretsquirrels.*
 import au.com.whiterabbit.secretsquirrels.MainActivity
+import au.com.whiterabbit.secretsquirrels.ui.Appearance
+import au.com.whiterabbit.secretsquirrels.ui.CharacterStyle
+import au.com.whiterabbit.secretsquirrels.ui.sticker
 import au.com.whiterabbit.secretsquirrels.MainActivity.Dest
 import au.com.whiterabbit.secretsquirrels.R
 
@@ -85,7 +88,7 @@ internal fun MainActivity.renderCalls(): LinearLayout {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(20), dp(12), dp(12), dp(6))
         }
-        bar.addView(Ui.title(this, "Calls", 28f).apply {
+        bar.addView(Ui.title(this, "Calls", 34f).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         root.addView(bar)
@@ -98,18 +101,23 @@ internal fun MainActivity.renderCalls(): LinearLayout {
             setPadding(dp(22), dp(20), dp(22), dp(24))
         }
         if (data.calls.isEmpty()) {
+            val full = Appearance.current(this) == Appearance.FULL
             val image = ImageView(this).apply {
-                setImageResource(R.drawable.ss_dash)
-                contentDescription = "Dash the Secret Squirrel"
+                setImageResource(if (full) R.drawable.ss_chatter else R.drawable.ss_dash)
+                contentDescription = if (full) "Chatter" else "Dash the Secret Squirrel"
                 adjustViewBounds = true
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 layoutParams = LinearLayout.LayoutParams(dp(140), dp(140)).apply { gravity = Gravity.CENTER_HORIZONTAL }
             }
-            col.addView(image)
-            col.addView(Ui.heading(this, "No calls yet", 22f).apply { gravity = Gravity.CENTER_HORIZONTAL })
+            col.addView(Ui.landscape(this, image, 190, if (full) R.drawable.ss_surf else R.drawable.ss_highlands))
+            col.addView(Ui.heading(this, "No calls yet", 25f).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(0, dp(14), 0, dp(6))
+            })
             col.addView(Ui.body(this, "Voice, video and screen sharing, encrypted from phone to phone. Secret Squirrel never records calls.", 14f).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
             })
+            col.addView(Ui.spacer(this, 10))
             col.addView(Ui.primaryButton(this, "Start a call") { pickContactForCall(video = false) })
         } else {
             col.addView(Ui.muted(this, "Call history stays on this phone only. Calls are never recorded.", 13f))
@@ -125,10 +133,14 @@ internal fun MainActivity.renderCalls(): LinearLayout {
                 info.addView(Ui.text(this, contact?.label() ?: "Unknown", 15f, Ui.color(this, R.color.ss_text), bold = true))
                 info.addView(Ui.muted(this, (if (call.outgoing) "Outgoing " else "Incoming ") + callName(call.kind == "video") + if (call.durationSeconds > 0) " · " + Formatting.duration(call.durationSeconds) else "", 12f))
                 row.addView(info)
+                if (Appearance.current(this) == Appearance.FULL) {
+                    row.addView(CharacterStyle.call(call.kind == "video").sticker(this, 32))
+                }
                 row.addView(Ui.muted(this, Formatting.timestamp(call.timestamp), 12f))
                 card.addView(row)
                 col.addView(card)
             }
+            col.addView(Ui.spacer(this, 10))
             col.addView(Ui.primaryButton(this, "Start a call") { pickContactForCall(video = false) })
         }
         scroll.addView(col, FrameLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))

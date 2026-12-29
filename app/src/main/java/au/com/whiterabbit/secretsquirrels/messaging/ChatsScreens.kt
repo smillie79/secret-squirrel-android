@@ -84,13 +84,13 @@ internal fun MainActivity.renderChats(): LinearLayout {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(20), dp(12), dp(10), dp(6))
+            setPadding(dp(20), dp(12), dp(16), dp(6))
         }
-        bar.addView(Ui.title(this, "Chats", 28f).apply {
+        bar.addView(Ui.title(this, "Chats", 34f).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         bar.addView(Ui.iconButton(this, R.drawable.ss_search, "Search people") { navigate(Dest.Search) })
-        bar.addView(Ui.iconButton(this, R.drawable.ss_compose, "New chat", Ui.color(this, R.color.ss_action)) {
+        bar.addView(Ui.iconButton(this, R.drawable.ss_compose, "New chat", Ui.color(this, R.color.ss_on_outgoing)) {
             showComposeMenu()
         })
         root.addView(bar)
@@ -109,12 +109,18 @@ internal fun MainActivity.renderChats(): LinearLayout {
                 setPadding(dp(16), dp(8), dp(16), dp(20))
             }
             val modeText = if (SecureTextBridge.available) {
-                "Encrypted messaging works over the internet. New messages use content-free push wakes when Google Play services is available, with a 15-minute background check as fallback."
+                "Content-free wake-ups via Google Play services when available. Backup check every 15 minutes."
             } else {
-                "Local mode — the relay is not connected yet. Chats stay encrypted on this phone."
+                "Relay disconnected. Chats stay encrypted on this phone."
             }
-            val mode = Ui.card(this, 10).apply { addView(Ui.muted(self, modeText, 12f)) }
-            list.addView(mode)
+            val mode = Ui.column(this).apply {
+                setPadding(dp(18), dp(15), dp(26), dp(15))
+                val label = if (SecureTextBridge.available) "Encrypted messaging" else "Local mode"
+                addView(Ui.text(self, label, 16f, android.graphics.Color.WHITE, bold = true))
+                addView(Ui.spacer(self, 4))
+                addView(Ui.text(self, modeText, 13f, android.graphics.Color.WHITE))
+            }
+            list.addView(Ui.landscape(this, mode))
             for (chat in data.chats.sortedByDescending { it.updatedAt }) {
                 if (chat.kind == "group") {
                     list.addView(groupChatRow(chat))
@@ -145,7 +151,7 @@ internal fun MainActivity.emptyChatsView(): View {
             scaleType = ImageView.ScaleType.FIT_CENTER
             layoutParams = LinearLayout.LayoutParams(dp(140), dp(140)).apply { gravity = Gravity.CENTER_HORIZONTAL }
         }
-        col.addView(image)
+        col.addView(Ui.landscape(this, image, 172))
         col.addView(Ui.heading(this, "Quiet in here.", 22f).apply { gravity = Gravity.CENTER_HORIZONTAL })
         col.addView(Ui.body(this, "Find someone by #handle, name, phone or email, or share your code. Phone, email and contacts are optional; Secret Squirrel never uploads your contact list.", 14f).apply {
             gravity = Gravity.CENTER_HORIZONTAL
@@ -167,7 +173,7 @@ internal fun MainActivity.emptyChatsView(): View {
     }
 
 internal fun MainActivity.chatRow(chat: Chat, contact: Contact): LinearLayout {
-        val row = Ui.card(this, 12).apply {
+        val row = Ui.inboxRow(this).apply {
             isClickable = true
             isFocusable = true
             setOnClickListener { openChat(chat.id) }
@@ -180,7 +186,7 @@ internal fun MainActivity.chatRow(chat: Chat, contact: Contact): LinearLayout {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        line.addView(avatarView(contact.avatar, contact.avatarMediaId, 48, "${contact.label()} avatar"))
+        line.addView(avatarView(contact.avatar, contact.avatarMediaId, 52, "${contact.label()} avatar"))
         val middle = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), 0, dp(8), 0)
@@ -190,26 +196,21 @@ internal fun MainActivity.chatRow(chat: Chat, contact: Contact): LinearLayout {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        nameRow.addView(Ui.text(this, contact.label(), 16f, Ui.color(this, R.color.ss_text), bold = true))
+        nameRow.addView(Ui.text(this, contact.label(), 17f, Ui.color(this, R.color.ss_text), bold = true).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
         if (contact.verified && !contact.keyChanged) {
             nameRow.addView(Ui.icon(this, R.drawable.ss_shield, "Verified contact", 15, Ui.color(this, R.color.ss_outgoing)).apply {
                 setPadding(dp(6), 0, 0, 0)
             })
         }
         middle.addView(nameRow)
-        if (contact.isComsend()) {
-            middle.addView(Ui.text(this, OldComsendContact.LABEL, 11f, Ui.color(this, R.color.ss_warning), bold = true).apply {
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-            })
-        } else {
-            middle.addView(Ui.text(this, contactTrustLabel(contact), 11f, contactTrustColor(contact), bold = contact.verified || contact.keyChanged).apply {
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-            })
-        }
+        middle.addView(Ui.text(this, contactTrustLabel(contact), 12f, contactTrustColor(contact),
+            bold = contact.verified || contact.keyChanged || contact.isComsend()))
         val preview = if (contact.blocked) "Blocked · " + lastMessagePreview(chat) else lastMessagePreview(chat)
-        middle.addView(Ui.muted(this, preview, 13f).apply {
+        middle.addView(Ui.muted(this, preview, 14f).apply {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         })
@@ -416,9 +417,7 @@ internal fun MainActivity.renderChat(chatId: String): LinearLayout {
         }
         info.addView(nameRow)
         if (contact.isComsend()) {
-            info.addView(Ui.text(this, OldComsendContact.LABEL, 11f, Ui.color(this, R.color.ss_warning), bold = true).apply {
-                maxLines = 2
-            })
+            info.addView(Ui.text(this, OldComsendContact.LABEL, 12f, Ui.color(this, R.color.ss_warning), bold = true))
         } else {
             info.addView(Ui.text(this, contactTrustLabel(contact), 11f, contactTrustColor(contact), bold = contact.verified || contact.keyChanged))
             val subtitle = when {
@@ -509,7 +508,8 @@ internal fun MainActivity.renderChat(chatId: String): LinearLayout {
             })
         } else if (contact.isComsend()) {
             val oldContactCard = Ui.card(this, 12).apply {
-                addView(Ui.body(self, OldComsendContact.LABEL, 14f))
+                background = Ui.round(self, Ui.color(self, R.color.ss_alert), 18)
+                addView(Ui.text(self, OldComsendContact.LABEL, 14f, Ui.color(self, R.color.ss_warning), bold = true))
                 addView(Ui.muted(self, OldComsendContact.NOTE, 12f))
             }
             root.addView(oldContactCard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -540,10 +540,10 @@ internal fun MainActivity.renderChat(chatId: String): LinearLayout {
             composer.addView(Ui.iconButton(this, R.drawable.ss_mic, "Record voice note") { startVoiceFlow(chat.id) })
             val input = Ui.editText(this, "Message")
             input.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                setMargins(dp(2), 0, dp(2), 0)
+                setMargins(dp(2), 0, dp(8), 0)
             }
             composer.addView(input)
-            composer.addView(Ui.iconButton(this, R.drawable.ss_send, "Send message", Ui.color(this, R.color.ss_action)) {
+            composer.addView(Ui.iconButton(this, R.drawable.ss_send, "Send message", Ui.color(this, R.color.ss_on_outgoing)) {
                 val text = input.text.toString().trim()
                 if (text.isEmpty()) return@iconButton
                 if (contact.blocked) {
@@ -579,6 +579,14 @@ internal fun MainActivity.messageView(m: Message): View {
         if (m.kind == MsgKind.SYSTEM || m.kind == MsgKind.CALL) {
             val label = m.text
             return Ui.muted(this, label, 12f).apply {
+                if (m.kind == MsgKind.CALL && Appearance.current(context) == Appearance.FULL) {
+                    data.calls.firstOrNull { it.id == m.id }?.let { call ->
+                        val role = CharacterStyle.call(call.kind == "video")
+                        val icon = androidx.core.content.ContextCompat.getDrawable(context, role.mascot)?.mutate()
+                        icon?.setBounds(0, 0, dp(32), dp(32))
+                        setCompoundDrawablesRelative(null, icon, null, null)
+                    }
+                }
                 gravity = Gravity.CENTER_HORIZONTAL
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                     topMargin = dp(8)
@@ -589,16 +597,19 @@ internal fun MainActivity.messageView(m: Message): View {
         val wrap = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = if (m.outgoing) Gravity.END else Gravity.START
+            setPaddingRelative(if (m.outgoing) dp(32) else 0, 0, if (m.outgoing) 0 else dp(32), 0)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(6)
             }
         }
-        val bubbleColor = if (m.outgoing) Ui.color(this, R.color.ss_outgoing) else Ui.color(this, R.color.ss_incoming)
+        val style = m.character(this)
+        val bubbleColor = style?.fill(this, m.outgoing) ?: if (m.outgoing) Ui.color(this, R.color.ss_outgoing) else Ui.color(this, R.color.ss_surface)
         val textColor = if (m.outgoing) Ui.color(this, R.color.ss_on_outgoing) else Ui.color(this, R.color.ss_text)
         val bubble = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = Ui.round(self, bubbleColor, 18)
-            setPadding(dp(12), dp(8), dp(12), dp(6))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            background = Ui.bubble(self, m.outgoing, bubbleColor)
+            setPadding(dp(15), dp(10), dp(15), dp(10))
         }
         val media = mediaContent(m, textColor)
         if (media != null) bubble.addView(media)
@@ -612,6 +623,7 @@ internal fun MainActivity.messageView(m: Message): View {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(6), dp(2), dp(6), 0)
         }
+        style?.let { footer.addView(it.sticker(this, 24)) }
         footer.addView(Ui.muted(this, Formatting.timestamp(m.timestamp), 11f))
         if (m.outgoing) {
             val statusLabel = secureTextStateLabel(m.state)
@@ -620,7 +632,9 @@ internal fun MainActivity.messageView(m: Message): View {
                 "delivered", "read" -> R.drawable.ss_read
                 else -> R.drawable.ss_timer
             }
-            footer.addView(Ui.icon(this, statusIcon, statusLabel, 12, Ui.color(this, R.color.ss_secondary)).apply {
+            if (SkySignal.radio(m.outgoing, m.state)) {
+                footer.addView(SkySignal.radioBadge(this))
+            } else footer.addView(Ui.icon(this, statusIcon, statusLabel, 17, Ui.color(this, R.color.ss_secondary)).apply {
                 setPadding(dp(4), 0, 0, 0)
             })
             if (m.state != "local") {
