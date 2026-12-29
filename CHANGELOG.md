@@ -2,7 +2,7 @@
 
 What changed in each version, newest first. For what the app does today, see the [README](README.md).
 
-## 0.5.1 (not released yet)
+## 0.5.1
 
 - **Top Secret fails safe in two more cases.** If Tor is missing from the build, or your choice could not be saved, relay and directory connections stop and the app says so. Tests: `TorGateTest`.
 - **Changing the phone's clock no longer shortens the wait after wrong PINs.** The wait is counted in time the phone has been on. After a restart only the time since then counts. Tests: `PinWaitTest`.
