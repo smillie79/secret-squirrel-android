@@ -146,8 +146,8 @@ internal fun MainActivity.renderSettings(): LinearLayout {
         })
         if (data.settings.appLockEnabled) {
             privacy.addView(settingSwitchRow(
-                "Erase after $MainActivity.WIPE_AFTER_FAILED_PINS wrong PINs",
-                "Deletes your identity and every chat on this phone after $MainActivity.WIPE_AFTER_FAILED_PINS incorrect PINs in a row at the lock screen. There is no undo.",
+                "Erase after ${MainActivity.WIPE_AFTER_FAILED_PINS} wrong PINs",
+                "Deletes your identity and every chat on this phone after ${MainActivity.WIPE_AFTER_FAILED_PINS} incorrect PINs in a row at the lock screen. There is no undo.",
                 store.wipeAfterFailures() > 0
             ) { checked ->
                 store.setWipeAfterFailures(if (checked) MainActivity.WIPE_AFTER_FAILED_PINS else 0)
