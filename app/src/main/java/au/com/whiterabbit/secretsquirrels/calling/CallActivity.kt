@@ -27,10 +27,36 @@ import androidx.core.view.WindowInsetsCompat
 import au.com.whiterabbit.secretsquirrels.Formatting
 import au.com.whiterabbit.secretsquirrels.R
 import au.com.whiterabbit.secretsquirrels.ui.Ui
+import au.com.whiterabbit.secretsquirrels.ui.Appearance
+import au.com.whiterabbit.secretsquirrels.ui.CharacterStyle
 
 /** The call screen. Separate from the main app, so answering never needs the app PIN. */
 class CallActivity : AppCompatActivity() {
     private lateinit var theirs: FrameLayout
+    private var backdrop: FrameLayout? = null
+    private var artwork: CharacterStyle? = null
+
+    private fun updateArt(video: Boolean, hidden: Boolean) {
+        val panel = backdrop ?: return
+        panel.visibility = if (hidden) View.GONE else View.VISIBLE
+        val style = CharacterStyle.call(video)
+        if (hidden || style == artwork) return
+        artwork = style
+        panel.removeAllViews()
+        val picture = android.widget.ImageView(this).apply {
+            setImageResource(style.mascot)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        panel.addView(Ui.landscape(this, picture, 150, style.scene),
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(150), Gravity.CENTER).apply {
+                marginStart = dp(20)
+                marginEnd = dp(20)
+            })
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            picture.alpha = 0f
+            picture.animate().alpha(1f).setDuration(320L).start()
+        }
+    }
     private lateinit var ours: FrameLayout
     private lateinit var name: TextView
     private lateinit var status: TextView
@@ -117,6 +143,9 @@ class CallActivity : AppCompatActivity() {
         val match = ViewGroup.LayoutParams.MATCH_PARENT
         val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
         val root = FrameLayout(this).apply { setBackgroundColor(BACKGROUND) }
+        if (Appearance.current(this) == Appearance.FULL) {
+            backdrop = FrameLayout(this).also { root.addView(it, FrameLayout.LayoutParams(match, match)) }
+        }
         theirs = FrameLayout(this)
         root.addView(theirs, FrameLayout.LayoutParams(match, match))
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -156,6 +185,8 @@ class CallActivity : AppCompatActivity() {
         val ringing = info.phase == CallPhase.RINGING
         if (!ringing) showPictures(info.id)
         val pictures = info.theirVideo || controls.camera
+        updateArt(info.video || controls.camera, pictures || info.theirScreen || controls.screen ||
+            resources.configuration.screenHeightDp < 600)
         theirs.visibility = if (info.theirVideo) View.VISIBLE else View.INVISIBLE
         ours.visibility = if (controls.camera && !controls.screen) View.VISIBLE else View.INVISIBLE
         holdToEar(!ringing && !pictures && !controls.screen && !Calls.speaker)
@@ -275,6 +306,7 @@ class CallActivity : AppCompatActivity() {
         tools.removeAllViews()
         buttons.removeAllViews()
         shownFor = ""
+        backdrop?.visibility = View.GONE
         theirs.visibility = View.INVISIBLE
         ours.visibility = View.INVISIBLE
         status.text = Calls.problem.ifBlank {

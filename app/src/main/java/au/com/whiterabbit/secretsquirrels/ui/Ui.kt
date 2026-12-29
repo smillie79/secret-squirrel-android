@@ -18,6 +18,8 @@ import android.graphics.drawable.GradientDrawable
 import android.text.InputFilter
 import android.text.InputType
 import android.view.Gravity
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.view.WindowManager
@@ -52,12 +54,12 @@ object Ui {
             textSize = sizeSp
             setTextColor(color)
             typeface = Typeface.create("sans-serif", if (bold) Typeface.BOLD else Typeface.NORMAL)
-            setLineSpacing(0f, 1.2f)
+            setLineSpacing(0f, 1.10f)
             includeFontPadding = true
         }
 
     fun title(context: Context, value: String, sizeSp: Float = 28f): TextView =
-        text(context, value, sizeSp, color(context, R.color.ss_text), bold = true)
+        text(context, value, sizeSp, color(context, R.color.ss_text), bold = true).apply { letterSpacing = -0.025f }
 
     fun heading(context: Context, value: String, sizeSp: Float = 19f): TextView =
         text(context, value, sizeSp, color(context, R.color.ss_text), bold = true)
@@ -69,15 +71,73 @@ object Ui {
         text(context, value, sizeSp, color(context, R.color.ss_secondary))
 
     fun sectionLabel(context: Context, value: String): TextView =
-        text(context, value.uppercase(), 11f, color(context, R.color.ss_secondary), bold = true).apply {
+        text(context, value.uppercase(), 12f, color(context, R.color.ss_outgoing), bold = true).apply {
             letterSpacing = 0.12f
             setPadding(0, dp(context, 18), 0, dp(context, 6))
         }
 
+    // Keep artwork out of the message history. Text banners have a dark scrim
+    // across the readable area. Illustration-only banners centre the existing avatar.
+    fun landscape(context: Context, child: View, height: Int = 0, scene: Int = R.drawable.ss_highlands): View =
+        android.widget.FrameLayout(context).apply {
+            background = round(context, color(context, R.color.ss_surface), 22)
+            clipToOutline = true
+            // A wrap-content banner must follow its text, even on an mdpi screen
+            // where the source image is taller than the whole header.
+            addView(object : androidx.appcompat.widget.AppCompatImageView(context) {
+                override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                    if (View.MeasureSpec.getMode(heightMeasureSpec) == View.MeasureSpec.EXACTLY) {
+                        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+                    } else {
+                        setMeasuredDimension(View.MeasureSpec.getSize(widthMeasureSpec), 0)
+                    }
+                }
+            }.apply {
+                if (Appearance.current(context) != Appearance.CLASSIC) setImageResource(scene)
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, MATCH_PARENT, MATCH_PARENT)
+            if (height == 0) {
+                addView(View(context).apply {
+                    background = if (Appearance.current(context) == Appearance.CLASSIC)
+                        round(context, 0xFF123B39.toInt(), 22)
+                    else GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                        intArrayOf(0xFA063333.toInt(), 0xD0063333.toInt(), 0x98063333.toInt()))
+                }, MATCH_PARENT, MATCH_PARENT)
+                addView(child, MATCH_PARENT, WRAP_CONTENT)
+            } else {
+                addView(child, android.widget.FrameLayout.LayoutParams(dp(context, height - 20),
+                    dp(context, height - 20), Gravity.CENTER))
+            }
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, if (height == 0) WRAP_CONTENT else dp(context, height)).apply {
+                bottomMargin = dp(context, 12)
+            }
+        }
+
+    fun inboxRow(context: Context): LinearLayout = column(context).apply {
+        val inset = dp(context, 14)
+        setPadding(inset, inset, inset, inset)
+        background = android.graphics.drawable.RippleDrawable(
+            ColorStateList.valueOf(0x4479BEB0), round(context, color(context, R.color.ss_surface), 18), null
+        )
+        layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(context, 3) }
+    }
+
+    fun bubble(context: Context, outgoing: Boolean, fill: Int): GradientDrawable {
+        val large = dp(context, 20).toFloat()
+        val small = dp(context, 5).toFloat()
+        val right = outgoing != (context.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL)
+        val leftRadius = if (right) large else small
+        val rightRadius = if (right) small else large
+        return round(context, fill, 20).apply {
+            cornerRadii = floatArrayOf(large, large, large, large, rightRadius, rightRadius, leftRadius, leftRadius)
+        }
+    }
+
     fun card(context: Context, paddingDp: Int = 16): LinearLayout =
         LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = round(context, color(context, R.color.ss_incoming), 18)
+            background = round(context, color(context, R.color.ss_surface), 22)
             setPadding(dp(context, paddingDp), dp(context, paddingDp), dp(context, paddingDp), dp(context, paddingDp))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -116,7 +176,7 @@ object Ui {
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
             setTextColor(color(context, R.color.ss_on_outgoing))
             backgroundTintList = ColorStateList.valueOf(color(context, R.color.ss_outgoing))
-            cornerRadius = dp(context, 24)
+            cornerRadius = dp(context, 17)
             minHeight = 0
             minimumHeight = dp(context, 48)
             insetTop = 0
@@ -139,7 +199,7 @@ object Ui {
             backgroundTintList = ColorStateList.valueOf(0x00000000)
             strokeWidth = dp(context, 1).coerceAtLeast(1)
             strokeColor = ColorStateList.valueOf(color(context, R.color.ss_secondary))
-            cornerRadius = dp(context, 24)
+            cornerRadius = dp(context, 17)
             minHeight = 0
             minimumHeight = dp(context, 48)
             insetTop = 0
@@ -197,7 +257,11 @@ object Ui {
         setImageResource(resId)
         imageTintList = ColorStateList.valueOf(tint)
         contentDescription = description
-        background = null
+        val action = resId == R.drawable.ss_compose || resId == R.drawable.ss_send
+        val fill = if (action) round(context, color(context, R.color.ss_outgoing), 24) else null
+        background = android.graphics.drawable.RippleDrawable(
+            ColorStateList.valueOf(0x407DABA3), fill, round(context, android.graphics.Color.WHITE, 24)
+        )
         scaleType = ImageView.ScaleType.FIT_CENTER
         setPadding(dp(context, 12), dp(context, 12), dp(context, 12), dp(context, 12))
         layoutParams = LinearLayout.LayoutParams(dp(context, 48), dp(context, 48))
@@ -222,7 +286,17 @@ object Ui {
         ImageView(context).apply {
             setImageResource(avatarRes(key))
             contentDescription = description
-            scaleType = ImageView.ScaleType.CENTER_CROP
+            if (sizeDp <= 64) {
+                val tone = when (key) {
+                    "ss_dash", "ss_professor" -> R.color.ss_apricot
+                    "ss_pip", "ss_vix" -> R.color.ss_incoming
+                    else -> R.color.ss_mint
+                }
+                background = round(context, color(context, tone), sizeDp)
+                val inset = dp(context, sizeDp / 12)
+                setPadding(inset, inset, inset, inset)
+            }
+            scaleType = ImageView.ScaleType.FIT_CENTER
             layoutParams = LinearLayout.LayoutParams(dp(context, sizeDp), dp(context, sizeDp))
         }
 
@@ -252,6 +326,8 @@ object Ui {
         "ss_dash" -> R.drawable.ss_dash
         "ss_professor" -> R.drawable.ss_professor
         "ss_vix" -> R.drawable.ss_vix
+        "ss_ranger" -> R.drawable.ss_ranger
+        "ss_rescue" -> R.drawable.ss_rescue
         else -> R.drawable.ss_pip
     }
 
@@ -262,10 +338,12 @@ object Ui {
         "ss_dash" -> "Dash"
         "ss_professor" -> "Professor"
         "ss_vix" -> "Vix"
+        "ss_ranger" -> "Ranger"
+        "ss_rescue" -> "Rescue"
         else -> "Pip"
     }
 
-    val AVATAR_KEYS = listOf("ss_shadow", "ss_pip", "ss_chatter", "ss_dash", "ss_professor", "ss_vix")
+    val AVATAR_KEYS = listOf("ss_shadow", "ss_pip", "ss_chatter", "ss_dash", "ss_professor", "ss_vix", "ss_ranger", "ss_rescue")
 
     fun editText(
         context: Context,
@@ -282,7 +360,12 @@ object Ui {
         textSize = 16f
         setSingleLine(true)
         setPadding(dp(context, 14), dp(context, 12), dp(context, 14), dp(context, 12))
-        background = round(context, color(context, R.color.ss_background), 14, color(context, R.color.ss_secondary))
+        minimumHeight = dp(context, 48)
+        background = android.graphics.drawable.StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused),
+                round(context, color(context, R.color.ss_surface), 16, color(context, R.color.ss_outgoing)))
+            addState(intArrayOf(), round(context, color(context, R.color.ss_surface), 16, color(context, R.color.ss_line)))
+        }
         if (maxLength != null) filters = arrayOf(InputFilter.LengthFilter(maxLength))
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
@@ -292,6 +375,11 @@ object Ui {
 
     fun switch(context: Context, checked: Boolean, onChange: (Boolean) -> Unit): MaterialSwitch =
         MaterialSwitch(context).apply {
+            trackTintList = ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(color(context, R.color.ss_outgoing), color(context, R.color.ss_secondary))
+            )
+            thumbTintList = ColorStateList.valueOf(color(context, R.color.ss_on_outgoing))
             isChecked = checked
             contentDescription = "Toggle"
             setOnCheckedChangeListener { _, value -> onChange(value) }

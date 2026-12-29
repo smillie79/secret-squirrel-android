@@ -636,7 +636,7 @@ object Handles {
     }
 
     fun validAvatar(key: String): String = when (key) {
-        "ss_shadow", "ss_pip", "ss_chatter", "ss_dash", "ss_professor", "ss_vix" -> key
+        "ss_shadow", "ss_pip", "ss_chatter", "ss_dash", "ss_professor", "ss_vix", "ss_ranger", "ss_rescue" -> key
         else -> "ss_pip"
     }
 }
