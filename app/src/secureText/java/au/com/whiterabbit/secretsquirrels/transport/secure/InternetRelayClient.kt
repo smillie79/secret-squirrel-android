@@ -426,7 +426,8 @@ internal class InternetRelayClient(
             ?: throw IOException("Identity key is unavailable")
         val url = URL("$baseUrl/relay/$op")
         val body = rawBody.toByteArray(Charsets.UTF_8)
-        val conn = link.connect(url).apply {
+        val way = link.connect(url)
+        val conn = (way.connection as HttpsURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = link.timeout(connectTimeoutMs)
             readTimeout = link.timeout(readMs)
@@ -445,6 +446,7 @@ internal class InternetRelayClient(
         return try {
             conn.outputStream.use { it.write(body) }
             val code = conn.responseCode
+            if (code in 200..299) InternetRoute.answered(way.route)
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
             if (code !in 200..299) throw RelayHttpException(code, parseError(text))

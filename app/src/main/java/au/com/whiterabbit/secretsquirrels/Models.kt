@@ -94,7 +94,7 @@ data class SettingsState(
     var discoverNearby: Boolean = false,
     var readReceipts: Boolean = false,
     /** Calls only through the relay, so the other person cannot see this phone's address. */
-    var hideCallAddress: Boolean = false,
+    var hideCallAddress: Boolean = true,
     var defaultDisappearing: Int = 0,
     /** True until the current discovery/profile state has been confirmed by the directory. */
     var directorySyncPending: Boolean = false
@@ -130,7 +130,7 @@ data class SettingsState(
             discoverEmail = o.optBoolean("discoverEmail"),
             discoverNearby = o.optBoolean("discoverNearby"),
             readReceipts = o.optBoolean("readReceipts"),
-            hideCallAddress = o.optBoolean("hideCallAddress"),
+            hideCallAddress = (o.opt("hideCallAddress") as? Boolean) ?: true,
             defaultDisappearing = o.optInt("defaultDisappearing"),
             directorySyncPending = o.optBoolean("directorySyncPending")
         )

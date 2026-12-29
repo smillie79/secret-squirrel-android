@@ -291,14 +291,20 @@ object Calls {
 
         private fun open(context: Context, video: Boolean, servers: CallServers, relayOnly: Boolean) {
             if (closed) return
-            if (relayOnly && servers.urls.none { it.startsWith("turn") }) {
-                problem = "Hide my address in calls is on, and the call relay cannot be reached."
+            val noRelay = servers.urls.none { it.startsWith("turn") }
+            // In town with no internet there may be no call relay. Local addresses are enough
+            // there, and keep the promise: they say nothing about where this phone is.
+            val localOnly = relayOnly && noRelay && servers.fromTown
+            if (relayOnly && noRelay && !localOnly) {
+                problem = "The call relay cannot be reached. Hide my address in calls needs it, and can be turned off in Settings."
                 events.onFailed()
                 return
             }
             val opened = try {
                 val camera = video && allowed(Manifest.permission.CAMERA)
-                requireNotNull(CallMediaBridge.factory).open(context, camera, servers, relayOnly, events)
+                requireNotNull(CallMediaBridge.factory).open(
+                    context, camera, servers.copy(localOnly = localOnly), relayOnly && !localOnly, events
+                )
             } catch (_: Throwable) {
                 problem = "This phone could not start the call."
                 events.onFailed()

@@ -1,7 +1,9 @@
 package au.com.whiterabbit.secretsquirrels.transport.secure
 
+import au.com.whiterabbit.secretsquirrels.transport.CallServers
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -72,6 +74,11 @@ class AllDoorsTest {
         override fun report(handle: String, sealed: ByteArray) {
             knock()
             reports++
+        }
+
+        override fun callServers(handle: String): CallServers {
+            knock()
+            return CallServers()
         }
 
         override fun cancel() = Unit
@@ -224,6 +231,20 @@ class AllDoorsTest {
         try {
             doors.syncBlocks("#mum", listOf("#junk"))
             fail("only the box took it")
+        } catch (_: IOException) {
+        }
+    }
+
+    @Test
+    fun aCallKnowsWhenOnlyTheTownAnswered() {
+        assertFalse(doors.callServers("#mum").fromTown)
+        main.up = false
+        assertTrue(doors.callServers("#mum").fromTown)
+        town.up = false
+        now += 60_000
+        try {
+            doors.callServers("#mum")
+            fail("nobody answered")
         } catch (_: IOException) {
         }
     }

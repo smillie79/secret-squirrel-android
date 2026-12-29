@@ -4,6 +4,8 @@ import au.com.whiterabbit.secretsquirrels.identity.IdentityKeyStore
 import au.com.whiterabbit.secretsquirrels.town.Town
 import au.com.whiterabbit.secretsquirrels.town.Towns
 import au.com.whiterabbit.secretsquirrels.transport.DirectoryClient
+import au.com.whiterabbit.secretsquirrels.transport.RelayRoute
+import au.com.whiterabbit.secretsquirrels.transport.Way
 import java.io.IOException
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
@@ -36,7 +38,7 @@ internal object TownDoors {
 }
 
 internal class TownLink(private val town: Town) : RelayLink {
-    override fun connect(url: URL): HttpsURLConnection = Towns.open(town, url)
+    override fun connect(url: URL): Way = Way(Towns.open(town, url), RelayRoute.TOWN)
     override fun timeout(ms: Int): Int = ms
     override fun done(connection: HttpsURLConnection) = connection.disconnect()
 

@@ -441,7 +441,13 @@ internal fun MainActivity.renderChat(chatId: String): LinearLayout {
             setPadding(dp(16), dp(6), dp(16), dp(6))
         }
         if (SecureTextBridge.available && !contact.isComsend() && contact.handle.isNotBlank()) {
-            mode.addView(Ui.muted(this, "End-to-end encrypted · sends over the internet · content-free push wake + fallback", 11f))
+            mode.addView(Ui.muted(this, "End-to-end encrypted · " + InternetRoute.inWords(), 11f).apply {
+                setOnClickListener {
+                    Ui.alert(self, "How you are connected", "Right now: " + InternetRoute.inWords() + ".\n\n" +
+                        "This is the last way a relay answered, for the whole app. Whether one message arrived is shown under that message.\n\n" +
+                        "Calls, LoRa radio and Google's wake-ups travel separately.")
+                }
+            })
             if (contact.secureTextPaired) {
                 mode.addView(Ui.compactButton(this, "Verify safety number") {
                     navigate(Dest.Verify(contact.id))

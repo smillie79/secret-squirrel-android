@@ -7,11 +7,18 @@ What changed in each version, newest first. For what the app does today, see the
 - **Town boxes.** A community can run its own small relay on a router, and people on its Wi-Fi can message, send photos and call with no internet. Join by QR code. See [docs/TOWN-BOX.md](docs/TOWN-BOX.md). Needs testing on real phones and a real router.
 - **Phones ring without Google** while connected to a town box.
 - **Abuse reports can be sent**, sealed so only the holder of the report key can open them. Off until a key is added to the build. Needs the matching relay update. See [docs/REPORTS.md](docs/REPORTS.md).
-- **Changing the phone's clock no longer shortens the wait after wrong PINs.** The wait is counted in time the phone has been on. Restarting the phone starts the same wait again.
-- **A message can no longer be lost if the phone dies while opening it.** The encryption library now keeps an opened message until the app has saved it. This also answers the open 0.5.0 review question about repeats: a repeated message is refused straight away, later, and after a restart, and a message with a forged sender does not use up the real one's key.
 - **Messages sent in the same second stay in order.** The relay could hand them over shuffled. Needs the matching relay update.
+- **Hide my address in calls is on for new profiles.** People already using the app keep what they have. Calls then need the call relay. On a town box with no internet they use local network addresses only, which show nobody where a phone is on the internet.
+- **Each chat shows how the app is connected:** over the internet, through Tor, or through a town box.
+
+## 0.5.1
+
+- **Top Secret fails safe in two more cases.** If Tor is missing from the build, or your choice could not be saved, relay and directory connections stop and the app says so. Tests: `TorGateTest`.
+- **Changing the phone's clock no longer shortens the wait after wrong PINs.** The wait is counted in time the phone has been on. After a restart only the time since then counts. Tests: `PinWaitTest`.
+- **A message can no longer be lost if the phone dies while opening it.** The encryption library now keeps an opened message until the app has saved it. The same tests answer the open 0.5.0 review question about repeats: a repeated message is refused straight away, later, and after a restart.
 - **Settings shows the number of wrong PINs that erases everything.** It showed a piece of code instead.
 - **Old wording in the app is corrected.** It still said calls, files and reviews did not exist.
+- **Build checks.** Every Maven and Rust dependency is checked weekly, the packaged encryption library is compared with the one that was built, and a weekly check warns before the certificate pins expire.
 
 ## 0.5.0
 

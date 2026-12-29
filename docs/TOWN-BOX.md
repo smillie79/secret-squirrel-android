@@ -20,6 +20,10 @@ people in town can still message, send photos and call. How to run one: [townbox
   moment something arrives. Android shows a small notice while it is on. This can be turned off.
 - **Top Secret wins.** While it is on, no box is used.
 
+- **Hidden addresses still work.** With Hide my address in calls on, a call normally needs the call
+  relay. With no internet it uses local network addresses only. If one phone still has mobile
+  data and the other does not, that call will not connect until both are alike.
+
 ## What was tested
 
 The app's own relay, encryption and storage code was run against a real box and the real relay
