@@ -20,6 +20,8 @@ OpenMLS (RFC 9420), SQLCipher, tor-android, TLS and the Android Keystore. How we
 | Carried messages | `carry/CarryParcel.kt`, `Mailbag.kt` | Labels are worked out from public fingerprints. What can a carrier, a crowd of accounts or the relay learn or block? |
 | Relay requests | `InternetRelayClient.kt`, and the relay (separate, available on request) | Signing, replay, who may collect carried messages. |
 | Photos, files, voice notes | `attachments/SharedFile.kt`, `messaging/MessageBody.kt`, relay `file_*` | Can the relay, or a contact with a changed app, read, swap or misuse one? |
+| Town boxes | `town/`, `AllDoors.kt`, `RelayLink.kt`, `TownDoors.kt`, `townbox/` | Can somebody running a box act as a person elsewhere, read anything, or lose or repeat a message unnoticed? |
+| Abuse reports | `reports/ReportSeal.kt`, relay `report` | Can anybody but the key holder open one? |
 | Calls | `calling/`, `transport/secure/calls/`, relay `turn` | Can anyone but a friend make a phone ring, listen, or learn an address before the call is answered? |
 | Nearby and LoRa | `NearbyCrypto.kt`, `lora/` | What is visible over the air. |
 
