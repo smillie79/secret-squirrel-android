@@ -1,5 +1,7 @@
 # Release-signed verification evidence — 0.2.8 gate
 
+> **Historical document.** This page records the 0.2.8 gate. For the current release gates — including the 2027-12-31 TLS pin expiry, the build-time Top Secret dex check, and the 0.5.0 review and residual tracking — use [RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md).
+
 **Current status (2026-12-22): BLOCKED — no release-signed 0.2.8 artifact or evidence yet.**
 
 The release-signing environment is not present in this workspace (`SS_KEYSTORE` and

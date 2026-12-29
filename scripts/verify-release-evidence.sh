@@ -202,6 +202,14 @@ PROV_NAME="$(sed -n 's/^version_name=//p' <<<"$PROVENANCE")"
 [[ "$PROV_COMMIT" == "$COMMIT" ]] || { echo "ERROR: APK provenance commit mismatch ($PROV_COMMIT != $COMMIT)" >&2; exit 1; }
 [[ "$PROV_DIRTY" == "0" ]] || { echo "ERROR: APK provenance reports dirty tree ($PROV_DIRTY)" >&2; exit 1; }
 
+# Build-time dex check on the minified release APK: the reflection-loaded Top Secret
+# class must survive R8, or Top Secret fails open to a direct connection.
+if ! VERIFY_APK_JSON="$(python3 tools/torrelay/verify_apk.py --mode play-internal --apk "$APK")"; then
+  echo "ERROR: verify_apk failed on the release APK:" >&2
+  echo "$VERIFY_APK_JSON" >&2
+  exit 1
+fi
+
 # Functional smoke test of the actual signed release candidate.
 echo "Running release-candidate install/launch/first-run UI smoke test on $SERIAL..."
 adb -s "$SERIAL" uninstall au.com.whiterabbit.secretsquirrels >/dev/null 2>&1 || true
@@ -277,11 +285,18 @@ cat > "$OUT" <<EOF
 - APK SHA-256: \`$APK_SHA\`
 - AAB SHA-256: \`$AAB_SHA\`
 - Provenance asset: \`schema=echo-chamber-build-provenance-v1\`, identical in APK and AAB, commit and clean state match HEAD.
+- Build-time APK identity and Top Secret dex check: PASS (\`verify_apk.py --mode play-internal\`, \`TopSecretTor\` present in the minified release dex).
 
 ## apksigner output
 
 \`\`\`
 $APKSIGNER_OUT
+\`\`\`
+
+## verify_apk output
+
+\`\`\`
+$VERIFY_APK_JSON
 \`\`\`
 
 ## Provenance embedded in APK and AAB
@@ -295,6 +310,9 @@ $PROVENANCE
 - [ ] Signature verified against the production certificate above (script enforces APK v3, AAB certificate, and cert digest).
 - [ ] Provenance commit matches the reviewed branch commit, reports clean tree, and is identical in APK and AAB.
 - [ ] Unit, instrumentation, lint, and release-candidate functional reports are present and passing.
+- [ ] Top Secret dex check passed on the minified release APK (\`verify_apk.py\` — \`TopSecretTor\` present).
+- [ ] TLS pin-set expiry **2027-12-31** reviewed; rotation scheduled and tested well before expiry (see \`docs/RELEASE-CHECKLIST.md\`).
+- [ ] Published review scope is precise (static crypto review only, not a full audit), reviewed and shipped artifact hashes are pinned, and open residuals are tracked.
 - [ ] Play Data Safety declaration reviewed against \`PLAY-DATA-SAFETY.md\` (Nearby transmissions, optional search, ephemeral processing included).
 - [ ] One phone updated from the previous Play version, with its old chats still there.
 - [ ] Top Secret checked with \`tools/tor-check\`.

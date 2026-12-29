@@ -57,7 +57,7 @@ MANDATORY_CASES = {
     },
 }
 
-# Additional mandatory evidence for the 0.4.x production messaging profile
+# Additional mandatory evidence for the 0.5.x production messaging profile
 # (-PssTorCandidate=true -PssTorPlayInternal=true). The default local-only preview
 # does not compile the secureText test source sets, so these are checked separately.
 PRODUCTION_MANDATORY_CASES = {
@@ -85,6 +85,10 @@ PRODUCTION_MANDATORY_CASES = {
         f"{PKG}.transport.secure.SecureTextTransportInstrumentedTest#deletingPrivateChatKeepsKeysSoPeerMessageStillArrives",
         f"{PKG}.transport.secure.SecureTextTransportInstrumentedTest#newPrivateChatFromSamePeerIsUsedForReplies",
         f"{PKG}.transport.secure.SecureTextTransportInstrumentedTest#bothPeopleStartingAChatAtOnceCanKeepTalking",
+        f"{PKG}.transport.secure.SecureTextTransportInstrumentedTest#aWholeFamilyCanAddTheSamePerson",
+        f"{PKG}.transport.secure.SecureTextTransportInstrumentedTest#takenKeysAreReplacedOnTheNextSync",
+        f"{PKG}.transport.secure.SecureTextTransportInstrumentedTest#aMessageManyPlacesLateStillOpens",
+        f"{PKG}.transport.secure.SecureTextTransportInstrumentedTest#aContactCanBeMessagedForTheFirstTimeWithNoSignal",
         f"{PKG}.transport.secure.SecureTextTransportInstrumentedTest#contactPretendingToBeSomeoneElseCannotBreakTheirChat",
         f"{PKG}.transport.secure.SecureTextTransportInstrumentedTest#chatLimitNeverDropsAChatInUse",
         f"{PKG}.transport.secure.SecureTextTransportInstrumentedTest#chatLimitEvictsKeysWhenNewChatNeeded",
