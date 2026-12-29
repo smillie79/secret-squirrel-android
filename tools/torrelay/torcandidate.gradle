@@ -10,14 +10,14 @@ if (project.findProperty("ssMlsSpike")?.toString() == "true") {
     throw new GradleException("Use either -PssTorCandidate=true or -PssMlsSpike=true, not both")
 }
 // -PssTorPlayInternal=true builds under the production application id and
-// normal 0.6.0 version for Play; otherwise the side-by-side .candidate package
+// normal 0.6.1 version for Play; otherwise the side-by-side .candidate package
 // and -candidate version suffix are used for local testing.
 def playInternal = project.findProperty("ssTorPlayInternal")?.toString() == "true"
 // Gradle strips the encryption library with this NDK. build-android.sh uses the same one for
 // its receipt, so the two can be compared.
 android.ndkVersion = "28.2.13676358"
-android.defaultConfig.versionCode = 34
-android.defaultConfig.versionName = "0.6.0"
+android.defaultConfig.versionCode = 35
+android.defaultConfig.versionName = "0.6.1"
 if (!playInternal) {
     android.defaultConfig.applicationIdSuffix = ".candidate"
     android.defaultConfig.versionNameSuffix = "-candidate"
