@@ -2,6 +2,10 @@
 
 What changed in each version, newest first. For what the app does today, see the [README](README.md).
 
+## 0.5.2
+
+- **Encryption library housekeeping.** Three small building blocks are updated: `base64` 0.23.1, `sha2` 0.11.3 and `thiserror` 2.0.24. Nothing changes in how messages are encrypted. Chats made with the old library were checked to open with the new one.
+
 ## 0.5.1
 
 - **Top Secret fails safe in two more cases.** If Tor is missing from the build, or your choice could not be saved, relay and directory connections stop and the app says so. Tests: `TorGateTest`.
