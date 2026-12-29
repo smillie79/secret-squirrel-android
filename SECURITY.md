@@ -1,6 +1,6 @@
 # Security policy
 
-**Canonical public version:** https://comsend.com.au/secret-squirrel/security/
+**Canonical public version:** https://secret.comsend.com.au/security/
 
 ## Reporting a vulnerability
 
@@ -27,7 +27,8 @@ The Secret Squirrel directory is live at `https://secret.comsend.com.au/secret-s
 - `app/src/main/res/xml/network_security_config.xml` (referenced from `AndroidManifest.xml`) sets `cleartextTrafficPermitted="false"` and a SHA-256 SPKI `<pin-set>` with expiry **2027-12-31** for `secret.comsend.com.au`. `CertificatePinner.kt` mirrors the same pin set in code and is shown in Settings → "How Secret Squirrel protects you".
 - The two pins are the Let's Encrypt root SPKI hashes: **ISRG Root X2** (primary) `diGVwiVYbubAI3RW4hB9xU8e/CH2GnkuvVFZE8zmgzI=` and **ISRG Root X1** (backup) `C5+lpZ7tcVwmwQIMcRtPbsQtWLABXhQzejna0wHFr8M=`. This is CA-set root pinning until a dedicated relay endpoint exists; a root pin limits trust to the Let's Encrypt hierarchies but is broader than a service-specific leaf or intermediate pin.
 - **Fail-closed expiry:** Android's platform pin-set stops enforcing after its expiration date. The app's own trust manager checks the validated chain (including the trust anchor) and **refuses** a pin mismatch or any pinned connection after `2027-12-31T00:00:00Z` until an app update rotates the pin set.
-- **Rotation plan:** review the pin set before the 2027-12-31 expiry. When the relay is deployed on a dedicated domain, add its leaf or intermediate SPKI as an additional primary pin alongside at least one backup pin, and remove a root pin only after the new pins are verified against the live relay chain. Never ship a single-pin set. Update `network_security_config.xml`, `CertificatePinner.kt`, its unit tests and this document together; test the pinned chain for both domains before release.
+- **Rotation plan:** review the pin set before the 2027-12-31 expiry. When the relay is deployed on a dedicated domain, add its leaf or intermediate SPKI as an additional primary pin alongside at least one backup pin, and remove a root pin only after the new pins are verified against the live relay chain. Never ship a single-pin set. Update `network_security_config.xml`, `CertificatePinner.kt`, its unit tests and this document together; test the pinned chain for the live host(s) before release.
+- **Release gate:** the **2027-12-31** pin-set expiry is checked on every release and must be rotated and tested well before that date. See [docs/RELEASE-CHECKLIST.md](docs/RELEASE-CHECKLIST.md).
 
 ## People search and Nearby
 
@@ -49,6 +50,15 @@ The Secret Squirrel directory is live at `https://secret.comsend.com.au/secret-s
 
 - Secret Squirrel ↔ Secret Squirrel text conversations use OpenMLS end-to-end encryption over HTTPS to the production relay (the frozen 0.2.8 preview is local-only). Do not treat Secret Squirrel as equivalent to an audited messenger; see the security-assessment scope in the README.
 - Secret Squirrel does not connect to Comsend, and there are no plans to add a connection. Nothing is sent to Comsend. Anonymouse is planned as a separate app that could pass messages between the two. It is not part of Secret Squirrel, and is not available today. Anything passed on to Comsend would leave Secret Squirrel's end-to-end encryption and be recorded by Comsend.
+
+## 0.5.0 security review and open items
+
+The published 0.5.0 assessment is a **static cryptographic and encryption review** by the Mad Hatter Project (external to White Rabbit Project), dated 29 December 2026: <https://secret.comsend.com.au/security-assessment/0.5.0-crypto/>. It is static only — not a penetration test, and not an independent audit of the app. It did not test runtime device behaviour, the live relay, directory or call relay, and it does not cover the two 0.5.0 functional fixes (starting a chat after you already have one, and late/out-of-order messages), which rest on the project's own regression tests and CI. Do not describe 0.5.0 as independently audited or fully audited on the strength of this review.
+
+- **Reviewed build vs shipped build.** The review examined the 0.5.0 (32) APK built from commit `8b67798` (SHA-256 `a19fc3e406e01dd01d19e1a845253645eb87b799a83f8b9c4616c6b494090a6c`). The shipped 0.5.0 (32) build is commit `99ba454` (Play App Bundle SHA-256 `9ce79129ce01cd49ae40e8861e9ee386910f705d0da2541f95353d282b092b7e`; upload-signed release APK SHA-256 `cff3aa1220f34bb27e3d66bf9d0a0532eb856206ac1b2015d013dc31cfe26fad`). The shipped build adds photos/files/voice notes, voice/video calls with screen sharing, and the Top Secret remediation after the reviewed APK. Those later additions and the final release binary were not covered by the static review, and the follow-up delta review did not complete.
+- **High finding rectified before release.** The review found that the release shrinker (R8) had renamed the reflection-loaded `TopSecretTor` class, so Top Secret could fail open to a direct connection. Fixed before release in `4db5ad0`/`99ba454`: keep rule for `au.com.whiterabbit.secretsquirrels.transport.topsecret.**`, fail-closed preference handling (an unreadable or corrupt preference is treated as on), and a build-time APK dex check in `tools/torrelay/verify_apk.py` that fails if the class is missing or renamed. The check is kept in CI and runs on the production/release build. Verification is the project's build-time check and regression tests, not a completed external delta review.
+- **Open residual — replay-suppression ordering in native MLS.** The assessor marked the replay-suppression ordering check incomplete. It is not a confirmed finding and remains open for follow-up.
+- **Open residual / accepted limit — carrier-layer authentication of the carried-parcel label.** The carried-parcel label is a 16-byte HMAC computable from the two public fingerprints and the UTC epoch day; anyone who knows both fingerprints and the day can compute it, and the relay sees the day and ciphertext length. It exposes no message content, and carrying is in test builds only. Accepted as a design limit, not fixed.
 
 ## Status
 

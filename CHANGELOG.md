@@ -4,19 +4,26 @@ What changed in each version, newest first. For what the app does today, see the
 
 ## 0.5.0
 
-- **Keys are swapped as soon as a contact is added**, so a first message can be written with no signal.
-- **More than one person can add you.** The app only put up a new single-use key while it had no chats; it now keeps four waiting on the relay.
-- **32 encrypted chats** (was 8), and messages can arrive up to 64 places late (was 5), including in existing chats.
+**Security review:** [Mad Hatter Project — Secret Squirrel 0.5.0 (32) static cryptographic and encryption review](https://secret.comsend.com.au/security-assessment/0.5.0-crypto/) (29 December 2026). It is a **static cryptographic and encryption review only**: it does not cover runtime behaviour, the live relay/directory/call relay, or the two functional fixes below. The reviewed APK was built from `8b67798` (SHA-256 `a19fc3e406e01dd01d19e1a845253645eb87b799a83f8b9c4616c6b494090a6c`). The shipped 0.5.0 (32) build is `99ba454` (Play App Bundle SHA-256 `9ce79129ce01cd49ae40e8861e9ee386910f705d0da2541f95353d282b092b7e`; upload-signed release APK SHA-256 `cff3aa1220f34bb27e3d66bf9d0a0532eb856206ac1b2015d013dc31cfe26fad`), which adds photos/files/voice notes, calls and the Top Secret fix after the reviewed APK. The static review therefore does not cover those later additions or the final release binary, and the follow-up delta review did not complete.
+
+- **A second person can start a chat with you after you already have one** (one of the two 0.4.9 known problems). The app used to put up a new single-use key package only while it had no chats; it now keeps four waiting on the relay and replaces taken keys on the next sync. Regression tests: `aWholeFamilyCanAddTheSamePerson` and `takenKeysAreReplacedOnTheNextSync` (Android instrumentation). This is our own test evidence, not covered by the static crypto review.
+- **A message that arrives up to 64 places out of order is no longer lost** (the other 0.4.9 known problem; the limit was 5 places). Keys for messages that have not yet arrived are kept until used, including in existing chats. Regression test: `aMessageManyPlacesLateStillOpens` (Android instrumentation). This is our own test evidence, not covered by the static crypto review.
+- **Keys are swapped as soon as a contact is added**, so a first message can be written with no signal (regression test `aContactCanBeMessagedForTheFirstTimeWithNoSignal`).
+- **32 encrypted chats** (was 8), groups included.
 - **Phone-to-satellite data (Android 16+, needs testing).** The app declares itself ready for satellite data, sends waiting messages as soon as any connection appears, and does less on a satellite connection. Push wakes only arrive over satellite if the server sets `"bandwidth_constrained_ok": true` in the message's `android` block. Whether a carrier lets the app through is up to the carrier.
 - **An open chat refreshes** when a background sync brings in a message.
 - **Top Secret sends relay and directory traffic through Tor.** No direct fallback. Off by default; needs testing on phones and against the live relay.
+- **High-severity Top Secret fix before release.** The 0.5.0 static crypto review found that the release shrinker (R8) had renamed the reflection-loaded `TopSecretTor` class, so the lookup failed and Top Secret could fall back to a direct connection. Fixed before release by keeping `au.com.whiterabbit.secretsquirrels.transport.topsecret.**`, making the saved Top Secret preference fail closed (an unreadable or corrupt preference is treated as on), and adding a build-time APK dex check to `tools/torrelay/verify_apk.py` that fails if the class is missing or renamed. The dex check runs in CI on the production build. Verification of this fix is the project's build-time check and regression tests, not a completed external delta review.
 - **Photos, files and voice notes**, up to 20 MB each, in private chats and groups. Take a photo, pick from the gallery, or choose any file. Each is locked on the phone before it is uploaded. Photos lose their location data first. Needs the matching relay update.
 - **Voice and video calls with screen sharing**, one to one. Encrypted from phone to phone. Calls ring with the app closed, and carry on through a change of network. The camera or screen can be turned on part way through. Calls between different networks use the shared call relay (TURN, live since 28 December 2026); see `docs/TURN.md`.
 - **Hide my address in calls**, off by default, sends calls through the call relay only.
-- **Top Secret fails closed when its saved setting cannot be read** (a corrupted preference is treated as on, so messages wait rather than going direct), and saving the setting is checked instead of assumed.
 - **Calls do not fall back to a direct call if the saved call-privacy settings cannot be read** — the call is not started and the screen says why.
-- **Phone-to-phone carrying over Bluetooth, test builds only** (`-PssCarry=true`, Android 12+). When a message cannot go out, nearby phones carry it, sealed, until one meets the person it is for. New links plug in through `CarryLink` and `CarrySession`. The code, service and permissions are absent from normal builds.
+- **Phone-to-phone carrying over Bluetooth, test builds only** (`-PssCarry=true`, Android 12+). When a message cannot go out, nearby phones carry it, sealed, until one meets the person it is for. New links plug in through `CarryLink` and `CarrySession`. The code, service and permissions are absent from normal builds. The 0.5.0 review records carrying as test-builds-only; the relay collects carried items in production builds.
 - **Messages somebody else carried are collected from the relay**, in every production-profile build. A carrying phone hands them in when it finds internet. Handing in is in test builds only.
+- **Accepted design limit (low) — carried-parcel label.** The carried-parcel label is a 16-byte HMAC computed from the two public fingerprints and the UTC epoch day; anyone who knows both public fingerprints and the day can compute it, and the relay sees the day and ciphertext length. No message content or plaintext is exposed. Recorded as an accepted limit, not fixed; carrying is in test builds only.
+- **Open residuals from the 0.5.0 static crypto review (not resolved):**
+  - Replay-suppression ordering in native MLS — the assessor's check was incomplete; not a confirmed finding.
+  - Carrier-layer authentication of the carried-parcel label — accepted limit; the label is not authenticated at the carrier layer.
 - **The unfinished Comsend link is gone.** You can no longer add a Comsend contact or turn on Comsend discovery; neither was ever connected. Ones already saved stay readable.
 - **The terms and privacy text inside the app is up to date.** It still said you could only have one encrypted contact.
 - **If a contact's security key changes, the app asks before it sends anything else.** It used to show only a small label. A card in the chat explains why, and "It's them" carries on.
@@ -25,6 +32,8 @@ What changed in each version, newest first. For what the app does today, see the
 - **Taken single-use keys are replaced on the next sync**, using the relay's own count.
 - **Only a group's owner can change it, and every phone now checks.** Before, only the sending app did.
 - Phones still on 0.4.9 show "Update Secret Squirrel to open it", with some code under it, for files and calls. They keep the limit of 8, so update both sides before testing.
+
+See [SECURITY.md](SECURITY.md) for the open items and [docs/RELEASE-CHECKLIST.md](docs/RELEASE-CHECKLIST.md) for the release gates, including the 2027-12-31 TLS pin expiry.
 
 ## 0.4.9
 

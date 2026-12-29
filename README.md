@@ -17,8 +17,8 @@ Private, end-to-end encrypted messaging and calls for Android. One-to-one and gr
 - **Photos, files and voice notes**, up to 20 MB each. Each is locked on your phone first, and photos lose their location data.
 - **Voice and video calls with screen sharing**, one to one, encrypted from phone to phone. They need a normal internet connection, and can't call 000 or any phone number.
 - **Disappearing messages**, blocking, mute, app lock with a 6-digit PIN, and screenshot protection.
-- **Top Secret**, off by default: sends your messages and contact lookups through Tor, so our servers don't see your IP address. If Tor can't connect, messages wait rather than going out the normal way.
-- **Collecting carried messages.** If somebody with no signal gives their message to another phone, it reaches you once that phone finds internet. Phones that do the carrying are in test builds only.
+- **Top Secret**, off by default: sends your messages and contact lookups through Tor, so our servers don't see your IP address. If Tor can't connect (or the saved setting can't be read), messages wait rather than going out the normal way.
+- **Collecting carried messages.** If somebody with no signal gives their message to another phone, it reaches you once that phone finds internet. Carrying is in test builds only; collecting carried messages is in normal builds.
 - **Short one-to-one texts over a LoRa radio**, if both people have a Meshtastic or MeshCore radio of the same kind and have already started a chat.
 
 ## What doesn't work yet
@@ -42,8 +42,8 @@ Private, end-to-end encrypted messaging and calls for Android. One-to-one and gr
 
 - While a message is waiting, the server can see which handle sent it, which handle it's for, its size and the time. It can work out who is in a group the same way.
 - The server sees your IP address when you connect, unless Top Secret is on. It uses it to limit abuse and does not store it.
-- With Top Secret on, your network can tell you're using Tor, and the server still sees your handle and who your messages are for. Google's wake-ups and links you open in your browser don't go through Tor.
-- Carried messages are kept on the server by a label that changes daily, without names, for up to about 9 days.
+- With Top Secret on, your network can tell you're using Tor, and the server still sees your handle, who your messages are for, their size and the time. Google's wake-ups and links you open in your browser don't go through Tor.
+- Carried messages are kept on the server under a label that changes daily, derived from the two public fingerprints and the day (no names), for up to about 9 days. The relay can see the day and the ciphertext length; the label is not a secret.
 - In a call, each person's phone learns the other's IP address. **Hide my address in calls** sends calls through our relay instead.
 - Your handle and public key are listed in the directory so people can find you. Your name, phone and email are only searchable if you turn that on.
 - Google delivers the "you have a message" wake-up. It contains no message and no sender.
@@ -57,18 +57,20 @@ More: [security details](docs/SECURITY-DETAILS.md), [threat model](docs/THREAT_M
 
 Secret Squirrel 0.5.0 has **not** had an independent audit.
 
+The 0.5.0 review is a **static cryptographic and encryption review only**. It did not test runtime behaviour, the live relay, directory or call relay, and it does not cover the two 0.5.0 functional fixes (starting a chat when you already have one, and messages arriving out of order); those rest on our own regression tests and CI, not on an external review. Do not read it as a full audit or as verification of the whole app.
+
 The published assessments by the Mad Hatter Project, which is external to White Rabbit Project, are:
 
-- A static cryptographic and encryption review of **0.5.0 (32)** (29 December 2026): <https://secret.comsend.com.au/security-assessment/0.5.0-crypto/>. Standard, vetted cryptography; one high finding (the Top Secret Tor route could fail open after the release shrinker renamed a class) was rectified before release, one low design note was accepted; no unresolved cryptographic finding.
+- A **static cryptographic and encryption review of 0.5.0 (32)** (29 December 2026): <https://secret.comsend.com.au/security-assessment/0.5.0-crypto/>. It reviewed the 0.5.0 (32) APK built from commit `8b67798` (SHA-256 `a19fc3e406e01dd01d19e1a845253645eb87b799a83f8b9c4616c6b494090a6c`). The shipped 0.5.0 (32) build is commit `99ba454` (Play App Bundle SHA-256 `9ce79129ce01cd49ae40e8861e9ee386910f705d0da2541f95353d282b092b7e`; upload-signed release APK SHA-256 `cff3aa1220f34bb27e3d66bf9d0a0532eb856206ac1b2015d013dc31cfe26fad`), which adds photos/files/voice notes, calls/screen sharing and the Top Secret fix after the reviewed APK. The static review therefore does not cover the final release binary or those later additions; a follow-up delta review of them did not complete. Results on the reviewed build: standard, vetted cryptography; one high finding (the Top Secret Tor route could fail open after the release shrinker renamed a class) was rectified before release with a keep rule, fail-closed preference handling and a build-time APK dex check kept in CI; one low design note (the carried-parcel label is computable from public fingerprints) was accepted as a limit, not fixed. Two residuals remain open/accepted: replay-suppression ordering in native MLS (the review's check was incomplete) and carrier-layer authentication of the carried-parcel label. No unresolved cryptographic finding was confirmed.
 - A static review of **0.3.2 (15)**: <https://secret.comsend.com.au/security-assessment/>. It does not cover anything since, including group chats, files, calls, Top Secret and the current message storage, so please don't quote it for the current version.
 
-Our own review of part of 0.5.0 is [here](docs/AUDIT-0.5.0.md), and what we want audited is in the [audit scope](docs/AUDIT-SCOPE.md).
+Our own review of part of 0.5.0 is [here](docs/AUDIT-0.5.0.md), and what we want audited is in the [audit scope](docs/AUDIT-SCOPE.md). Open items from the 0.5.0 review are tracked in [SECURITY.md](SECURITY.md) and [CHANGELOG.md](CHANGELOG.md).
 
 Found a problem? See [SECURITY.md](SECURITY.md).
 
 ## What's next
 
-- An independent audit of the encryption, Tor and calls.
+- A completed external review of the 0.5.0 feature additions (files, calls) and the shipped build, then an independent audit of the encryption, Tor and calls.
 - Phones carrying messages for other people, in the normal app.
 - Group calls.
 - Sending abuse reports.
@@ -87,17 +89,20 @@ Requirements: JDK 17 or newer, Android SDK platform 36 and build-tools 36, and t
 
 `app/google-services.json` is **not** committed (it carries project-specific Firebase configuration). A clean public checkout and CI build without it: the Google Services plugin is applied only when that file is present, Firebase messaging registration is guarded, and the app falls back to periodic background sync. Release builds that need Play FCM push wakes supply `app/google-services.json` locally before building.
 
-The default Gradle build is the **local-only 0.2.8 preview** and excludes OpenMLS. The 0.4.x production messaging profile is selected with `-PssTorCandidate=true` (`-PssTorPlayInternal=true` for the production package id); CI's mandatory `production` job runs it on `main` with all candidate instrumentation.
+The default Gradle build is the **local-only 0.2.8 preview** and excludes OpenMLS. The 0.5.x production messaging profile is selected with `-PssTorCandidate=true` (`-PssTorPlayInternal=true` for the production package id); CI's mandatory `production` job runs it on `main` with all candidate instrumentation. CI also builds the minified release APK and runs `verify_apk.py` so a shrinker-renamed reflection target fails before release.
 
 ```bash
 # Default local-only preview
 ./gradlew testDebugUnitTest lintDebug assembleDebug
 
-# 0.4.x production messaging profile (same configuration as Play production)
+# 0.5.x production messaging profile (same configuration as Play production)
 # On a clean checkout first run: spike/openmls/scripts/build-android.sh
 python3 tools/ss-devtools/check.py --runs 2 --production
 ./gradlew -PssTorCandidate=true -PssTorPlayInternal=true :app:connectedDebugAndroidTest
 python3 tools/torrelay/verify_apk.py --mode play-internal --apk app/build/outputs/apk/debug/app-debug.apk
+# Minified release APK and build-time Top Secret dex check
+./gradlew -PssTorCandidate=true -PssTorPlayInternal=true :app:assembleRelease
+python3 tools/torrelay/verify_apk.py --mode play-internal --apk app/build/outputs/apk/release/app-release-unsigned.apk
 ```
 
 The OpenMLS/SQLCipher native library (`libss_mls.so`, arm64-v8a + x86_64) is rebuilt with vendored OpenSSL on Android:
@@ -118,6 +123,7 @@ SS_KS_PASS="$(cat /path/to/keystore-password)" \
 ## Documentation
 
 - [Changelog](CHANGELOG.md)
+- [Release checklist](docs/RELEASE-CHECKLIST.md)
 - [Security details](docs/SECURITY-DETAILS.md), [threat model](docs/THREAT_MODEL.md) and [security policy](SECURITY.md)
 - [Privacy policy](PRIVACY.md) and [terms](TERMS.md)
 - [Product specification](docs/SPEC.md), [screens](docs/UI-UX-SPEC.md) and [brand](docs/BRAND-AND-ASSETS.md)
