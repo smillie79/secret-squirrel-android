@@ -124,7 +124,7 @@ internal class InternetRelayClient(
             MlsEnvelope.KIND_COMMIT,
             MlsEnvelope.KIND_PROPOSAL
         )
-        private const val USER_AGENT = "SecretSquirrel/0.6.1 (Android)"
+        private const val USER_AGENT = "SecretSquirrel/0.6.2 (Android)"
 
         /** A box answers a waiting phone within 50 seconds even if nothing happened. */
         private const val WAIT_READ_MS = 65_000

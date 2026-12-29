@@ -2,6 +2,10 @@
 
 What changed in each version, newest first. For what the app does today, see the [README](README.md).
 
+## 0.6.2
+
+- **Encryption library housekeeping.** Three small building blocks are updated: `base64` 0.23.1, `sha2` 0.11.3 and `thiserror` 2.0.24. Nothing changes in how messages are encrypted. Chats made with the old library were checked to open with the new one.
+
 ## 0.6.1
 
 - **Town-box messages for people the main relay does not know yet are kept, and do not hold up anyone else.** A message or file a town box accepted is still delivered later when the main relay returns 401, `recipient_unavailable` or `not_registered` (a 403 refusal is not retried). A message to someone the main relay has not seen yet is asked about once per sync and kept, while other waiting messages keep going. Tests: `AllDoorsTest`.
