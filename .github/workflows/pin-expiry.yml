@@ -1,0 +1,14 @@
+name: Relay pin expiry
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '35 22 * * 0'
+permissions:
+  contents: read
+jobs:
+  expiry:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compare both deadlines and allow time for Play updates
+        run: python3 scripts/pin_expiry.py
