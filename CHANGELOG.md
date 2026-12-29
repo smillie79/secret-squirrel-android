@@ -2,6 +2,10 @@
 
 What changed in each version, newest first. For what the app does today, see the [README](README.md).
 
+## 0.6.1
+
+- **Town-box messages for people the main relay does not know yet are kept, and do not hold up anyone else.** A message or file a town box accepted is still delivered later when the main relay returns 401, `recipient_unavailable` or `not_registered` (a 403 refusal is not retried). A message to someone the main relay has not seen yet is asked about once per sync and kept, while other waiting messages keep going. Tests: `AllDoorsTest`.
+
 ## 0.6.0
 
 - **Town boxes.** A community can run its own small relay on a router, and people on its Wi-Fi can message, send photos and call with no internet. Join by QR code. See [docs/TOWN-BOX.md](docs/TOWN-BOX.md). Needs testing on real phones and a real router.
