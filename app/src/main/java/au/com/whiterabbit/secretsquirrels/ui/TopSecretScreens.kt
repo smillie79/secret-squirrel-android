@@ -13,7 +13,7 @@ import au.com.whiterabbit.secretsquirrels.transport.TopSecretBridge
 internal fun MainActivity.renderTopSecret(): LinearLayout {
     val available = TopSecretBridge.available
     val enabled = TopSecretBridge.isEnabled(this)
-    if (available && enabled) TopSecretBridge.start(this)
+    if (available && enabled && !TopSecretBridge.saveFailed) TopSecretBridge.start(this)
     TopSecretBridge.onChanged = { if (current == Dest.TopSecret) render() }
     return screenScaffold("Top Secret") { col ->
         col.addView(Ui.body(
@@ -31,10 +31,19 @@ internal fun MainActivity.renderTopSecret(): LinearLayout {
         ).apply { setPadding(0, dp(6), 0, dp(10)) })
 
         if (!available) {
-            col.addView(Ui.muted(this, "Top Secret is not available in this build.", 13f))
+            col.addView(Ui.muted(this, if (TopSecretBridge.missingRequiredClient)
+                "Tor could not load. Relay and directory connections are blocked. Update the app and restart it."
+            else "Top Secret is not available in this build.", 13f))
             return@screenScaffold
         }
 
+        if (TopSecretBridge.saveFailed) {
+            col.addView(Ui.body(this, "Could not save your choice. New relay connections are paused. Retry before closing the app.", 14f))
+            col.addView(Ui.primaryButton(this, "Retry with Tor on") {
+                TopSecretBridge.setEnabled(this, true)
+                render()
+            })
+        }
         val consent = Ui.card(this, 8)
         consent.addView(settingSwitchRow(
             "Top Secret (embedded Tor)",
@@ -46,6 +55,7 @@ internal fun MainActivity.renderTopSecret(): LinearLayout {
         })
         col.addView(consent)
 
+        if (TopSecretBridge.saveFailed) return@screenScaffold
         val status = Ui.card(this, 14)
         status.addView(Ui.heading(this, "Status", 16f))
         status.addView(Ui.body(this, TopSecretBridge.status(this), 14f).apply { setPadding(0, dp(4), 0, 0) })
@@ -55,6 +65,7 @@ internal fun MainActivity.renderTopSecret(): LinearLayout {
 
 /** Label used on the Settings row that opens the Top Secret screen. */
 internal fun MainActivity.topSecretSettingsValue(): String = when {
+    TopSecretBridge.missingRequiredClient || TopSecretBridge.saveFailed -> "Blocked"
     !TopSecretBridge.available -> "Unavailable"
     !TopSecretBridge.isEnabled(this) -> "Off"
     else -> TopSecretBridge.phase(this).lowercase().replaceFirstChar { it.uppercase() }

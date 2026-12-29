@@ -1,6 +1,7 @@
 package au.com.whiterabbit.secretsquirrels.transport
 
 import android.content.Context
+import au.com.whiterabbit.secretsquirrels.BuildConfig
 
 /**
  * Production seam for the Top Secret (embedded Tor) mode — 0.3.4.
@@ -12,7 +13,7 @@ import android.content.Context
 interface TopSecretTransport {
     var onChanged: (() -> Unit)?
     fun isEnabled(context: Context): Boolean
-    fun setEnabled(context: Context, enabled: Boolean)
+    fun setEnabled(context: Context, enabled: Boolean): Boolean
     fun start(context: Context)
     fun stop(context: Context)
     fun status(context: Context): String
@@ -37,24 +38,26 @@ object TopSecretBridge {
     val available: Boolean
         get() = implementation != null
 
+    private val gate = TorGate(expected = BuildConfig.EXPECT_TOR, present = implementation != null)
+
+    /** Tor should be in this build and is not, so relay and directory connections stay blocked. */
+    val missingRequiredClient: Boolean
+        get() = gate.missing
+
+    val saveFailed: Boolean
+        get() = gate.saveFailed
+
     var onChanged: (() -> Unit)?
         get() = implementation?.onChanged
         set(value) {
             implementation?.onChanged = value
         }
 
-    fun isEnabled(context: Context): Boolean {
-        // Builds without the Tor implementation simply do not have Top Secret (the switch
-        // shows as unavailable). If the implementation exists but its saved preference
-        // cannot be read, treat Top Secret as on: a preference error must never fall back
-        // to a direct connection.
-        val impl = implementation ?: return false
-        return runCatching { impl.isEnabled(context) }.getOrDefault(true)
-    }
+    fun isEnabled(context: Context): Boolean = gate.isOn { requireNotNull(implementation).isEnabled(context) }
 
-    fun setEnabled(context: Context, enabled: Boolean) {
-        runCatching { implementation?.setEnabled(context, enabled) }
-    }
+    /** False if the choice could not be saved. Nothing new connects until one is. */
+    fun setEnabled(context: Context, enabled: Boolean): Boolean =
+        gate.save { requireNotNull(implementation).setEnabled(context, enabled) }
 
     fun start(context: Context) {
         runCatching { implementation?.start(context) }
@@ -68,7 +71,7 @@ object TopSecretBridge {
         runCatching { implementation?.status(context) }.getOrNull()
             ?: "Top Secret is not available in this build."
 
-    fun tunnelPort(): Int = runCatching { implementation?.tunnelPort() }.getOrNull() ?: 0
+    fun tunnelPort(): Int = gate.port { requireNotNull(implementation).tunnelPort() }
 
     fun phase(context: Context): String =
         runCatching { implementation?.phase(context) }.getOrNull() ?: "UNAVAILABLE"
