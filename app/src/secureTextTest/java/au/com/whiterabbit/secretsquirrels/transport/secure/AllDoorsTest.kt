@@ -14,6 +14,7 @@ class AllDoorsTest {
     private class Door(private val name: String) : RelayApi {
         var up = true
         var refuse: Int? = null
+        var refuseWhy = "refused"
         var knocks = 0
         val post = ArrayList<RelayEnvelopeRow>()
         val parts = HashMap<String, ByteArray>()
@@ -24,7 +25,7 @@ class AllDoorsTest {
         private fun knock() {
             knocks++
             if (!up) throw IOException("$name is out of reach")
-            refuse?.let { throw RelayHttpException(it, "refused") }
+            refuse?.let { throw RelayHttpException(it, refuseWhy) }
         }
 
         override fun health(handle: String) = knock()
@@ -257,6 +258,19 @@ class AllDoorsTest {
         main.up = true
         doors.inbox("#son")
         assertTrue(main.post.isEmpty())
+        assertTrue(shelf.owed.isEmpty())
+    }
+
+    @Test
+    fun whatTheTownTookIsOwedUntilTheRecipientReachesMain() {
+        main.refuse = 404
+        main.refuseWhy = "recipient_unavailable"
+        doors.send("#son", "#mum", "application", "a")
+        assertEquals(1, shelf.owed.size)
+        assertEquals(emptyList<String>(), main.texts())
+        main.refuse = null
+        doors.inbox("#son")
+        assertEquals(listOf("a"), main.texts())
         assertTrue(shelf.owed.isEmpty())
     }
 }
