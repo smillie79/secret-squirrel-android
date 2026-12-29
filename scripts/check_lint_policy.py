@@ -6,6 +6,7 @@ import argparse
 import json
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,12 +49,16 @@ def main() -> int:
         failures.append("Lint summary missing or inconsistent with individual findings")
     for failure in failures:
         print(f"::error::{profile} lint: {failure}", file=sys.stderr)
+    by_id = Counter(match[1] if match else "unknown" for match in ids)
+    listing = ", ".join(f"{name} {count}" for name, count in sorted(by_id.items()))
+    print(f"::notice::{profile} lint counts: {listing or 'none'}", file=sys.stderr)
     report = {
         "profile": profile,
         "schema": "secret-squirrel-lint-policy-report-v1",
         "errors": len(error_lines),
         "warnings": len(warning_lines),
         "issue_ids": issue_ids,
+        "issue_counts": dict(sorted(by_id.items())),
         "unreviewed_issue_ids": unreviewed,
         "documented_warning_count": documented,
         "status": "PASS" if not failures else "FAIL",
