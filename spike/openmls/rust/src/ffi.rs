@@ -283,6 +283,12 @@ impl MlsFfiClient {
             .into())
     }
 
+    /// Call once everything opened so far has been saved by the app.
+    pub fn forget_opened(&self) -> Result<(), FfiError> {
+        let mut client = lock(self.inner.lock())?;
+        Ok(client.forget_opened()?)
+    }
+
     /// Newest private chat with this handle, or null.
     pub fn direct_group_for(&self, handle: String) -> Result<Option<String>, FfiError> {
         let client = lock(self.inner.lock())?;

@@ -19,7 +19,7 @@ use openmls_rust_crypto::RustCrypto;
 use openmls_sqlite_storage::{Codec, SqliteStorageProvider};
 use openmls_traits::storage::CURRENT_VERSION as STORAGE_VERSION;
 use openmls_traits::OpenMlsProvider;
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use sha2::{Digest, Sha256, Sha512};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
@@ -242,6 +242,18 @@ pub struct MembershipChange {
     pub epoch: u64,
     pub commit: Vec<u8>,
     pub welcome: Vec<u8>,
+}
+
+/// The message being opened, kept until the app has saved it.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct OpenedMessage {
+    print: String,
+    group_id: String,
+    epoch: u64,
+    kind: String,
+    plaintext: Vec<u8>,
+    sender_handle: String,
+    sender_fingerprint: String,
 }
 
 /// Result of processing one incoming MLS message.
@@ -1293,7 +1305,78 @@ impl MlsClient {
         if expected.handle.is_empty() {
             return Err(SpikeError::Input("missing sender handle".into()));
         }
-        self.with_mutation(|client| client.process_incoming_inner(ciphertext, Some(&expected)))
+        let print = hex::encode(Sha256::digest(ciphertext));
+        if let Some(opened) = self.opened_before(&print)? {
+            expected.check(
+                &opened.sender_handle,
+                &opened.sender_fingerprint,
+                opened.kind == "welcome",
+            )?;
+            return Ok(opened);
+        }
+        self.with_mutation(|client| {
+            let opened = client.process_incoming_inner(ciphertext, Some(&expected))?;
+            client.keep_opened(&print, &opened)?;
+            Ok(opened)
+        })
+    }
+
+    /// Opening a message uses up its key. If the phone stops before the app has saved the
+    /// words, they could never be read again. So the one message being opened is kept, in
+    /// the same transaction that uses the key, until `forget_opened`.
+    fn keep_opened(&self, print: &str, opened: &ProcessResult) -> Result<(), SpikeError> {
+        let row = OpenedMessage {
+            print: print.into(),
+            group_id: opened.group_id.clone(),
+            epoch: opened.epoch,
+            kind: opened.kind.clone(),
+            plaintext: opened.plaintext.clone(),
+            sender_handle: opened.sender_handle.clone(),
+            sender_fingerprint: opened.sender_fingerprint.clone(),
+        };
+        let value = serde_json::to_vec(&row).map_err(codec_err)?;
+        self.conn
+            .execute(
+                "INSERT INTO ss_mls_meta(key, value) VALUES('opened', ?1) \
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                [value],
+            )
+            .map_err(db_err)?;
+        Ok(())
+    }
+
+    fn opened_before(&self, print: &str) -> Result<Option<ProcessResult>, SpikeError> {
+        let value: Option<Vec<u8>> = self
+            .conn
+            .query_row(
+                "SELECT value FROM ss_mls_meta WHERE key = 'opened'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(db_err)?;
+        let Some(value) = value else { return Ok(None) };
+        let row: OpenedMessage = serde_json::from_slice(&value).map_err(codec_err)?;
+        if row.print != print {
+            return Ok(None);
+        }
+        Ok(Some(ProcessResult {
+            group_id: row.group_id,
+            epoch: row.epoch,
+            kind: row.kind,
+            plaintext: row.plaintext,
+            sender_handle: row.sender_handle,
+            sender_fingerprint: row.sender_fingerprint,
+        }))
+    }
+
+    /// The app has saved everything it opened, so nothing needs keeping here.
+    pub fn forget_opened(&mut self) -> Result<(), SpikeError> {
+        self.ensure_healthy()?;
+        self.conn
+            .execute("DELETE FROM ss_mls_meta WHERE key = 'opened'", [])
+            .map_err(db_err)?;
+        Ok(())
     }
 
     /// Newest private (two-person) chat with this handle: the one to send on. Older
@@ -2469,6 +2552,56 @@ mod storage_rollback_tests {
         let start = alice.create_group(&bob_kp).unwrap();
         bob.join_group(&start.welcome, alice.identity()).unwrap();
         (alice, bob, start.group_id)
+    }
+
+    #[test]
+    fn a_message_opened_as_the_phone_died_is_not_lost_and_repeats_are_refused() {
+        let path = std::env::temp_dir().join(format!("ss-opened-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let path = path.to_str().unwrap();
+        let key = [7u8; 32];
+        let mut ann = MlsClient::new("#ann").unwrap();
+        let mut bob = MlsClient::create_db(path, &key, "#bob").unwrap();
+        let g = ann.create_group(&bob.create_key_package().unwrap()).unwrap();
+        let ann_fp = ann.identity().fingerprint.clone();
+        bob.process_incoming_from(&g.welcome, "#ann", &ann_fp).unwrap();
+        bob.forget_opened().unwrap();
+        let first = ann.encrypt_for(&g.group_id, b"come and get me").unwrap();
+        let second = ann.encrypt_for(&g.group_id, b"creek is up").unwrap();
+
+        // Somebody else's name on it is refused, and does not use up the key.
+        assert!(bob.process_incoming_from(&first, "#eve", &ann_fp).is_err());
+        assert!(bob.process_incoming_from(&first, "#ann", &"0".repeat(64)).is_err());
+
+        // Opened, and then the phone dies before the app can save the words.
+        let opened = bob.process_incoming_from(&first, "#ann", &ann_fp).unwrap();
+        assert_eq!(opened.plaintext, b"come and get me");
+        drop(bob);
+        let mut bob = MlsClient::open_db(path, &key).unwrap();
+        assert!(bob.process_incoming_from(&first, "#eve", &ann_fp).is_err());
+        let again = bob.process_incoming_from(&first, "#ann", &ann_fp).unwrap();
+        assert_eq!(again.plaintext, b"come and get me");
+
+        // Saved. From here a repeat is refused, straight away, later and after a restart.
+        bob.forget_opened().unwrap();
+        assert!(bob.process_incoming_from(&first, "#ann", &ann_fp).is_err());
+        assert_eq!(
+            bob.process_incoming_from(&second, "#ann", &ann_fp).unwrap().plaintext,
+            b"creek is up"
+        );
+        bob.forget_opened().unwrap();
+        drop(bob);
+        let mut bob = MlsClient::open_db(path, &key).unwrap();
+        for repeat in [&first, &second] {
+            assert!(bob.process_incoming_from(repeat, "#ann", &ann_fp).is_err());
+        }
+        let third = ann.encrypt_for(&g.group_id, b"still here").unwrap();
+        assert_eq!(
+            bob.process_incoming_from(&third, "#ann", &ann_fp).unwrap().plaintext,
+            b"still here"
+        );
+        drop(bob);
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]
