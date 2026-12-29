@@ -6,6 +6,10 @@ updates:
       interval: weekly
       day: monday
     open-pull-requests-limit: 5
+    ignore:
+      # 1.19 and later need compileSdk 37. Remove this when the app moves to it.
+      - dependency-name: "androidx.core:core-ktx"
+        versions: [">=1.19.0"]
     groups:
       androidx:
         patterns:
