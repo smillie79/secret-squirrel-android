@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.ViewGroup
 import androidx.core.content.ContextCompat
 import au.com.whiterabbit.secretsquirrels.messaging.MessageBody
@@ -34,9 +35,17 @@ data class CallControls(
  * Everything runs on the main thread except the network, which has a thread of its own.
  */
 object Calls {
-    private const val POLL_MS = 3_000L
+    // A check is one small request, so this asks no more of the relay than 3 s used to.
+    private const val POLL_MS = 1_500L
     private val main = Handler(Looper.getMainLooper())
     private val network = Executors.newSingleThreadExecutor()
+    private val polls = CallPollQueue(network)
+
+    // A thread of its own, so finding the call relay never waits behind a message.
+    private val lookups = Executors.newSingleThreadExecutor()
+    private val relayDetails = CallRelayDetails(SystemClock::elapsedRealtime, SecureTextBridge::callServers)
+    private var preparedFor: String? = null
+    internal val actions = CallActions()
     private val random = SecureRandom()
 
     // Only ever the application context.
@@ -96,7 +105,7 @@ object Calls {
         names[peer.lowercase()] = name
         problem = ""
         controls = CallControls(camera = video && allowed(Manifest.permission.CAMERA))
-        return engine.start(peer, video)
+        return setupTrace("SS.dial") { engine.start(peer, video) }
     }
 
     /** Safe to call from any thread, and more than once with the same message. */
@@ -111,9 +120,10 @@ object Calls {
     }
 
     fun answer() {
+        if (engine.call?.phase != CallPhase.RINGING) return
         problem = ""
         controls = CallControls(camera = engine.call?.video == true && allowed(Manifest.permission.CAMERA))
-        engine.answer()
+        setupTrace("SS.answer") { engine.answer() }
     }
 
     fun hangUp() = engine.hangUp()
@@ -201,9 +211,11 @@ object Calls {
         network.execute {
             val config = SecureSyncConfigStore.load(context) ?: return@execute
             val fingerprint = config.peers.firstOrNull { it.first.equals(peer, ignoreCase = true) }?.second.orEmpty()
-            val queued = SecureTextBridge.queueText(context, config.handle, peer, fingerprint, MessageBody.call(signal))
+            val queued = setupTrace("SS.queueSignal") {
+                SecureTextBridge.queueText(context, config.handle, peer, fingerprint, MessageBody.call(signal))
+            }
             if (queued.ok) {
-                SecureBackgroundSync.syncForCall(context)
+                setupTrace("SS.flushSignal") { SecureBackgroundSync.sendForCall(context, config.handle) }
             } else if (signal.step == CallSignal.Step.OFFER) {
                 main.post {
                     if (engine.call?.id == signal.callId) {
@@ -213,6 +225,8 @@ object Calls {
                 }
             }
         }
+        // FIFO: release periodic polls only after the signal has its place.
+        polls.enqueued(signal.callId, signal.step)
     }
 
     /** Push wakes are quick but not certain, so also look while something is about to happen. */
@@ -221,13 +235,15 @@ object Calls {
             val phase = engine.call?.phase ?: return
             val context = app ?: return
             if (phase == CallPhase.CONNECTED) return
-            network.execute { SecureBackgroundSync.syncForCall(context) }
+            polls.request { setupTrace("SS.poll") { SecureBackgroundSync.syncForCall(context) } }
             main.postDelayed(this, POLL_MS)
         }
     }
 
     private fun changed(info: CallInfo?) {
         val context = app ?: return
+        actions.follow(info)
+        polls.phaseChanged(info)
         main.removeCallbacks(poll)
         if (info == null) {
             media = null
@@ -236,13 +252,28 @@ object Calls {
             audio = null
             CallService.stop(context)
         } else {
+            if (info.phase == CallPhase.RINGING) prepare(context, info.id)
             if (info.phase != CallPhase.RINGING && audio == null) {
                 audio = CallAudio(context).also { it.begin(info.video) }
             }
             if (info.phase != CallPhase.CONNECTED) main.postDelayed(poll, POLL_MS)
-            CallService.show(context, info)
+            when (info.phase) {
+                CallPhase.RINGING -> setupTrace("SS.ringRequested") { CallService.show(context, info) }
+                CallPhase.CONNECTED -> setupTrace("SS.connected") { CallService.show(context, info) }
+                else -> CallService.show(context, info)
+            }
         }
         onScreenChange?.invoke()
+    }
+
+    /**
+     * Asks our own relay how to reach the call relay while the phone is still ringing. The
+     * caller learns nothing from it, and nothing is opened until the call is answered.
+     */
+    private fun prepare(context: Context, callId: String) {
+        if (preparedFor == callId) return
+        preparedFor = callId
+        lookups.execute { SecureSyncConfigStore.load(context)?.let { relayDetails.get(it.handle) } }
     }
 
     private fun finished(result: FinishedCall) {
@@ -269,7 +300,7 @@ object Calls {
 
         init {
             val context = requireNotNull(app)
-            network.execute {
+            lookups.execute {
                 // The saved settings say whether calls must stay on the relay ("Hide my
                 // address in calls"). If they cannot be read, do not guess: a call must
                 // never go direct because a settings read failed.
@@ -283,7 +314,7 @@ object Calls {
                     }
                     return@execute
                 }
-                val servers = SecureTextBridge.callServers(config.handle) ?: CallServers()
+                val servers = setupTrace("SS.callServers") { relayDetails.get(config.handle) } ?: CallServers()
                 val relayOnly = config.hideCallAddress
                 main.post { open(context, video, servers, relayOnly) }
             }

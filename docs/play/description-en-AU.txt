@@ -10,7 +10,10 @@ CHAT AND SHARE
 • Up to 32 encrypted chats per identity.
 • Encrypted photos, files and voice notes up to 20 MB each.
 • One-to-one voice and video calls with screen sharing.
-• Disappearing messages, app lock and screenshot protection.
+• Disappearing messages, blocking, mute, app lock and screenshot protection.
+
+FIND PEOPLE YOUR WAY
+Add people by #handle, invite link or QR code, and compare safety numbers to check you are talking to the right person. Friends only is on by default: people you have not added or invited cannot start a chat or call with you. Optionally let people find you by display name, or answer nearby searches on the same Wi-Fi. Both discovery switches are off by default, and nearby shares your details only after you approve a specific request.
 
 CHOOSE HOW YOU CONNECT
 Top Secret is optional. It routes relay and directory connections through built-in Tor. While Tor connects, internet messages wait. Google notification wake-ups and external browser links use separate connections. Calls are unavailable in Top Secret mode.

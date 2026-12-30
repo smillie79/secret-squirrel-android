@@ -162,7 +162,7 @@ class CallService : Service() {
         private fun hangUpIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(
             context,
             2,
-            Intent(context, HangUpReceiver::class.java),
+            Intent(context, HangUpReceiver::class.java).setIdentifier(Calls.actions.token),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
@@ -210,5 +210,7 @@ class CallService : Service() {
 
 /** The Decline and Hang up buttons on the notification. */
 class HangUpReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) = Calls.hangUp()
+    override fun onReceive(context: Context, intent: Intent) {
+        if (Calls.actions.accepts(intent.identifier)) Calls.hangUp()
+    }
 }
