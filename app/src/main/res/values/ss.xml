@@ -2,13 +2,18 @@
 <color name="ss_honey">#FFDA95</color>
 <color name="ss_icon_bg">#FAF8F2</color>
 <color name="ss_action">#FFBA66</color>
-<color name="ss_background">#FAF9F5</color>
-<color name="ss_text">#122E32</color>
-<color name="ss_secondary">#506468</color>
-<color name="ss_incoming">#E8EEEB</color>
-<color name="ss_outgoing">#006859</color>
+<color name="ss_background">#F4F8F7</color>
+<color name="ss_text">#102C30</color>
+<color name="ss_secondary">#51686D</color>
+<color name="ss_incoming">#E4EEEC</color>
+<color name="ss_outgoing">#006D60</color>
 <color name="ss_on_outgoing">#FFFFFF</color>
-<color name="ss_warning">#A63A00</color>
+<color name="ss_warning">#983810</color>
 <dimen name="ss_message">18sp</dimen>
 <dimen name="ss_time">13sp</dimen>
+<color name="ss_surface">#FFFFFF</color>
+<color name="ss_line">#DCE8E5</color>
+<color name="ss_mint">#D2F3E9</color>
+<color name="ss_apricot">#FFE9CD</color>
+<color name="ss_alert">#FFF0E4</color>
 </resources>
