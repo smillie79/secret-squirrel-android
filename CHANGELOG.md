@@ -2,6 +2,10 @@
 
 What changed in each version, newest first. For what the app does today, see the [README](README.md).
 
+## Unreleased
+
+- **A ringback tone while calling.** While your phone is ringing the other person you hear the ringback tone (400 Hz for 0.4 seconds, then a 0.2 second gap); it stops as soon as the call is answered, declined or given up.
+
 ## 0.6.5
 
 - **Calls ring and connect sooner.**
