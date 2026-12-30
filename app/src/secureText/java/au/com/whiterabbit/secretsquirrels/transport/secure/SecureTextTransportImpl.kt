@@ -58,6 +58,7 @@ internal class SecureTextTransportImpl(
         private const val MAX_EARLY_PAIRS_PER_PASS = 8
         private const val RESERVED_CHAT_SLOTS = 4
         private const val HAND_IN_BATCHES = 10
+        private const val MAX_LOOKED_AT = 500
         private const val NO_CARRY_DOOR_RETRY_MS = 60 * 60_000L
         private val FINGERPRINT = Regex("[0-9a-f]{64}")
         private val HANDLE = Regex("^#[a-z0-9]{4,32}$")
@@ -482,11 +483,41 @@ internal class SecureTextTransportImpl(
         }
     }
 
+    override fun sendWaiting(context: Context, handle: String): Boolean {
+        val normalized = normalizedHandle(handle) ?: return false
+        SecureTextLoRaBridge.install()
+        synchronized(lock) {
+            val session = try {
+                open(context, normalized)
+            } catch (_: Exception) {
+                return false
+            }
+            return try {
+                flushOutbox(session, normalized, context)
+                true
+            } catch (_: Exception) {
+                false
+            } finally {
+                session.close()
+            }
+        }
+    }
+
+    /** Envelopes a quick look has already reported, so one that never clears is reported once. */
+    private val lookedAt = LinkedHashSet<String>()
+
+    private fun firstLook(rows: List<RelayEnvelopeRow>): Boolean {
+        val anyNew = rows.map { lookedAt.add(it.id) }.any { it }
+        while (lookedAt.size > MAX_LOOKED_AT) lookedAt.remove(lookedAt.first())
+        return anyNew
+    }
+
     override fun sync(
         context: Context,
         handle: String,
         readReceiptsEnabled: Boolean,
-        peers: List<SecureTextPeer>
+        peers: List<SecureTextPeer>,
+        quick: Boolean
     ): SecureTextSyncResult {
         val normalized = normalizedHandle(handle)
             ?: return SecureTextSyncResult(false, message = "Invalid Secret Squirrel handle.")
@@ -510,6 +541,7 @@ internal class SecureTextTransportImpl(
                 var outboundSent = 0
                 var pendingAcks = 0
                 val acceptedIds = HashSet<String>()
+                val newMessageIds = HashSet<String>()
                 val groupEvents = ArrayList<SecureTextGroupEvent>()
 
                 // Current direct-chat MLS leaves are authoritative for paired contacts.
@@ -571,9 +603,9 @@ internal class SecureTextTransportImpl(
                     )
                     relay.keysWaiting()?.let { shelf(context, normalized).counted(it) }
                 }
-                topUpKeyPackages(context, session, normalized)
+                if (!quick) topUpKeyPackages(context, session, normalized)
                 val online = syncError == null
-                val collected = if (online) {
+                val collected = if (online && !quick) {
                     collectFromRelay(normalized, directPeerFingerprints)
                 } else {
                     emptyList()
@@ -661,7 +693,8 @@ internal class SecureTextTransportImpl(
                         val consumedIds = incoming
                             .map { it.second.id }
                             .filter { it !in rejectedIds }
-                        acceptedIds.addAll(drained.messages.map { it.envelopeId })
+                        newMessageIds.addAll(drained.messages.map { it.envelopeId })
+                        acceptedIds.addAll(newMessageIds)
                         acceptedIds.addAll(drained.alreadyDelivered)
                         acceptedIds.addAll(drained.receipts.map { it.envelopeId })
                         // Commit/Proposal/Welcome rows are consumed by drainInbox without a
@@ -728,6 +761,9 @@ internal class SecureTextTransportImpl(
                     }
                     try {
                         for ((row, envelope) in incoming) {
+                            // After a quick look the full sync confirms the messages, so a call
+                            // rings first. Everything else is confirmed now, as always.
+                            if (quick && envelope.id in newMessageIds) continue
                             if (envelope.id in acceptedIds) {
                                 relay.ack(normalized, row.id)
                             }
@@ -736,7 +772,7 @@ internal class SecureTextTransportImpl(
                         pendingAcks++
                     }
                 }
-                try {
+                if (!quick) try {
                     StrangerPost.toLetGo(relayRows) { it in allowed }
                         .forEach { relay.ack(normalized, it) }
                 } catch (_: Exception) {
@@ -745,7 +781,7 @@ internal class SecureTextTransportImpl(
                 runCatching { session.pruneReplacedDirectChats() }
                 // The owner confirms pending departures/other proposals on every sync,
                 // including background wakeups and recovery from an earlier lost event.
-                if (autoCommitProposals) {
+                if (autoCommitProposals && !quick) {
                     runCatching {
                         for (event in commitPendingOwnedGroups(session, normalized)) {
                             groupEvents.add(
@@ -782,14 +818,14 @@ internal class SecureTextTransportImpl(
                 } catch (_: Exception) {
                     // Pending UI import is best-effort; the encrypted ledger remains intact.
                 }
-                try {
+                if (!quick) try {
                     outboundSent = flushOutbox(session, normalized, context)
                 } catch (_: Exception) {
                     if (syncError == null) {
                         syncError = "Messages are queued on this phone. Delivery could not be confirmed yet."
                     }
                 }
-                if (online) handInCarried(context, session, normalized, directPeerFingerprints)
+                if (online && !quick) handInCarried(context, session, normalized, directPeerFingerprints)
                 val uniquePaired = paired.distinctBy { it.handle.lowercase() to it.fingerprint }
                 val statuses = session.messageStatuses().map {
                     SecureTextStatus(it.envelopeId, stateName(it.state))
@@ -810,7 +846,8 @@ internal class SecureTextTransportImpl(
                     rejectedCount = rejected,
                     outboundSent = outboundSent,
                     message = message,
-                    groupEvents = groupEvents
+                    groupEvents = groupEvents,
+                    unconfirmed = quick && firstLook(relayRows)
                 )
             } finally {
                 session.close()

@@ -646,20 +646,20 @@ internal fun MainActivity.messageView(m: Message): View {
     }
 
 internal fun MainActivity.showAttachMenu(chatId: String) {
-        val options = arrayOf("Photo or video from gallery", "Take photo", "File", "Voice note")
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Attach")
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> launchPicker(chatId, imagesOnly = true)
-                    1 -> launchCamera(chatId)
-                    2 -> launchPicker(chatId, imagesOnly = false)
-                    3 -> startVoiceFlow(chatId)
-                }
+        showAuroraChoices("Attach", listOf(
+            AuroraChoice("Photo or video", "Choose from gallery", R.drawable.ss_video, CharacterStyle.VIX) {
+                launchPicker(chatId, imagesOnly = true)
+            },
+            AuroraChoice("Take photo", "Open camera", R.drawable.ss_camera, CharacterStyle.PIP) {
+                launchCamera(chatId)
+            },
+            AuroraChoice("File", "Browse files on this device", R.drawable.ss_attach, CharacterStyle.PROFESSOR) {
+                launchPicker(chatId, imagesOnly = false)
+            },
+            AuroraChoice("Voice note", "Record up to 5 minutes", R.drawable.ss_mic, CharacterStyle.CHATTER) {
+                startVoiceFlow(chatId)
             }
-            .setNegativeButton("Cancel", null)
-            .create()
-        Ui.secureDialog(this, dialog)
+        ))
     }
 
 internal fun MainActivity.launchPicker(chatId: String, imagesOnly: Boolean) {
@@ -762,7 +762,7 @@ internal fun MainActivity.startRecording(chatId: String) {
             rec.start()
             recorder = rec
             recordChatId = chatId
-            recordStartedAt = System.currentTimeMillis()
+            recordStartedAt = android.os.SystemClock.elapsedRealtime()
             uiHandler.post(recordTicker)
             navigate(Dest.VoiceRecorder(chatId))
         } catch (e: Exception) {
@@ -774,10 +774,12 @@ internal fun MainActivity.startRecording(chatId: String) {
 internal fun MainActivity.stopRecording(send: Boolean) {
         val rec = recorder
         val chatId = recordChatId
-        val duration = ((System.currentTimeMillis() - recordStartedAt) / 1000L).toInt().coerceIn(0, 300)
+        val duration = ((android.os.SystemClock.elapsedRealtime() - recordStartedAt) / 1000L).toInt().coerceIn(0, 300)
         recorder = null
         recordChatId = null
         recordStartedAt = 0L
+        recordMeter = null
+        recordDurationView = null
         uiHandler.removeCallbacks(recordTicker)
         try {
             rec?.stop()
@@ -832,6 +834,8 @@ internal fun MainActivity.abortRecordingSilently() {
         finishRecordingPipe()
         recordChatId = null
         recordStartedAt = 0L
+        recordMeter = null
+        recordDurationView = null
     }
 
     /**
@@ -893,6 +897,11 @@ internal fun MainActivity.renderVoiceRecorder(chatId: String): LinearLayout {
         }
         recordDurationView = timer
         col.addView(timer)
+        recordMeter = if (Appearance.current(this) == Appearance.FULL) {
+            VoiceMeter(this).also { col.addView(it, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(58)
+            ).apply { bottomMargin = dp(12) }) }
+        } else null
         col.addView(Ui.muted(this, "Up to 5 minutes. Your voice note is encrypted on this phone before sending.", 13f).apply {
             gravity = Gravity.CENTER_HORIZONTAL
         })

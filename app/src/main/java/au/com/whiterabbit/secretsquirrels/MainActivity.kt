@@ -161,11 +161,15 @@ class MainActivity : AppCompatActivity() {
     internal var recordChatId: String? = null
     internal var recordStartedAt = 0L
     internal var recordDurationView: TextView? = null
+    internal var recordMeter: au.com.whiterabbit.secretsquirrels.ui.VoiceMeter? = null
     internal val recordTicker = object : Runnable {
         override fun run() {
             val started = recordStartedAt
             if (started <= 0L || recorder == null) return
-            val elapsed = ((System.currentTimeMillis() - started) / 1000L).toInt().coerceAtMost(300)
+            val elapsed = ((android.os.SystemClock.elapsedRealtime() - started) / 1000L).toInt().coerceIn(0, 300)
+            recordMeter?.let { meter ->
+                meter.sample(runCatching { recorder?.maxAmplitude ?: 0 }.getOrDefault(0))
+            }
             recordDurationView?.text = Formatting.duration(elapsed)
             uiHandler.postDelayed(this, 250L)
         }

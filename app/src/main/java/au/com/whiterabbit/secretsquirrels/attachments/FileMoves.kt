@@ -325,6 +325,8 @@ internal fun sizeLabel(bytes: Int): String = when {
 
 private fun MainActivity.iconRow(icon: Int, title: String, hint: String, textColor: Int, onTap: () -> Unit): View {
     val row = Ui.row(this)
+    row.minimumHeight = dp(48)
+    row.isFocusable = true
     row.addView(Ui.icon(this, icon, "", 22, textColor))
     val column = Ui.column(this).apply { setPadding(dp(8), 0, 0, 0) }
     column.addView(Ui.text(this, title, 15f, textColor, bold = true).apply {
@@ -347,6 +349,13 @@ private fun MainActivity.photoContent(m: Message, textColor: Int): View {
         contentDescription = "Photo. Tap to open"
         scaleType = ImageView.ScaleType.CENTER_CROP
         layoutParams = LinearLayout.LayoutParams(width, height)
+        outlineProvider = object : android.view.ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: android.graphics.Outline) {
+                outline.setRoundRect(0, 0, view.width, view.height, dp(12).toFloat())
+            }
+        }
+        clipToOutline = true
+        isFocusable = true
         setOnClickListener { openPhoto(m) }
     }
 }

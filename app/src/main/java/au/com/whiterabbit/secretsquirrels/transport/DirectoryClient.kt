@@ -67,7 +67,7 @@ data class DirectoryResult(
 object DirectoryClient {
     const val BASE_URL = "https://secret.comsend.com.au/secret-squirrel/api/v1"
     private val BASE_URLS = listOf(BASE_URL)
-    private const val USER_AGENT = "SecretSquirrel/0.5.3 (Android)"
+    private const val USER_AGENT = "SecretSquirrel/0.5.5 (Android)"
     private const val CONNECT_TIMEOUT_MS = 8000
     private const val READ_TIMEOUT_MS = 8000
     private const val UNREGISTER_CONNECT_TIMEOUT_MS = 2500

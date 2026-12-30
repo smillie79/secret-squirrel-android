@@ -51,7 +51,9 @@ data class SecureTextSyncResult(
     val rejectedCount: Int = 0,
     val outboundSent: Int = 0,
     val message: String = "",
-    val groupEvents: List<SecureTextGroupEvent> = emptyList()
+    val groupEvents: List<SecureTextGroupEvent> = emptyList(),
+    /** After a quick look: something new is waiting for a full sync to confirm it. */
+    val unconfirmed: Boolean = false
 )
 
 
@@ -133,8 +135,13 @@ interface SecureTextTransport {
         context: Context,
         handle: String,
         readReceiptsEnabled: Boolean,
-        peers: List<SecureTextPeer>
+        peers: List<SecureTextPeer>,
+        /** Only looks for new messages, in one request. A full sync must follow to confirm them. */
+        quick: Boolean = false
     ): SecureTextSyncResult
+
+    /** Sends what is waiting and does nothing else. False if any of it did not go. */
+    fun sendWaiting(context: Context, handle: String): Boolean
     fun markRead(
         context: Context,
         handle: String,
@@ -229,12 +236,16 @@ object SecureTextBridge {
         context: Context,
         handle: String,
         readReceiptsEnabled: Boolean,
-        peers: List<SecureTextPeer>
+        peers: List<SecureTextPeer>,
+        quick: Boolean = false
     ): SecureTextSyncResult =
         runCatching {
-            implementation?.sync(context, handle, readReceiptsEnabled, peers)
+            implementation?.sync(context, handle, readReceiptsEnabled, peers, quick)
                 ?: SecureTextSyncResult(false, message = UNAVAILABLE)
         }.getOrElse { SecureTextSyncResult(false, message = "Could not sync secure text.") }
+
+    fun sendWaiting(context: Context, handle: String): Boolean =
+        runCatching { implementation?.sendWaiting(context, handle) == true }.getOrDefault(false)
 
     fun markRead(
         context: Context,
