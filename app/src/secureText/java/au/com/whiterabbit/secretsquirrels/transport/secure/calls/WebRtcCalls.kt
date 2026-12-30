@@ -11,6 +11,7 @@ import au.com.whiterabbit.secretsquirrels.calling.CallMedia
 import au.com.whiterabbit.secretsquirrels.calling.CallMediaFactory
 import au.com.whiterabbit.secretsquirrels.calling.CallSignal
 import au.com.whiterabbit.secretsquirrels.calling.DeviceCallMedia
+import au.com.whiterabbit.secretsquirrels.calling.PathWait
 import au.com.whiterabbit.secretsquirrels.transport.CallServers
 import org.json.JSONObject
 import org.webrtc.AudioTrack
@@ -108,6 +109,7 @@ private class WebRtcCall(
     /** Set while our half of the details is being put together. */
     private var preparing: CallSignal.Step? = null
     private val stopWaitingForPaths = Runnable { detailsReady() }
+    private val pathWait = PathWait(relayExpected = servers.urls.any { it.startsWith("turn") })
 
     private val connection: PeerConnection
     private val control: DataChannel
@@ -125,6 +127,8 @@ private class WebRtcCall(
             rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
             tcpCandidatePolicy = PeerConnection.TcpCandidatePolicy.DISABLED
             continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_ONCE
+            // After a hiccup, catch up to the present instead of staying behind.
+            audioJitterBufferFastAccelerate = true
             if (relayOnly) iceTransportsType = PeerConnection.IceTransportsType.RELAY
         }
         connection = requireNotNull(factory.createPeerConnection(settings, Observer())) { "No connection" }
@@ -204,6 +208,7 @@ private class WebRtcCall(
     private fun ours(step: CallSignal.Step) = object : SdpObserver {
         override fun onCreateSuccess(description: SessionDescription) = onMain {
             preparing = step
+            pathWait.begin()
             connection.setLocalDescription(done {}, description)
             main.removeCallbacks(stopWaitingForPaths)
             main.postDelayed(stopWaitingForPaths, PATHS_MS)
@@ -251,7 +256,17 @@ private class WebRtcCall(
         override fun onSignalingChange(state: PeerConnection.SignalingState) = Unit
         override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) = Unit
         override fun onIceConnectionReceivingChange(receiving: Boolean) = Unit
-        override fun onIceCandidate(candidate: IceCandidate) = Unit
+        override fun onIceCandidate(candidate: IceCandidate) {
+            val path = candidate.sdp
+            onMain {
+                val step = preparing ?: return@onMain
+                val mending = step == CallSignal.Step.RESTART || step == CallSignal.Step.RESTARTED
+                val wait = pathWait.found(path, mending) ?: return@onMain
+                main.removeCallbacks(stopWaitingForPaths)
+                main.postDelayed(stopWaitingForPaths, wait)
+            }
+        }
+
         override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>) = Unit
         override fun onAddStream(stream: MediaStream) = Unit
         override fun onRemoveStream(stream: MediaStream) = Unit

@@ -2,6 +2,7 @@ package au.com.whiterabbit.secretsquirrels.messaging
 
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextInbound
 import au.com.whiterabbit.secretsquirrels.calling.Calls
+import au.com.whiterabbit.secretsquirrels.calling.setupTrace
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -58,16 +59,45 @@ internal object SecureBackgroundSync {
         runCatching { SecurePushRegistrar.ensureRegistered(context.applicationContext) }
     }
 
-    /** The same, without the housekeeping, while a call is being set up and seconds matter. */
+    /** A push arrived. If it is a call it rings after one request; the rest follows. */
+    internal fun syncForWake(context: Context) {
+        if (!InternetRoute.light) quickLook(context)
+        syncAndNotify(context)
+    }
+
+    /**
+     * While a call is being set up and seconds matter: one request when there is nothing new.
+     * Only something new is worth a full sync.
+     */
     internal fun syncForCall(context: Context) {
+        if (quickLook(context)) callSync(context)
+    }
+
+    /** Sends a call message straight away. If that fails, the full sync tries again. */
+    internal fun sendForCall(context: Context, handle: String) {
+        if (!SecureTextBridge.sendWaiting(context.applicationContext, handle)) callSync(context)
+    }
+
+    private fun quickLook(context: Context): Boolean {
+        var more = false
         runSync(
             context,
             sync = { appContext, handle, readReceipts, peers ->
-                SecureTextBridge.sync(appContext, handle, readReceipts, peers)
+                SecureTextBridge.sync(appContext, handle, readReceipts, peers, quick = true)
+                    .also { more = it.unconfirmed }
             },
             syncBlocks = { _, _, _ -> true }
         )
+        return more
     }
+
+    private fun callSync(context: Context) = runSync(
+        context,
+        sync = { appContext, handle, readReceipts, peers ->
+            SecureTextBridge.sync(appContext, handle, readReceipts, peers)
+        },
+        syncBlocks = { _, _, _ -> true }
+    )
 
     /**
      * Passes on anything about a call and returns the rest. A call can ring here with the
@@ -119,12 +149,9 @@ internal object SecureBackgroundSync {
                 val config = SecureSyncConfigStore.load(appContext) ?: return
                 if (config.handle.isBlank() || !SecureTextBridge.available) return
                 val peers = config.peers.map { SecureTextPeer(it.first, it.second) }
-                val result = sync(
-                    appContext,
-                    config.handle,
-                    config.readReceipts,
-                    peers
-                )
+                val result = setupTrace("SS.sync") {
+                    sync(appContext, config.handle, config.readReceipts, peers)
+                }
                 if (result.pairedPeers.isNotEmpty()) {
                     SecureSyncConfigStore.mergePeers(
                         appContext,
@@ -343,8 +370,10 @@ class SecurePushService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         if (message.data["wake"] != "1") return
         val appContext = applicationContext
-        Thread {
-            SecureBackgroundSync.syncAndNotify(appContext)
-        }.start()
+        setupTrace("SS.pushReceived") {
+            Thread {
+                setupTrace("SS.wakeSync") { SecureBackgroundSync.syncForWake(appContext) }
+            }.start()
+        }
     }
 }
