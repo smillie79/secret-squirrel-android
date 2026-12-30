@@ -58,7 +58,7 @@ class Profiles(TestCase):
         self.check("Code.kt:1: Error: broken [Example]\n" + self.fixture().replace("0 errors", "1 error"))
 
     def test_unreviewed_and_unparseable(self):
-        for issue in ("[UnknownIssue]", "", "[Recycle]"):
+        for issue in ("[UnknownIssue]", "", "[AnotherUnknownIssue]"):
             self.check(self.fixture().replace("[UseKtx]", issue, 1))
 
     def test_missing_or_empty(self):
