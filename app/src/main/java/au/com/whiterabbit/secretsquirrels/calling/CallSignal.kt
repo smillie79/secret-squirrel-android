@@ -17,20 +17,33 @@ data class CallSignal(
     val reason: String = ""
 ) {
     enum class Step(val code: String) {
-        OFFER("offer"), ANSWER("answer"), RESTART("restart"), RESTARTED("restarted"), END("end")
+        OFFER("offer"), ANSWER("answer"), RESTART("restart"), RESTARTED("restarted"), END("end"),
+
+        /**
+         * "My phone is ringing." Sent as a RESTARTED with a reason, because versions before
+         * this one ignore that for a call nobody has answered. A code of its own would show
+         * up in their chat as a message about updating the app.
+         */
+        RINGING("restarted")
     }
 
     fun toJson(): JSONObject = JSONObject()
         .put("k", step.code).put("id", callId).put("at", at).put("v", video)
-        .put("s", if (sdp.isBlank()) "" else SdpPack.pack(sdp)).put("r", reason)
+        .put("s", if (step == Step.RINGING) SdpPack.pack(NO_DETAILS) else if (sdp.isBlank()) "" else SdpPack.pack(sdp))
+        .put("r", if (step == Step.RINGING) RINGS else reason)
 
     companion object {
         private val ID = Regex("[0-9a-f]{32}")
+        private const val RINGS = "ringing"
+        private const val NO_DETAILS = "v=0"
 
         fun fromJson(o: JSONObject): CallSignal? {
             val step = Step.entries.firstOrNull { it.code == o.optString("k") } ?: return null
             val id = o.optString("id")
             if (!ID.matches(id)) return null
+            if (step == Step.RESTARTED && o.optString("r") == RINGS) {
+                return CallSignal(Step.RINGING, id, o.optLong("at"), o.optBoolean("v"))
+            }
             val sdp = if (step == Step.END) "" else SdpPack.unpack(o.optString("s")) ?: return null
             return CallSignal(step, id, o.optLong("at"), o.optBoolean("v"), sdp, o.optString("r").take(20))
         }

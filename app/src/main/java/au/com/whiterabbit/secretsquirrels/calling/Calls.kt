@@ -261,7 +261,7 @@ object Calls {
             if (info.phase != CallPhase.RINGING && audio == null) {
                 audio = CallAudio(context).also { it.begin(info.video) }
             }
-            if (DialTone.playsFor(info.phase)) {
+            if (DialTone.playsFor(info)) {
                 if (dialTone == null) dialTone = DialTone().also { it.start() }
             } else {
                 dialTone?.stop()

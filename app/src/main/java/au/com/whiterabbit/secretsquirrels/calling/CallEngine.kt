@@ -13,6 +13,8 @@ data class CallInfo(
     val video: Boolean,
     val phase: CallPhase,
     val connectedAt: Long = 0L,
+    /** For a call we placed: the other phone has told us it is ringing. */
+    val ringing: Boolean = false,
     /** What the other person is sending us. */
     val theirVideo: Boolean = false,
     val theirScreen: Boolean = false,
@@ -105,6 +107,9 @@ class CallEngine(
                 media?.acceptAnswer(signal.sdp)
                 giveUpAfter(info.id, CONNECT_MS, CallPhase.CONNECTING) { finish(CallEnd.FAILED, tellThem = true) }
             }
+            CallSignal.Step.RINGING -> if (aboutThisCall && info!!.phase == CallPhase.CALLING && !info.ringing && fresh(signal)) {
+                update(info.copy(ringing = true))
+            }
             CallSignal.Step.RESTART -> if (aboutThisCall && !info!!.outgoing && wasConnected(info) && fresh(signal)) {
                 media?.acceptRestart(signal.sdp)
             }
@@ -148,6 +153,7 @@ class CallEngine(
         }
         offer = signal.sdp
         update(incoming)
+        send(peer, CallSignal(CallSignal.Step.RINGING, signal.callId, clock()))
         giveUpAfter(incoming.id, RING_MS, CallPhase.RINGING) { finish(CallEnd.MISSED, tellThem = false) }
     }
 
