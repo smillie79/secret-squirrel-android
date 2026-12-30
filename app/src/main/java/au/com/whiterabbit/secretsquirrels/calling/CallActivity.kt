@@ -27,10 +27,53 @@ import androidx.core.view.WindowInsetsCompat
 import au.com.whiterabbit.secretsquirrels.Formatting
 import au.com.whiterabbit.secretsquirrels.R
 import au.com.whiterabbit.secretsquirrels.ui.Ui
+import au.com.whiterabbit.secretsquirrels.ui.Appearance
+import au.com.whiterabbit.secretsquirrels.ui.CharacterStyle
 
 /** The call screen. Separate from the main app, so answering never needs the app PIN. */
 class CallActivity : AppCompatActivity() {
     private lateinit var theirs: FrameLayout
+    private var backdrop: FrameLayout? = null
+    private var artwork: CharacterStyle? = null
+
+    private fun updateArt(video: Boolean, hidden: Boolean) {
+        val panel = backdrop ?: return
+        panel.visibility = if (hidden) View.GONE else View.VISIBLE
+        val style = CharacterStyle.call(video)
+        if (hidden || style == artwork) return
+        artwork = style
+        panel.removeAllViews()
+        val picture = android.widget.ImageView(this).apply {
+            setImageResource(style.mascot)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        val match = ViewGroup.LayoutParams.MATCH_PARENT
+        panel.addView(android.widget.ImageView(this).apply {
+            scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+            setImageResource(R.drawable.ss_aurora)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, FrameLayout.LayoutParams(match, match))
+        panel.addView(View(this).apply {
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0xDF06181F.toInt(), 0x2506181F, 0xF906181F.toInt())
+            )
+        }, FrameLayout.LayoutParams(match, match))
+        for (diameter in listOf(230, 194, 162)) {
+            panel.addView(View(this).apply {
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(if (diameter == 162) 0xBC0B303B.toInt() else 0x1286EBCD)
+                    setStroke(dp(1), 0x4486EBCD)
+                }
+            }, FrameLayout.LayoutParams(dp(diameter), dp(diameter), Gravity.CENTER))
+        }
+        panel.addView(picture, FrameLayout.LayoutParams(dp(138), dp(138), Gravity.CENTER))
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            picture.alpha = 0f
+            picture.animate().alpha(1f).setDuration(320L).start()
+        }
+    }
     private lateinit var ours: FrameLayout
     private lateinit var name: TextView
     private lateinit var status: TextView
@@ -117,6 +160,9 @@ class CallActivity : AppCompatActivity() {
         val match = ViewGroup.LayoutParams.MATCH_PARENT
         val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
         val root = FrameLayout(this).apply { setBackgroundColor(BACKGROUND) }
+        if (Appearance.current(this) == Appearance.FULL) {
+            backdrop = FrameLayout(this).also { root.addView(it, FrameLayout.LayoutParams(match, match)) }
+        }
         theirs = FrameLayout(this)
         root.addView(theirs, FrameLayout.LayoutParams(match, match))
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -156,8 +202,10 @@ class CallActivity : AppCompatActivity() {
         val ringing = info.phase == CallPhase.RINGING
         if (!ringing) showPictures(info.id)
         val pictures = info.theirVideo || controls.camera
+        updateArt(info.video || controls.camera, pictures || info.theirScreen || controls.screen ||
+            resources.configuration.screenHeightDp < 600)
         theirs.visibility = if (info.theirVideo) View.VISIBLE else View.INVISIBLE
-        ours.visibility = if (controls.camera && !controls.screen) View.VISIBLE else View.INVISIBLE
+        ours.visibility = if (!ringing && controls.camera && !controls.screen) View.VISIBLE else View.GONE
         holdToEar(!ringing && !pictures && !controls.screen && !Calls.speaker)
 
         tools.removeAllViews()
@@ -168,10 +216,10 @@ class CallActivity : AppCompatActivity() {
             return
         }
         tools.addView(button(if (controls.muted) "Unmute" else "Mute", R.drawable.ss_mic, shade(controls.muted)) { Calls.toggleMute() })
-        tools.addView(button("Speaker", R.drawable.ss_bell, shade(Calls.speaker)) { Calls.toggleSpeaker() })
+        tools.addView(button("Speaker", R.drawable.ss_speaker, shade(Calls.speaker)) { Calls.toggleSpeaker() })
         tools.addView(button("Video", R.drawable.ss_video, shade(controls.camera)) { camera() })
         if (controls.camera) tools.addView(button("Flip", R.drawable.ss_camera, shade(false)) { Calls.flipCamera() })
-        tools.addView(button(if (controls.screen) "Stop" else "Screen", R.drawable.ss_archive, shade(controls.screen)) { screen() })
+        tools.addView(button(if (controls.screen) "Stop" else "Screen", R.drawable.ss_share_display, shade(controls.screen)) { screen() })
         buttons.addView(button("Hang up", R.drawable.ss_call, HANG_UP) { Calls.hangUp() })
     }
 
@@ -198,12 +246,18 @@ class CallActivity : AppCompatActivity() {
             isClickable = true
             isFocusable = true
             setOnClickListener { onTap() }
-            setPadding(dp(8), dp(4), dp(8), dp(4))
+            // Let five controls share the available width on compact phones.
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            setPadding(0, dp(4), 0, dp(4))
         }
         column.addView(Ui.icon(this, icon, "", 26, Color.WHITE).apply {
-            background = Ui.round(this@CallActivity, colour, 30)
-            setPadding(dp(15), dp(15), dp(15), dp(15))
-            layoutParams = LinearLayout.LayoutParams(dp(58), dp(58))
+            background = Ui.round(this@CallActivity, colour, 34)
+            val endCall = colour == HANG_UP
+            if (endCall) rotation = 135f
+            val side = if (endCall || colour == ANSWER) 66 else if (resources.configuration.screenWidthDp < 350) 48 else 56
+            val inset = dp((side - 26) / 2)
+            setPadding(inset, inset, inset, inset)
+            layoutParams = LinearLayout.LayoutParams(dp(side), dp(side))
         })
         column.addView(Ui.text(this, label, 12f, Color.WHITE).apply { gravity = Gravity.CENTER_HORIZONTAL })
         return column
@@ -275,6 +329,7 @@ class CallActivity : AppCompatActivity() {
         tools.removeAllViews()
         buttons.removeAllViews()
         shownFor = ""
+        backdrop?.visibility = View.GONE
         theirs.visibility = View.INVISIBLE
         ours.visibility = View.INVISIBLE
         status.text = Calls.problem.ifBlank {
@@ -292,10 +347,10 @@ class CallActivity : AppCompatActivity() {
     companion object {
         private const val EXTRA_ANSWER = "answer"
         private val BACKGROUND = Color.rgb(16, 20, 27)
-        private val HANG_UP = Color.rgb(196, 43, 43)
+        private val HANG_UP = Color.rgb(209, 52, 70)
         private val ANSWER = Color.rgb(34, 139, 74)
-        private val ON = Color.rgb(42, 111, 219)
-        private val OFF = Color.argb(170, 60, 68, 82)
+        private val ON = Color.rgb(0, 116, 103)
+        private val OFF = Color.argb(235, 32, 66, 75)
 
         fun intent(context: Context, answer: Boolean): Intent = Intent(context, CallActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
