@@ -84,7 +84,7 @@ internal fun MainActivity.renderSettings(): LinearLayout {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(20), dp(12), dp(12), dp(6))
         }
-        bar.addView(Ui.title(this, "Settings", 28f).apply {
+        bar.addView(Ui.title(this, "Settings", 34f).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         root.addView(bar)
@@ -96,7 +96,8 @@ internal fun MainActivity.renderSettings(): LinearLayout {
             setPadding(dp(16), dp(6), dp(16), dp(28))
         }
 
-        val profile = Ui.card(this, 14).apply {
+        val profile = Ui.column(this).apply {
+            setPadding(dp(16), dp(16), dp(16), dp(16))
             isClickable = true
             isFocusable = true
             setOnClickListener { navigate(Dest.EditProfile) }
@@ -107,14 +108,22 @@ internal fun MainActivity.renderSettings(): LinearLayout {
             setPadding(dp(12), 0, dp(8), 0)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        profInfo.addView(Ui.text(this, data.identity.displayName.ifBlank { data.identity.handle }, 17f, Ui.color(this, R.color.ss_text), bold = true))
+        profInfo.addView(Ui.text(this, data.identity.displayName.ifBlank { data.identity.handle }, 19f, android.graphics.Color.WHITE, bold = true))
         if (data.identity.displayName.isNotBlank()) {
-            profInfo.addView(Ui.muted(this, data.identity.handle, 14f))
+            profInfo.addView(Ui.text(this, data.identity.handle, 14f, android.graphics.Color.WHITE))
         }
         profileRow.addView(profInfo)
-        profileRow.addView(Ui.text(this, "Edit", 14f, Ui.color(this, R.color.ss_outgoing), bold = true))
+        profileRow.addView(Ui.text(this, "Edit", 14f, Ui.color(this, R.color.ss_outgoing), bold = true).apply {
+            background = Ui.round(context, Ui.color(context, R.color.ss_surface), 18)
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        })
         profile.addView(profileRow)
-        col.addView(profile)
+        col.addView(Ui.landscape(this, profile))
+
+        val appearance = Ui.card(this, 8)
+        appearance.addView(settingRow("Appearance", Appearance.current(this).label, null) { Appearance.choose(this) })
+        appearance.addView(settingRow("Sky signals", "Route symbols", null) { signalGuide() })
+        col.addView(appearance)
 
         val posture = securityPosture
         if (posture != null && posture.hasWarnings()) {
@@ -371,7 +380,7 @@ internal fun MainActivity.settingRow(title: String, value: String, trailingIcon:
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        texts.addView(Ui.body(this, title, 15f))
+        texts.addView(Ui.heading(this, title, 15f))
         // Long values belong under the title as a subtitle. A long single-line
         // value on the right squeezes the title column until the title runs
         // vertically. Short values stay right-aligned with a width cap.
@@ -399,14 +408,16 @@ internal fun MainActivity.settingSwitchRow(title: String, subtitle: String, chec
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = dp(52)
-            setPadding(dp(8), dp(6), dp(8), dp(6))
+            setPadding(dp(8), dp(12), dp(8), dp(12))
         }
         val texts = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        texts.addView(Ui.body(this, title, 15f))
-        if (subtitle.isNotBlank()) texts.addView(Ui.muted(this, subtitle, 12f))
+        texts.addView(Ui.heading(this, title, 15f))
+        if (subtitle.isNotBlank()) texts.addView(Ui.muted(this, subtitle, 13f).apply {
+            setPaddingRelative(0, dp(4), dp(10), 0)
+        })
         row.addView(texts)
         val sw = Ui.switch(this, checked) { value -> onChange(value) }
         sw.contentDescription = title

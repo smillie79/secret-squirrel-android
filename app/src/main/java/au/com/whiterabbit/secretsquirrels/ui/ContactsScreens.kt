@@ -562,17 +562,19 @@ internal fun MainActivity.renderVerify(contactId: String): LinearLayout {
 internal fun MainActivity.renderEditProfile(): LinearLayout {
         return screenScaffold("Edit profile") { col ->
             val avatar = avatarView(data.identity.avatar, data.identity.avatarMediaId, 96, "Your avatar")
-            avatar.layoutParams = LinearLayout.LayoutParams(dp(96), dp(96)).apply { gravity = Gravity.CENTER_HORIZONTAL }
-            col.addView(avatar)
+            col.addView(Ui.landscape(this, avatar, 138))
             col.addView(Ui.textButton(this, "Change avatar") {
                 showAvatarPicker(data.identity.avatar, data.identity.avatarMediaId, "identity")
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.CENTER_HORIZONTAL }
             })
-            col.addView(Ui.muted(this, "Display name (optional)", 12f))
+            col.addView(Ui.heading(this, "Display name (optional)", 14f))
             val nameField = Ui.editText(this, "Name or nickname", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS, 40, data.identity.displayName)
             col.addView(nameField)
             col.addView(Ui.muted(this, "People you message see this. It does not have to be your real name and you can change it at any time. Display names are not unique.", 12f))
-            val handleCard = Ui.card(this, 14)
-            handleCard.addView(Ui.sectionLabel(this, "Your handle"))
+            col.addView(Ui.spacer(this, 16))
+            val handleCard = Ui.card(this, 16)
+            handleCard.addView(Ui.sectionLabel(this, "Your handle").apply { setPadding(0, 0, 0, dp(4)) })
             handleCard.addView(Ui.text(this, data.identity.handle, 22f, Ui.color(this, R.color.ss_outgoing), bold = true))
             handleCard.addView(Ui.muted(this, "Your handle is your permanent account address in v1. Share it or your QR code so people can find you.", 12f))
             handleCard.addView(Ui.compactButton(this, "Copy handle") { copySensitive("Secret Squirrel handle", data.identity.handle) }.apply {
