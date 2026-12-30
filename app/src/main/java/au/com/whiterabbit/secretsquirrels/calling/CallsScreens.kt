@@ -121,6 +121,10 @@ internal fun MainActivity.renderCalls(): LinearLayout {
             col.addView(Ui.primaryButton(this, "Start a call") { pickContactForCall(video = false) })
         } else {
             col.addView(Ui.muted(this, "Call history stays on this phone only. Calls are never recorded.", 13f))
+            val outcomes = data.chats.asSequence().flatMap { chat ->
+                chat.messages.asSequence().filter { it.kind == MsgKind.CALL }
+                    .map { (chat.contactId to it.id) to it.text }
+            }.toMap()
             for (call in data.calls.sortedByDescending { it.timestamp }) {
                 val contact = data.contactById(call.contactId)
                 val card = Ui.card(this, 12)
@@ -131,7 +135,14 @@ internal fun MainActivity.renderCalls(): LinearLayout {
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 }
                 info.addView(Ui.text(this, contact?.label() ?: "Unknown", 15f, Ui.color(this, R.color.ss_text), bold = true))
-                info.addView(Ui.muted(this, (if (call.outgoing) "Outgoing " else "Incoming ") + callName(call.kind == "video") + if (call.durationSeconds > 0) " · " + Formatting.duration(call.durationSeconds) else "", 12f))
+                val direction = if (call.outgoing) "Outgoing" else "Incoming"
+                val detail = if (call.durationSeconds > 0) {
+                    callName(call.kind == "video") + " · " + Formatting.duration(call.durationSeconds)
+                } else {
+                    // Missing duration alone never proves a missed call.
+                    outcomes[call.contactId to call.id]?.takeIf { it.isNotBlank() } ?: callName(call.kind == "video")
+                }
+                info.addView(Ui.muted(this, "$direction · $detail", 13f))
                 row.addView(info)
                 if (Appearance.current(this) == Appearance.FULL) {
                     row.addView(CharacterStyle.call(call.kind == "video").sticker(this, 32))

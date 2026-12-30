@@ -37,6 +37,7 @@ object Calls {
     private const val POLL_MS = 3_000L
     private val main = Handler(Looper.getMainLooper())
     private val network = Executors.newSingleThreadExecutor()
+    private val polls = CallPollQueue(network)
     private val random = SecureRandom()
 
     // Only ever the application context.
@@ -221,13 +222,14 @@ object Calls {
             val phase = engine.call?.phase ?: return
             val context = app ?: return
             if (phase == CallPhase.CONNECTED) return
-            network.execute { SecureBackgroundSync.syncForCall(context) }
+            polls.request { SecureBackgroundSync.syncForCall(context) }
             main.postDelayed(this, POLL_MS)
         }
     }
 
     private fun changed(info: CallInfo?) {
         val context = app ?: return
+        polls.follow(info?.takeUnless { it.phase == CallPhase.CONNECTED }?.id)
         main.removeCallbacks(poll)
         if (info == null) {
             media = null

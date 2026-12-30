@@ -109,7 +109,7 @@ internal fun MainActivity.renderChats(): LinearLayout {
                 setPadding(dp(16), dp(8), dp(16), dp(20))
             }
             val modeText = if (SecureTextBridge.available) {
-                "Content-free wake-ups via Google Play services when available. Backup check every 15 minutes."
+                SecurePushRegistrar.wakeSummary(this, data.identity.handle)
             } else {
                 "Relay disconnected. Chats stay encrypted on this phone."
             }
@@ -621,9 +621,11 @@ internal fun MainActivity.messageView(m: Message): View {
         val footer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(6), dp(2), dp(6), 0)
+            // LinearLayout defaults to MATCH_PARENT inside this vertical parent.
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
         }
-        style?.let { footer.addView(it.sticker(this, 24)) }
+        if (style != null && style != CharacterStyle.PIP) footer.addView(style.sticker(this, 24))
         footer.addView(Ui.muted(this, Formatting.timestamp(m.timestamp), 11f))
         if (m.outgoing) {
             val statusLabel = secureTextStateLabel(m.state)
@@ -885,7 +887,10 @@ internal fun MainActivity.renderVoiceRecorder(chatId: String): LinearLayout {
             contentDescription = "Recording"
             layoutParams = LinearLayout.LayoutParams(dp(64), dp(64)).apply { gravity = Gravity.CENTER_HORIZONTAL }
         }
-        col.addView(icon)
+        if (Appearance.current(this) == Appearance.FULL) {
+            col.addView(Ui.landscape(this, CharacterStyle.CHATTER.sticker(this, 108), 144, R.drawable.ss_aurora))
+            col.addView(Ui.spacer(this, 20))
+        } else col.addView(icon)
         col.addView(Ui.heading(this, "Recording voice note", 22f).apply { gravity = Gravity.CENTER_HORIZONTAL })
         val timer = Ui.text(this, "0:00", 32f, Ui.color(this, R.color.ss_text), bold = true).apply {
             gravity = Gravity.CENTER_HORIZONTAL
@@ -893,12 +898,13 @@ internal fun MainActivity.renderVoiceRecorder(chatId: String): LinearLayout {
         }
         recordDurationView = timer
         col.addView(timer)
-        col.addView(Ui.muted(this, "Up to 5 minutes. Encrypted on this phone. Secret Squirrel never records calls or keeps a server copy.", 13f).apply {
+        col.addView(Ui.muted(this, "Up to 5 minutes. Your voice note is encrypted on this phone before sending.", 13f).apply {
             gravity = Gravity.CENTER_HORIZONTAL
         })
         col.addView(Ui.primaryButton(this, "Stop and send") { stopRecording(send = true) })
         col.addView(Ui.secondaryButton(this, "Cancel") { stopRecording(send = false) })
-        root.addView(col)
+        root.addView(ScrollView(this).apply { addView(col) },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         return root
     }
 

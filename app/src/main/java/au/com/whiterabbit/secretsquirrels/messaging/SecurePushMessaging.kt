@@ -131,9 +131,10 @@ internal object SecureBackgroundSync {
                         result.pairedPeers.map { it.handle to it.fingerprint }
                     )
                 }
-                if (!InternetRoute.light) syncBlocks(appContext, config.handle, config.blocked)
                 val already = SecureSyncConfigStore.notifiedIds(appContext)
                 val messages = withoutCalls(appContext, config, result, already)
+                // Dispatch locally screened offers before the unrelated network round trip.
+                if (!InternetRoute.light) syncBlocks(appContext, config.handle, config.blocked)
                 val unseen = messages
                     .map { it.envelopeId }
                     .filter { it !in already }
@@ -237,6 +238,21 @@ object SecurePushRegistrar {
             remove(KEY_REGISTERED_TOKEN)
         }
         submitRegistration(appContext, token, force = true)
+    }
+
+    // This is a local registration record, never proof of a live wake-up.
+    internal fun wakeSummary(context: Context, handle: String): String {
+        if (TopSecretBridge.isEnabled(context)) return "Top Secret is on. Calls and push registration are disabled."
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val token = prefs.getString(KEY_TOKEN, "").orEmpty()
+        val known = handle.isNotBlank() && TOKEN_RE.matches(token) &&
+            prefs.getString(KEY_REGISTERED_HANDLE, "") == handle &&
+            prefs.getString(KEY_REGISTERED_TOKEN, "") == token
+        return if (known) {
+            "Push registration saved. Backup sync is scheduled about every 15 minutes."
+        } else {
+            "Push registration unconfirmed. Background calls may be missed. Backup sync can take 15 minutes or longer."
+        }
     }
 
     fun ensureRegistered(context: Context) {
