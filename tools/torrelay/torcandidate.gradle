@@ -10,14 +10,20 @@ if (project.findProperty("ssMlsSpike")?.toString() == "true") {
     throw new GradleException("Use either -PssTorCandidate=true or -PssMlsSpike=true, not both")
 }
 // -PssTorPlayInternal=true builds under the production application id and
-// normal 0.6.5 version for Play; otherwise the side-by-side .candidate package
+// normal 0.6.6 version for Play; otherwise the side-by-side .candidate package
 // and -candidate version suffix are used for local testing.
 def playInternal = project.findProperty("ssTorPlayInternal")?.toString() == "true"
 // Gradle strips the encryption library with this NDK. build-android.sh uses the same one for
 // its receipt, so the two can be compared.
 android.ndkVersion = "28.2.13676358"
-android.defaultConfig.versionCode = 44
-android.defaultConfig.versionName = "0.6.5"
+android.defaultConfig.versionCode = 46
+android.defaultConfig.versionName = "0.6.6"
+// Without google-services.json the app builds and looks fine, but phones are never woken for a
+// message or a call. The file is not in the repository, so a fresh copy can easily miss it.
+def signedForPlay = playInternal && (System.getenv("SS_KEYSTORE") || project.hasProperty("android.injected.signing.store.file"))
+if (signedForPlay && !file("google-services.json").exists()) {
+    throw new GradleException("app/google-services.json is missing. A signed release without it cannot wake a phone for messages or calls.")
+}
 if (!playInternal) {
     android.defaultConfig.applicationIdSuffix = ".candidate"
     android.defaultConfig.versionNameSuffix = "-candidate"

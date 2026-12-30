@@ -62,6 +62,6 @@ The published 0.5.0 assessment is a **static cryptographic and encryption review
 
 ## Status
 
-- Current testing version: **0.6.5 (44)** (Google Play internal testing; production is 0.5.5 (43)). What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
+- Current testing version: **0.6.6 (46)** (Google Play internal testing; production is 0.5.6 (45)). What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 - Package: `au.com.whiterabbit.secretsquirrels`
 - All Secret Squirrel policies: <https://secret.comsend.com.au/>

@@ -249,7 +249,7 @@ class CallActivity : AppCompatActivity() {
 
     private fun statusOf(info: CallInfo): String = when (info.phase) {
         CallPhase.RINGING -> if (info.video) "Incoming video call" else "Incoming call"
-        CallPhase.CALLING -> "Calling…"
+        CallPhase.CALLING -> if (info.ringing) "Ringing…" else "Calling…"
         CallPhase.CONNECTING -> "Connecting…"
         CallPhase.RECONNECTING -> "Lost them for a moment. Reconnecting…"
         CallPhase.CONNECTED -> listOfNotNull(
