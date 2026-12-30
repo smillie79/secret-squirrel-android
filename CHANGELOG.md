@@ -2,6 +2,12 @@
 
 What changed in each version, newest first. For what the app does today, see the [README](README.md).
 
+## Unreleased — Aurora R2 (candidate builds; not in 0.5.3 (39) on Google Play)
+
+- **New look: Full Squirrel.** Settings → Appearance now offers Classic, Highlands and Full Squirrel. Full Squirrel adds characters, colours, animated call artwork and the Aurora lake scene; Highlands remains the default. Artwork hides while video or screen sharing is active.
+- **Calls during slow sync.** An incoming call offer is checked before the separate block-list update, and periodic call polling keeps at most one request queued or running; queued polls for an ended call are skipped. Sends are unchanged.
+- **Push configuration check.** `scripts/check_call_push.py` checks that the local `google-services.json` (never committed) contains the application ID being built.
+
 ## 0.5.3
 
 - **Calling no longer closes the app.** Making or answering a call closed the app in every Google Play build since calls were added. The step that shrinks the app for release removed a few classes the calling library needs to start. Test builds are not shrunk, so our tests did not see it. The finished app file is now checked for those classes.
