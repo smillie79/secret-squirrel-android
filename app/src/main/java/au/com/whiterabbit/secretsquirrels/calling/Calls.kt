@@ -56,6 +56,9 @@ object Calls {
     // Holds the application's audio service only. Belongs to the call, not to its screen.
     @SuppressLint("StaticFieldLeak")
     private var audio: CallAudio? = null
+
+    // The ringback tone a caller hears while the other phone rings.
+    private var dialTone: DialTone? = null
     private val names = HashMap<String, String>()
     private val results = LinkedHashMap<String, FinishedCall>()
 
@@ -248,6 +251,8 @@ object Calls {
         if (info == null) {
             media = null
             controls = CallControls()
+            dialTone?.stop()
+            dialTone = null
             audio?.end()
             audio = null
             CallService.stop(context)
@@ -255,6 +260,12 @@ object Calls {
             if (info.phase == CallPhase.RINGING) prepare(context, info.id)
             if (info.phase != CallPhase.RINGING && audio == null) {
                 audio = CallAudio(context).also { it.begin(info.video) }
+            }
+            if (DialTone.playsFor(info.phase)) {
+                if (dialTone == null) dialTone = DialTone().also { it.start() }
+            } else {
+                dialTone?.stop()
+                dialTone = null
             }
             if (info.phase != CallPhase.CONNECTED) main.postDelayed(poll, POLL_MS)
             when (info.phase) {
