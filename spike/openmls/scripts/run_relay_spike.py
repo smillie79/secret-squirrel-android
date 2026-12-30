@@ -435,7 +435,7 @@ def run(peer: Path, relay_script: Path, evidence_path: Path | None) -> int:
         "schema": "secret-squirrel-openmls-relay-spike-v1",
         "generated_at": started_at,
         "protocol": "ss-mls-spike-v1",
-        "openmls": "0.9.2",
+        "openmls": "0.10.0",
         "peer_binary": display_path(peer),
         "peer_binary_sha256": sha256_file(peer),
         "relay_script": display_path(relay_script),

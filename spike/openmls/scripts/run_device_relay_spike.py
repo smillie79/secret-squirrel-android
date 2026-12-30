@@ -485,7 +485,7 @@ def run(
         "schema": "secret-squirrel-openmls-device-relay-spike-v1",
         "generated_at": started_at,
         "protocol": "ss-mls-spike-v1",
-        "openmls": "0.9.2",
+        "openmls": "0.10.0",
         "peers": [alice.info, bob.info],
         "state_recovery": state_info,
         "relay_script": str(relay_script.relative_to(ROOT)),

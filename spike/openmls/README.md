@@ -44,8 +44,9 @@ spike/openmls/
 
 ## Pinned components
 
-- OpenMLS `=0.9.2`, `openmls_traits =0.6.0`, `openmls_rust_crypto =0.6.0`,
-  `openmls_basic_credential =0.6.0`, `openmls_memory_storage =0.6.0`
+- OpenMLS `=0.10.0`, `openmls_traits =0.7.0`, `openmls_rust_crypto =0.7.0`,
+  `openmls_basic_credential =0.7.0`, `openmls_sqlite_storage =0.4.0`. These five, and `rusqlite`,
+  must move together. The results above were recorded with 0.9.2.
 - UniFFI `=0.33.0` (MPL-2.0 — licence review pending)
 - JNA `5.19.1` in the Android harness (bindings code only)
 - Host-only interop test: `mls-rs =0.58.2` + `mls-rs-crypto-rustcrypto =0.24.0`
