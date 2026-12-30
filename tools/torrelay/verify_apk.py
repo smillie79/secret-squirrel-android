@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the built 0.6.3 production messaging APK identity and included native libraries."""
+"""Verify the built 0.6.5 production messaging APK identity and included native libraries."""
 from __future__ import annotations
 
 import argparse
@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import zipfile
+import tempfile
 from pathlib import Path
 
 
@@ -42,17 +43,86 @@ def missing_call_classes(dex: bytes, libraries: list[bytes]) -> list[str]:
     return missing
 
 
+CALL_ABIS = ("arm64-v8a", "x86_64")
+JNI_INIT = b"Lorg/jni_zero/JniInit;"
+RTC_LOADER = b"Lorg/webrtc/WebRtcClassLoader;"
+RTC_FACTORY = b"Lau/com/whiterabbit/secretsquirrels/transport/secure/calls/WebRtcCalls;"
+
+
+def read_definitions(lines):
+    """Read SDK dexdump's class declarations, ignoring strings and references."""
+    declared = set()
+    owner = name = signature = None
+    startup = factory = False
+    for line in lines:
+        row = line.lstrip()
+        if row.startswith(b"Class descriptor"):
+            owner = row.split(b"'")[1]
+            declared.add(owner)
+            name = signature = None
+        elif owner in (JNI_INIT, RTC_FACTORY):
+            if row.startswith(b"name "):
+                name = row.split(b"'")[1]
+                signature = None
+            elif row.startswith(b"type "):
+                signature = row.split(b"'")[1]
+            elif row.startswith(b"access ") and b"STATIC" in row:
+                startup |= owner == JNI_INIT and name == b"init" and signature == b"()[Ljava/lang/Object;"
+                factory |= owner == RTC_FACTORY and name == b"INSTANCE" and signature == RTC_FACTORY
+    return declared, startup, factory
+
+
+def check_calls(archive, dexdump: Path, bundle=False):
+    """Check each ABI and the Java targets in every base-module DEX."""
+    prefix = "base/" if bundle else ""
+    dex_root = "base/dex/" if bundle else ""
+    errors, libraries, declared = [], [], set()
+    startup = factory = False
+    for abi in CALL_ABIS:
+        path = f"{prefix}lib/{abi}/{WEBRTC_LIBRARY}"
+        if path not in archive.namelist() or not archive.getinfo(path).file_size:
+            errors.append(f"missing or empty {path}")
+        else:
+            libraries.append(archive.read(path))
+    with tempfile.TemporaryDirectory() as folder:
+        dex = Path(folder) / "classes.dex"
+        for entry in archive.namelist():
+            if not re.fullmatch(dex_root + r"classes[0-9]*\.dex", entry):
+                continue
+            dex.write_bytes(archive.read(entry))
+            with tempfile.TemporaryFile() as output:
+                subprocess.run([str(dexdump), str(dex)], stdout=output, check=True)
+                output.seek(0)
+                classes, init, instance = read_definitions(output)
+            declared.update(classes)
+            startup |= init
+            factory |= instance
+    for name in missing_call_classes(b"\0".join(declared), libraries):
+        errors.append(f"missing call dependency {name}")
+    if not startup:
+        errors.append("missing static org.jni_zero.JniInit.init() returning Object[]")
+    if not factory:
+        errors.append("missing static WebRtcCalls.INSTANCE")
+    if RTC_LOADER not in declared:
+        errors.append("missing org.webrtc.WebRtcClassLoader")
+    return errors
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apk", required=True)
     parser.add_argument("--mode", choices=["candidate", "play-internal", "default"], required=True)
+    parser.add_argument("--bundle", type=Path, help="Also check the matching Play bundle for WebRTC")
     args = parser.parse_args()
+    if args.bundle and args.mode == "default":
+        parser.error("--bundle requires a calling build")
     apk = Path(args.apk)
     if not apk.is_file():
         print(f"APK not found: {apk}", file=sys.stderr)
         return 2
+    aapt2 = Path(find_aapt2())
     badging = subprocess.check_output(
-        [find_aapt2(), "dump", "badging", str(apk)], text=True
+        [str(aapt2), "dump", "badging", str(apk)], text=True
     )
     package_match = re.search(
         r"package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'", badging
@@ -79,10 +149,10 @@ def main() -> int:
             if args.mode == "candidate"
             else "au.com.whiterabbit.secretsquirrels"
         )
-        expected_version = "0.6.3-candidate" if args.mode == "candidate" else "0.6.3"
+        expected_version = "0.6.5-candidate" if args.mode == "candidate" else "0.6.5"
         if package != expected_package:
             failures.append("unexpected candidate package id")
-        if version_code != 40 or version_name != expected_version:
+        if version_code != 44 or version_name != expected_version:
             failures.append("unexpected candidate version identity")
         for required in (
             "lib/arm64-v8a/libss_mls.so",
@@ -100,9 +170,14 @@ def main() -> int:
         with zipfile.ZipFile(apk) as archive:
             for dex_name in sorted(n for n in names if n.startswith("classes") and n.endswith(".dex")):
                 dex_blob += archive.read(dex_name)
-            call_libraries = [archive.read(n) for n in native if n.endswith("/" + WEBRTC_LIBRARY)]
-        for name in missing_call_classes(dex_blob, call_libraries):
-            failures.append(f"calls would crash: {name} missing or renamed")
+            dexdump = aapt2.with_name("dexdump")
+            if not dexdump.is_file():
+                raise SystemExit(f"Android SDK dexdump required at {dexdump}")
+            failures.extend("APK: " + e for e in check_calls(archive, dexdump))
+        if args.bundle:
+            result["bundle"] = str(args.bundle)
+            with zipfile.ZipFile(args.bundle) as archive:
+                failures.extend("AAB: " + e for e in check_calls(archive, dexdump, bundle=True))
         if tor_class not in dex_blob:
             failures.append(
                 "Top Secret Tor implementation missing or renamed in dex "

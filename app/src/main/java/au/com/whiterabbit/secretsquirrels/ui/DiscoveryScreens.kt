@@ -226,6 +226,7 @@ internal fun MainActivity.renderSearch(): LinearLayout {
             col.addView(Ui.muted(this, "Searches are not saved or logged by the directory.", 12f).apply { setPadding(0, dp(14), 0, 0) })
 
             col.addView(Ui.sectionLabel(this, "Nearby"))
+            col.characterBanner(CharacterStyle.DASH)
             col.addView(Ui.muted(this, "Find nearby devices without sharing your identity. Each person confirms before their profile is revealed.", 12f))
             val nearbyResults = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL

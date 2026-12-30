@@ -16,6 +16,7 @@ internal fun MainActivity.renderTopSecret(): LinearLayout {
     if (available && enabled && !TopSecretBridge.saveFailed) TopSecretBridge.start(this)
     TopSecretBridge.onChanged = { if (current == Dest.TopSecret) render() }
     return screenScaffold("Top Secret") { col ->
+        col.characterBanner(CharacterStyle.SHADOW)
         col.addView(Ui.body(
             this,
             "Sends your messages and contact lookups through Tor, so the Secret Squirrel servers do not see " +
