@@ -29,8 +29,8 @@ OUT = ROOT / "THIRD-PARTY-NOTICES.md"
 CARGO = os.environ.get("CARGO", "cargo")
 
 FALLBACK_URLS = {
-    "openmls": "https://raw.githubusercontent.com/openmls/openmls/v0.9.2/LICENSE",
-    "openmls_serialization_helpers": "https://raw.githubusercontent.com/openmls/openmls/v0.9.2/LICENSE",
+    "openmls": "https://raw.githubusercontent.com/openmls/openmls/openmls-v0.10.0/LICENSE",
+    "openmls_serialization_helpers": "https://raw.githubusercontent.com/openmls/openmls/openmls-v0.10.0/LICENSE",
     "uniffi": "https://raw.githubusercontent.com/mozilla/uniffi-rs/v0.33.0/LICENSE",
     "hax-lib": "https://raw.githubusercontent.com/hacspec/hax/main/LICENSE",
     "hax-lib-macros": "https://raw.githubusercontent.com/hacspec/hax/main/LICENSE",
@@ -204,7 +204,7 @@ def main() -> int:
     lines.append("# Third-party notices — Secret Squirrel OpenMLS evaluation spike")
     lines.append("")
     lines.append("**Scope:** `spike/openmls/` evaluation dependencies only; not yet a shipped")
-    lines.append("application notice file. OpenMLS 0.9.2 (MIT), UniFFI 0.33.0 and the")
+    lines.append("application notice file. OpenMLS 0.10.0 (MIT), UniFFI 0.33.0 and the")
     lines.append("OpenMLS HPKE layer `hpke-rs` (MPL-2.0) are included, together with the")
     lines.append("transitive Rust dependencies resolved in `spike/openmls/rust/Cargo.lock`.")
     lines.append("")

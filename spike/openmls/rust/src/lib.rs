@@ -1657,6 +1657,7 @@ impl MlsClient {
         group
             .export_secret(&self.crypto, "ss-hop-v1", context.as_bytes(), length)
             .map_err(mls_err)
+            .map(|secret| secret.as_slice().to_vec())
     }
 
     /// Drop the in-memory handle and reload the primary group from the provider's

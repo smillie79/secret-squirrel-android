@@ -15,7 +15,7 @@ engineering input, not legal advice.
 ## Inventory source
 
 - Rust normal dependencies: `cargo tree --edges normal --prefix none --format '{p} | {l}'`
-  at the committed `Cargo.lock` (OpenMLS 0.9.2, UniFFI 0.33.0). Full sorted list:
+  at the committed `Cargo.lock` (OpenMLS 0.10.0, UniFFI 0.33.0). Full sorted list:
   [`evidence/cargo-licenses.txt`](evidence/cargo-licenses.txt) — **159 crate
   versions**.
 - Host-only cross-implementation interop crate
