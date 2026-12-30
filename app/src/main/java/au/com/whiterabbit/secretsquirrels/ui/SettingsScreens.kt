@@ -250,7 +250,7 @@ internal fun MainActivity.renderSettings(): LinearLayout {
         if (Calls.available) {
             privacy.addView(settingSwitchRow(
                 "Hide my address in calls",
-                "Off by default. A direct call lets the other person's phone see your internet address. Turning this on sends calls through our relay instead, which can be slower.",
+                "Sends calls through our relay, so the other person's phone cannot see your internet address. Turn it off if calls are slow or will not connect.",
                 data.settings.hideCallAddress
             ) { checked ->
                 data.settings.hideCallAddress = checked

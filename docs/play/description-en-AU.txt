@@ -18,7 +18,7 @@ Add people by #handle, invite link or QR code, and compare safety numbers to che
 CHOOSE HOW YOU CONNECT
 Top Secret is optional. It routes relay and directory connections through built-in Tor. While Tor connects, internet messages wait. Google notification wake-ups and external browser links use separate connections. Calls are unavailable in Top Secret mode.
 
-Direct calls can reveal your IP address to the other phone. Turn on Hide my address in calls to require the call relay. The relay sees network addresses and traffic timing.
+Hide my address in calls is on for new profiles. Calls then go through our call relay, so the other phone cannot see your IP address. Turning it off lets phones connect directly. The relay sees network addresses and traffic timing.
 
 Already started a chat? With compatible LoRa equipment, short encrypted one-to-one messages can also travel by radio. This experimental feature broadcasts metadata including handles, size and timing. LoRa does not use Tor. Choose Internet only to avoid radio delivery.
 

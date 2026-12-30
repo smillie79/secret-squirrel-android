@@ -27,7 +27,7 @@ data class SecureSyncConfig(
     /** People whose calls must not ring: not friends, or a changed key nobody has checked. */
     val noRing: List<String> = emptyList(),
     /** Send calls through the relay so the other person cannot see this phone's address. */
-    val hideCallAddress: Boolean = false
+    val hideCallAddress: Boolean = true
 )
 
 /**
@@ -221,7 +221,7 @@ object SecureSyncConfigStore {
                 (root.optJSONArray("no_ring") ?: JSONArray()).let { quiet ->
                     (0 until quiet.length()).map { quiet.optString(it).trim().lowercase() }
                 },
-                root.optBoolean("hide_call_address", false)
+                (root.opt("hide_call_address") as? Boolean) ?: true
             )
         } catch (_: FileNotFoundException) {
             null

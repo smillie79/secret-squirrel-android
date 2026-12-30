@@ -177,7 +177,7 @@ they are, with whatever details are inside them.
 encrypted from phone to phone. We do not record or listen to calls, and could not. To join
 two phones directly, each has to know the other's internet address, so the person you
 call gets yours as their phone rings, and you get theirs if they answer. **Hide my address in calls** in Settings sends calls through our call relay
-instead. The call relay sees both addresses, how much is sent and for how long, but not what
+instead. It is on for new profiles from version 0.5.6; if you already had the app, your setting stays as it was. The call relay sees both addresses, how much is sent and for how long, but not what
 is in it. Calls are off while Top Secret is on, because Tor cannot carry them. Your call
 history stays on your phone.
 
