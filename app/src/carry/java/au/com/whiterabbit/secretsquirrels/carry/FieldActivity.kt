@@ -1,6 +1,9 @@
 package au.com.whiterabbit.secretsquirrels.carry
 
 import android.Manifest
+import androidx.core.widget.doAfterTextChanged
+import au.com.whiterabbit.secretsquirrels.R
+import au.com.whiterabbit.secretsquirrels.ui.SkySignal
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -150,7 +153,13 @@ class FieldActivity:Activity(){
         } else {
             wifi=FieldWifi(this,env.bridge,{state.text=it},{title,select->button(title,peers,select)}){o,s->
                 record(if(o==null)"failed" else "exchange",o)
-                state.append("\n$s");mode="idle";peers.removeAllViews()
+                state.append("\n$s")
+                if (SkySignal.wifi(kind, o != null)) {
+                    val bearer = if (kind == "Direct") "Wi-Fi Direct" else "Wi-Fi Aware"
+                    state.append("\n$bearer exchange · delivery unconfirmed")
+                    state.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ss_signal_cloud, 0, 0, 0)
+                }
+                mode="idle";peers.removeAllViews()
                 if(o==null && fallback.isNotEmpty())tryNext()
             }.also {
                 if(kind.startsWith("Pair"))it.pair=env.pairing()
@@ -202,6 +211,10 @@ class FieldActivity:Activity(){
             getSystemService(WifiAwareManager::class.java)?.isAvailable==true
         label("Direct hardware ${pm.hasSystemFeature(PackageManager.FEATURE_WIFI_DIRECT)}  •  Aware available $aware\nCellular hardware ${pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)}  •  PC5 unverified")
         state=label("Ready • local exchange only",17f)
+        state.compoundDrawablePadding = (8 * resources.displayMetrics.density).toInt()
+        state.doAfterTextChanged {
+            state.setCompoundDrawablesRelative(null, null, null, null)
+        }
         state.setTextColor(0xff65e5cc.toInt())
         if(env.synthetic){
             val ids=label("${env.storageStatus()} • held ${env.bridge.bag.size()}")

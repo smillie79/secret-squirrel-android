@@ -196,8 +196,8 @@ PROV_NAME="$(sed -n 's/^version_name=//p' <<<"$PROVENANCE")"
 
 # Build-time dex check on the minified release APK: the reflection-loaded Top Secret
 # class must survive R8, or Top Secret fails open to a direct connection.
-if ! VERIFY_APK_JSON="$(python3 tools/torrelay/verify_apk.py --mode play-internal --apk "$APK")"; then
-  echo "ERROR: verify_apk failed on the release APK:" >&2
+if ! VERIFY_APK_JSON="$(python3 tools/torrelay/verify_apk.py --mode play-internal --apk "$APK" --bundle "$AAB")"; then
+  echo "ERROR: Release APK or bundle verification failed:" >&2
   echo "$VERIFY_APK_JSON" >&2
   exit 1
 fi

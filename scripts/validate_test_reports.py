@@ -19,6 +19,18 @@ PKG = "au.com.whiterabbit.secretsquirrels"
 
 MANDATORY_CASES = {
     "unit": {
+        f"{PKG}.calling.CallSetupTest#preparationCannotQueuePollsAheadOfOffer",
+        f"{PKG}.calling.CallSetupTest#queuedRingPollExpiresOnAnswerEvenWithTheSameId",
+        f"{PKG}.calling.CallSetupTest#connectedIsQuietAndReconnectResumes",
+        f"{PKG}.calling.CallSetupTest#declineAndAnswerActionsExpireOnAnswer",
+        f"{PKG}.calling.CallSetupTest#actionsCannotTransferToAnotherCallOrPeer",
+        f"{PKG}.calling.CallSpeedTest#oneRelayPathIsEnough",
+        f"{PKG}.calling.CallSpeedTest#withoutARelayTheFullWaitStands",
+        f"{PKG}.calling.CallSpeedTest#relayDetailsAreAskedForOnceThenAgainWhenOld",
+        f"{PKG}.calling.CallSpeedTest#aFailureIsNotRemembered",
+        f"{PKG}.calling.CallPollQueueTest#slowPollDoesNotBuildAQueueAheadOfAnAnswer",
+        f"{PKG}.calling.CallPollQueueTest#obsoleteRequestsAreSkipped",
+        f"{PKG}.calling.CallPollQueueTest#failedPollReleasesSlot",
         f"{PKG}.IdentityDeletionTest#coldStartLockedVaultStillAuthenticatesDirectoryRemoval",
         f"{PKG}.IdentityDeletionTest#automaticPinErasureWhileLockedAlsoRemovesDirectory",
         f"{PKG}.IdentityDeletionTest#unlockedIdentityUsesHandleAndFingerprint",

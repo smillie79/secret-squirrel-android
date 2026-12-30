@@ -163,11 +163,15 @@ class MainActivity : AppCompatActivity() {
     internal var recordChatId: String? = null
     internal var recordStartedAt = 0L
     internal var recordDurationView: TextView? = null
+    internal var recordMeter: au.com.whiterabbit.secretsquirrels.ui.VoiceMeter? = null
     internal val recordTicker = object : Runnable {
         override fun run() {
             val started = recordStartedAt
             if (started <= 0L || recorder == null) return
-            val elapsed = ((System.currentTimeMillis() - started) / 1000L).toInt().coerceAtMost(300)
+            val elapsed = ((android.os.SystemClock.elapsedRealtime() - started) / 1000L).toInt().coerceIn(0, 300)
+            recordMeter?.let { meter ->
+                meter.sample(runCatching { recorder?.maxAmplitude ?: 0 }.getOrDefault(0))
+            }
             recordDurationView?.text = Formatting.duration(elapsed)
             uiHandler.postDelayed(this, 250L)
         }
@@ -660,6 +664,7 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(line, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)))
         val nav = LinearLayout(this).apply {
+            setBackgroundColor(Ui.color(this@MainActivity, R.color.ss_surface))
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             setPadding(dp(8), dp(4), dp(8), dp(4))
@@ -685,10 +690,14 @@ class MainActivity : AppCompatActivity() {
                         else -> navigateRoot(Dest.Settings)
                     }
                 }
-                layoutParams = LinearLayout.LayoutParams(0, dp(54), 1f)
+                isSelected = selected
+                minimumHeight = dp(64)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
             val icon = Ui.icon(this, iconRes, label, 24, tint)
-            icon.layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply { gravity = Gravity.CENTER_HORIZONTAL }
+            icon.layoutParams = LinearLayout.LayoutParams(dp(64), dp(34)).apply { gravity = Gravity.CENTER_HORIZONTAL }
+            icon.setPadding(dp(20), dp(5), dp(20), dp(5))
+            if (selected) icon.background = Ui.round(this, Ui.color(this, R.color.ss_mint), 17)
             item.addView(icon)
             item.addView(Ui.text(this, label, 12f, tint, bold = selected).apply { gravity = Gravity.CENTER_HORIZONTAL })
             nav.addView(item)

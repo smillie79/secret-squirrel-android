@@ -2,6 +2,30 @@
 
 What changed in each version, newest first. For what the app does today, see the [README](README.md).
 
+## 0.6.5
+
+- **Calls ring and connect sooner.**
+  - A push for a call rings after one request to the relay. The rest of the sync follows.
+  - Call messages are sent straight away instead of after a full sync.
+  - The call relay's details are fetched while the phone rings, and kept in memory for ten minutes.
+  - A phone sends its call details soon after it finds one way through the call relay, instead of waiting up to three seconds for every server.
+  - While a call is being set up the app checks every 1.5 seconds, with one small request each time.
+  - After a network hiccup, sound catches up instead of staying behind.
+- **Old call buttons cannot touch a new call.** Answer, Decline, and the microphone, camera and screen sharing prompts only work for the call they were shown for.
+- **New menus and a voice meter.** Attach and Appearance have proper menus, Full Squirrel shows a meter while you record, and safety numbers are easier to read.
+
+## 0.6.4
+
+- **A new look.** Landscape banners, clearer message bubbles, bigger headings and easier-to-read buttons. Settings → Appearance has three choices: Classic, Highlands (the default) and Full Squirrel, which adds the characters and call artwork.
+- **Aurora call screen.** Full Squirrel now shows the Aurora lake behind the caller’s character with rings behind it, and the call controls share one even row with new speaker and screen-share icons, a rotated end-call icon and clearer on/off colours. The artwork hides while video or screen sharing is active and on short screens.
+- **Call history detail.** Each call row now shows its direction and the outcome recorded in the chat (or the duration); an entry without a recorded outcome is left neutral instead of being called missed.
+- **Calls during slow sync.** An incoming call offer is checked before the separate block-list update, and periodic call polling keeps at most one request queued or running; queued polls for an ended call are skipped. Sends are unchanged.
+- **Message footer and voice recorder.** The delivery footer stays the width of its own message and the Chats character is left out of it; the recorder screen scrolls on small screens and its wording is clearer (“Your voice note is encrypted on this phone before sending.”).
+- **Two new avatars:** Ranger and Rescue.
+- **A star on messages sent by LoRa radio.** It means sent, not delivered.
+- **Push configuration check.** `scripts/check_call_push.py` checks that the local `google-services.json` (never committed) contains the application ID being built.
+- The finished app and the Google Play bundle are both checked for everything calls need to start.
+
 ## 0.6.3
 
 - **Calling no longer closes the app.** Making or answering a call closed the app in every Google Play build since calls were added. The step that shrinks the app for release removed a few classes the calling library needs to start. Test builds are not shrunk, so our tests did not see it. The finished app file is now checked for those classes.
