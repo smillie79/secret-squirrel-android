@@ -377,6 +377,29 @@ internal fun MainActivity.deleteChat(chatId: String, navigate: Boolean = true) {
         if (navigate) navigateRoot(Dest.Chats)
     }
 
+/** Draws the newest messages, with a button above them for the earlier ones. */
+internal fun MainActivity.addMessages(into: LinearLayout, chat: Chat, view: (Message) -> View) {
+        val recent = chatWindow.of(chat.id, chat.messages)
+        if (chatWindow.hasEarlier(chat.messages.size)) {
+            into.addView(Ui.textButton(this, "Show earlier messages") {
+                chatWindow.showEarlier(chat.messages.size)
+                render()
+            })
+        }
+        for (message in recent) into.addView(view(message))
+    }
+
+/** Goes to the newest message, or back to where the reader was before asking for earlier ones. */
+internal fun MainActivity.settle(scroll: android.widget.ScrollView, messages: LinearLayout, chat: Chat) {
+        // The button for earlier messages, when there is one, comes before the first message.
+        val button = if (chatWindow.hasEarlier(chat.messages.size)) 1 else 0
+        val place = chatWindow.takePlace()
+        scroll.post {
+            val at = place?.let { messages.getChildAt(it + button) }
+            if (at == null) scroll.fullScroll(View.FOCUS_DOWN) else scroll.scrollTo(0, at.top)
+        }
+    }
+
 internal fun MainActivity.renderChat(chatId: String): LinearLayout {
         val groupChat = data.chatById(chatId)
         if (groupChat != null && groupChat.kind == "group") return renderGroupChat(chatId)
@@ -483,13 +506,11 @@ internal fun MainActivity.renderChat(chatId: String): LinearLayout {
                 setPadding(0, dp(20), 0, 0)
             })
         } else {
-            for (m in chat.messages) {
-                messages.addView(messageView(m))
-            }
+            addMessages(messages, chat) { messageView(it) }
         }
         scroll.addView(messages)
         root.addView(scroll)
-        scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+        settle(scroll, messages, chat)
 
         if (contact.blocked) {
             val blockedCard = Ui.card(this, 12).apply {

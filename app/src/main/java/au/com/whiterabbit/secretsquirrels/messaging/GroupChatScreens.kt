@@ -167,7 +167,7 @@ internal fun MainActivity.renderGroupChat(chatId: String): LinearLayout {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(16), dp(8), dp(16), dp(8))
     }
-    for (message in chat.messages) {
+    addMessages(list, chat) { message ->
         val style = message.character(this)
         val ink = Ui.color(this, if (style != null && message.outgoing) R.color.ss_on_outgoing else R.color.ss_text)
         val row = Ui.card(this, 12).apply {
@@ -191,13 +191,14 @@ internal fun MainActivity.renderGroupChat(chatId: String): LinearLayout {
         if (SkySignal.radio(message.outgoing, message.state)) receipt.addView(SkySignal.radioBadge(this))
         receipt.addView(Ui.text(this, secureTextStateLabel(message.state), 11f, ink))
         row.addView(receipt)
-        list.addView(row)
+        row
     }
     val scroll = ScrollView(this).apply {
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         addView(list)
     }
     root.addView(scroll)
+    settle(scroll, list, chat)
 
     val inputRow = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL

@@ -85,6 +85,11 @@ PRODUCTION_MANDATORY_CASES = {
     },
     "instrumentation": {
         f"{PKG}.transport.secure.MlsMessageStoreInstrumentedTest#encryptedRowsRoundTripFailClosedAndNeverStorePlaintextOnDisk",
+        f"{PKG}.transport.secure.MlsMessageStoreInstrumentedTest#everySavedChangeIsThereNextTimeInTheSameOrder",
+        f"{PKG}.transport.secure.MlsMessageStoreInstrumentedTest#blankingWhatWasHandedOutDoesNotTouchTheLedger",
+        f"{PKG}.transport.secure.MlsMessageStoreInstrumentedTest#ledgersFromOlderVersionsMoveOverWholeOrNotAtAll",
+        f"{PKG}.transport.secure.MlsMessageStoreInstrumentedTest#aSaveThatFailsChangesNothingAndTheNextOneWorks",
+        f"{PKG}.transport.secure.MlsMessageStoreInstrumentedTest#swappedRowsOrAMissingKeyFailClosed",
         f"{PKG}.transport.secure.MlsStateMigrationInstrumentedTest#legacy040SealedBlobMigratesToSqlCipherAndSurvivesReopen",
         f"{PKG}.transport.secure.MlsStateMigrationInstrumentedTest#freshIdentityUsesSqlCipherAndFailsClosedIfDatabaseDisappears",
         f"{PKG}.transport.secure.SecureTextLoRaBridgeInstrumentedTest#bridgeQueuesMlsEnvelopeAndPassesThroughPlainLoRaText",
