@@ -1,6 +1,6 @@
 # Secret Squirrel — threat model
 
-**Status:** current for **0.5.6 (45)** production (directory, encrypted relay, OpenMLS one-to-one and group messaging, push wakes, Nearby discovery and LoRa testing are live; the older 0.2.8 preview is local-only and not the current baseline).
+**Status:** current for **0.5.7 (47)** production (directory, encrypted relay, OpenMLS one-to-one and group messaging, push wakes, Nearby discovery and LoRa testing are live; the older 0.2.8 preview is local-only and not the current baseline).
 
 **0.5.0 update — files and calls (28 Dec 2026):** A ticket for a file is all anyone needs to open it, so it only ever travels inside an MLS message. File names and types come from the sender: names are cleaned, and nothing is opened automatically except photos, which Android's own decoder reads. A contact could send a picture made to attack that decoder; keeping Android up to date is the defence. A call shares IP addresses between the two phones: the caller's goes with the ringing, the other person's only if they answer. **Hide my address in calls** prevents both. The call relay learns both addresses, timing and volume. Somebody with a contact's unlocked phone can call as them.
 

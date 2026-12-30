@@ -149,6 +149,7 @@ class MainActivity : AppCompatActivity() {
     internal var pinBusy = false
 
     internal var pendingChatId: String? = null
+    internal val chatWindow = au.com.whiterabbit.secretsquirrels.messaging.ChatWindow()
     internal var pendingVoiceChatId: String? = null
     internal var cameraFile: File? = null
     internal var cameraChatId: String? = null
