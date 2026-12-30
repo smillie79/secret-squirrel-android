@@ -2,6 +2,11 @@
 
 What changed in each version, newest first. For what the app does today, see the [README](README.md).
 
+## 0.5.7
+
+- **Messages and calls no longer slow down as your history grows.** Every message kept on the phone was unlocked and locked again, one at a time, each time one was sent, received or checked for during a call. Now only what changed is written, and the phone's key store is asked once. The first time you open this version it moves your messages over, which can take a little while on a phone with a lot of them.
+- **Long chats open at the newest 100 messages.** Tap "Show earlier messages" for more. Group chats now open at the newest message instead of the oldest.
+
 ## 0.5.6
 
 - **You hear ringing when their phone is ringing.** The screen says "Calling" until the other phone answers back that it is ringing, then "Ringing" with the Australian ring-ring tone. It stops as soon as the call is answered, declined or given up. If the other person has an older version, the screen stays on "Calling" and there is no tone.
