@@ -10,7 +10,7 @@ Commands:
 ## Expected lint results
 
 - Preview: **0 errors, 50 warnings**
-- Production: **0 errors, 53 warnings**
+- Production: **0 errors, 56 warnings**
 
 Run `python3 scripts/check_lint_policy.py --profile preview` after the default build.
 Use `--profile production` immediately after the messaging build. They overwrite
@@ -22,7 +22,10 @@ Towns.app is shared. The other two town-box StaticFieldLeak warnings are product
 
 ## Review history
 
-(2026-12-29 for
+(2026-12-31 for 0.6.7: the message-store rewrite uses Kotlin `Cursor.use {}` in
+`MlsMessageStore.kt`; AGP 8.9.1 lint reports three `Recycle` warnings even though `use {}`
+closes the cursor, so the three false positives are accepted below (production 53 → 56;
+preview unchanged at 50). Earlier 2026-12-29 for
 0.6.0: the town-box code adds three reviewed `StaticFieldLeak` warnings
 (`SecureTextTransport.app`, its `SealedOwedStore` lambda and `Towns.app`); each holds only an
 application context. Earlier updated 2026-12-29 for 0.5.1: `TopSecretTor.kt` now uses the
@@ -82,7 +85,7 @@ default preview and the production messaging profile. The current counts are lis
 | `UseKtx` (2) | `MainActivity.kt` | Replaced `Uri.parse(url)` with `url.toUri()` and `Bitmap.createScaledBitmap(...)` with `cropped.scale(...)`. |
 | `SetTextI18n` (6) | `res/values/strings.xml`, `MainActivity.kt` | Moved the six literal `setText` strings into string resources (`pin_enter_six`, `pin_checking`, `call_relay_not_configured`, `report_ack`, `delete_ack`, `delete_identity_button`). |
 
-## Production exceptions (53 warnings)
+## Production exceptions (56 warnings)
 
 ### UnusedResources — 22 warnings
 
@@ -184,6 +187,16 @@ security or correctness impact; accepted. In 0.5.1 the production-only `TopSecre
 disk write; the KTX `edit {}` helper returns Unit and would hide that result, so the warning
 is accepted. The remaining `GroupChatScreens.kt` literal `setText("Group")` moved to the
 `group_default_name` string resource.
+
+### Recycle — 3 warnings
+
+**Decision: accepted; every flagged `Cursor` is closed by Kotlin `use {}`.**
+
+AGP 8.9.1 lint flags three `SQLiteDatabase.rawQuery(...)` calls in `MlsMessageStore.kt`
+(`rowsOf`, `bringOverOldRows` and `readAll`), even though each cursor is consumed inside
+Kotlin `use {}`, which closes it on normal return and on exception. The newer AGP 8.13.2
+lint used by the 0.5.x branch does not report them. No cursor leaks; the three false
+positives are accepted and included in the 56 production warnings.
 
 ### Wakelock — 1 warning
 
