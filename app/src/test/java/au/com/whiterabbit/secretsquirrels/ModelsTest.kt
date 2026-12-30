@@ -324,4 +324,13 @@ class ModelsTest {
         assertEquals("", Invites.parse(Invites.encode("#pinkelephant", fp, token, 5L))!!.messageKey)
         assertNull(Invites.parse("ss://invite?handle=%23pinkelephant&fp=$fp&mk=abcd"))
     }
+
+    @Test
+    fun callsHideTheAddressUnlessSomebodyChoseOtherwise() {
+        assertTrue(SettingsState().hideCallAddress)
+        assertTrue(SettingsState.fromJson(JSONObject()).hideCallAddress)
+        assertTrue("damaged", SettingsState.fromJson(JSONObject().put("hideCallAddress", "x")).hideCallAddress)
+        // 0.5.0 always wrote the setting down, so everybody already using it keeps what they have.
+        assertFalse(SettingsState.fromJson(SettingsState(hideCallAddress = false).toJson()).hideCallAddress)
+    }
 }

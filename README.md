@@ -2,7 +2,7 @@
 
 Private, end-to-end encrypted messaging and calls for Android. One-to-one and group chats, with no phone number or email address needed.
 
-**Current release:** 0.5.5 (43) on Google Play, Android 10 or newer.
+**Current release:** 0.5.6 (45) on Google Play, Android 10 or newer.
 
 > **Please read this first.** Secret Squirrel is a young app with few users and no independent audit of the current version. It does not hide your IP address unless you turn on Top Secret. If your safety depends on your messages staying private, use an audited app such as Signal.
 
@@ -44,7 +44,7 @@ Private, end-to-end encrypted messaging and calls for Android. One-to-one and gr
 - The server sees your IP address when you connect, unless Top Secret is on. It uses it to limit abuse and does not store it.
 - With Top Secret on, your network can tell you're using Tor, and the server still sees your handle, who your messages are for, their size and the time. Google's wake-ups and links you open in your browser don't go through Tor.
 - Carried messages are kept on the server under a label that changes daily, derived from the two public fingerprints and the day (no names), for up to about 9 days. The relay can see the day and the ciphertext length; the label is not a secret.
-- In a call, each person's phone learns the other's IP address. **Hide my address in calls** sends calls through our relay instead.
+- **Hide my address in calls** sends calls through our relay, so the other person's phone can't see your IP address. It is on for new profiles, and people who already had the app keep the setting they had. With it off, each person's phone learns the other's IP address.
 - Your handle and public key are listed in the directory so people can find you. Your name, phone and email are only searchable if you turn that on.
 - Google delivers the "you have a message" wake-up. It contains no message and no sender.
 - Over LoRa, anyone nearby with a radio can see the handles, size and timing, but not the message.
@@ -55,7 +55,7 @@ More: [security details](docs/SECURITY-DETAILS.md), [threat model](docs/THREAT_M
 
 ## Security assessment
 
-Secret Squirrel 0.5.5 has **not** had an independent audit.
+Secret Squirrel 0.5.6 has **not** had an independent audit.
 
 The 0.5.0 review is a **static cryptographic and encryption review only**. It did not test runtime behaviour, the live relay, directory or call relay, and it does not cover the two 0.5.0 functional fixes (starting a chat when you already have one, and messages arriving out of order); those rest on our own regression tests and CI, not on an external review. Do not read it as a full audit or as verification of the whole app.
 

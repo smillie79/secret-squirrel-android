@@ -30,6 +30,9 @@ fi
 
 export SS_KS_ALIAS="${SS_KS_ALIAS:-key0}"
 
+# A build without this looks fine but never wakes a phone for a message or a call.
+python3 scripts/check_call_push.py --play-internal || { echo "BLOCKED: push setup is missing or for another app." >&2; exit 2; }
+
 if [[ -n "$(git status --porcelain)" ]]; then
   echo "BLOCKED: working tree is dirty; commit the reviewed source before signing." >&2
   git status --short >&2

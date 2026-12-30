@@ -2,9 +2,11 @@
 
 What changed in each version, newest first. For what the app does today, see the [README](README.md).
 
-## Unreleased
+## 0.5.6
 
-- **A ringback tone while calling.** While your phone is ringing the other person you hear the ringback tone (400 Hz for 0.4 seconds, then a 0.2 second gap); it stops as soon as the call is answered, declined or given up.
+- **You hear ringing when their phone is ringing.** The screen says "Calling" until the other phone answers back that it is ringing, then "Ringing" with the Australian ring-ring tone. It stops as soon as the call is answered, declined or given up. If the other person has an older version, the screen stays on "Calling" and there is no tone.
+- **Hide my address in calls is on for new profiles.** People already using the app keep what they have. Calls then need the call relay.
+- **A signed release will not build without its push setup.** Without it, phones would not wake for messages or calls.
 
 ## 0.5.5
 
