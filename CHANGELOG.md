@@ -2,6 +2,18 @@
 
 What changed in each version, newest first. For what the app does today, see the [README](README.md).
 
+## 0.6.4
+
+- **A new look.** Landscape banners, clearer message bubbles, bigger headings and easier-to-read buttons. Settings → Appearance has three choices: Classic, Highlands (the default) and Full Squirrel, which adds the characters and call artwork.
+- **Aurora call screen.** Full Squirrel now shows the Aurora lake behind the caller’s character with rings behind it, and the call controls share one even row with new speaker and screen-share icons, a rotated end-call icon and clearer on/off colours. The artwork hides while video or screen sharing is active and on short screens.
+- **Call history detail.** Each call row now shows its direction and the outcome recorded in the chat (or the duration); an entry without a recorded outcome is left neutral instead of being called missed.
+- **Calls during slow sync.** An incoming call offer is checked before the separate block-list update, and periodic call polling keeps at most one request queued or running; queued polls for an ended call are skipped. Sends are unchanged.
+- **Message footer and voice recorder.** The delivery footer stays the width of its own message and the Chats character is left out of it; the recorder screen scrolls on small screens and its wording is clearer (“Your voice note is encrypted on this phone before sending.”).
+- **Two new avatars:** Ranger and Rescue.
+- **A star on messages sent by LoRa radio.** It means sent, not delivered.
+- **Push configuration check.** `scripts/check_call_push.py` checks that the local `google-services.json` (never committed) contains the application ID being built.
+- The finished app and the Google Play bundle are both checked for everything calls need to start.
+
 ## 0.6.3
 
 - **Calling no longer closes the app.** Making or answering a call closed the app in every Google Play build since calls were added. The step that shrinks the app for release removed a few classes the calling library needs to start. Test builds are not shrunk, so our tests did not see it. The finished app file is now checked for those classes.
