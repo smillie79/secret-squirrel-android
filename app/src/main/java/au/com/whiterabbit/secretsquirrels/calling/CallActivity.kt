@@ -84,7 +84,14 @@ class CallActivity : AppCompatActivity() {
     private var shownFor = ""
     private var leaving = false
 
+    private var answering: String? = null
+    private var enablingCamera: String? = null
+    private var sharing: String? = null
+
     private val askToAnswer = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        val valid = Calls.actions.accepts(answering)
+        answering = null
+        if (!valid) return@registerForActivityResult
         if (has(Manifest.permission.RECORD_AUDIO)) {
             Calls.answer()
         } else {
@@ -93,10 +100,16 @@ class CallActivity : AppCompatActivity() {
     }
 
     private val askForCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val valid = Calls.actions.accepts(enablingCamera)
+        enablingCamera = null
+        if (!valid) return@registerForActivityResult
         if (granted) Calls.toggleCamera() else Ui.toast(this, "Camera permission is needed for video.")
     }
 
     private val askForScreen = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val valid = Calls.actions.accepts(sharing)
+        sharing = null
+        if (!valid) return@registerForActivityResult
         val permission = result.data
         if (result.resultCode == RESULT_OK && permission != null && Calls.current != null) {
             Calls.startScreen(permission)
@@ -120,7 +133,17 @@ class CallActivity : AppCompatActivity() {
             ?.takeIf { it.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK) }
             ?.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "SecretSquirrel:call")
         setContentView(build())
+        answering = savedInstanceState?.getString("answering")
+        enablingCamera = savedInstanceState?.getString("enablingCamera")
+        sharing = savedInstanceState?.getString("sharing")
         if (savedInstanceState == null) handle(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("answering", answering)
+        outState.putString("enablingCamera", enablingCamera)
+        outState.putString("sharing", sharing)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -129,6 +152,7 @@ class CallActivity : AppCompatActivity() {
     }
 
     private fun handle(intent: Intent) {
+        if (!Calls.actions.accepts(intent.identifier)) return
         if (intent.getBooleanExtra(EXTRA_ANSWER, false) && Calls.current?.phase == CallPhase.RINGING) answer()
     }
 
@@ -270,13 +294,18 @@ class CallActivity : AppCompatActivity() {
             Manifest.permission.RECORD_AUDIO,
             Manifest.permission.CAMERA.takeIf { Calls.current?.video == true }
         ).filterNot(::has)
-        if (wanted.isEmpty()) Calls.answer() else askToAnswer.launch(wanted.toTypedArray())
+        if (wanted.isEmpty()) Calls.answer() else if (answering == null) {
+            answering = Calls.actions.token
+            askToAnswer.launch(wanted.toTypedArray())
+        }
     }
 
     private fun camera() {
         if (Calls.controls.camera || has(Manifest.permission.CAMERA)) {
             Calls.toggleCamera()
         } else {
+            if (enablingCamera != null) return
+            enablingCamera = Calls.actions.token
             askForCamera.launch(Manifest.permission.CAMERA)
         }
     }
@@ -286,12 +315,15 @@ class CallActivity : AppCompatActivity() {
             Calls.stopScreen()
             return
         }
+        val target = Calls.actions.token ?: return
         Ui.confirm(
             this,
             "Share your screen?",
             "${Calls.nameFor(Calls.current?.peer.orEmpty())} will see everything on it, including messages and notifications that pop up. Secret Squirrel's own chats stay hidden.",
             "Choose what to share"
         ) {
+            if (!Calls.actions.accepts(target) || sharing != null) return@confirm
+            sharing = target
             val manager = getSystemService(MediaProjectionManager::class.java)
             askForScreen.launch(manager.createScreenCaptureIntent())
         }
@@ -354,6 +386,7 @@ class CallActivity : AppCompatActivity() {
 
         fun intent(context: Context, answer: Boolean): Intent = Intent(context, CallActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .setIdentifier(Calls.actions.token)
             .putExtra(EXTRA_ANSWER, answer)
     }
 }

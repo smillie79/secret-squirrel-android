@@ -63,8 +63,12 @@ object SecureTextTransport : SecureTextTransportContract {
         context: Context,
         handle: String,
         readReceiptsEnabled: Boolean,
-        peers: List<SecureTextPeer>
-    ): SecureTextSyncResult = implementation.sync(context, handle, readReceiptsEnabled, peers)
+        peers: List<SecureTextPeer>,
+        quick: Boolean
+    ): SecureTextSyncResult = implementation.sync(context, handle, readReceiptsEnabled, peers, quick)
+
+    override fun sendWaiting(context: Context, handle: String): Boolean =
+        implementation.sendWaiting(context, handle)
 
     override fun markRead(
         context: Context,

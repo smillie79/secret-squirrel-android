@@ -93,7 +93,13 @@ object Ui {
                     }
                 }
             }.apply {
-                if (Appearance.current(context) != Appearance.CLASSIC) setImageResource(scene)
+                when (Appearance.current(context)) {
+                    Appearance.CLASSIC -> Unit
+                    Appearance.HIGHLANDS -> setImageResource(scene)
+                    Appearance.FULL -> setImageResource(
+                        if (scene == R.drawable.ss_highlands && height == 0) R.drawable.ss_aurora else scene
+                    )
+                }
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }, MATCH_PARENT, MATCH_PARENT)
@@ -390,6 +396,7 @@ object Ui {
     }
 
     fun secureDialog(activity: Activity, dialog: AlertDialog) {
+        dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         dialog.setOnShowListener {
             dialog.window?.setFlags(
                 WindowManager.LayoutParams.FLAG_SECURE,

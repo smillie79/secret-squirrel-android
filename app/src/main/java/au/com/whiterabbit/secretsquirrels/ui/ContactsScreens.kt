@@ -512,7 +512,14 @@ internal fun MainActivity.renderVerify(contactId: String): LinearLayout {
             } else {
                 val card = Ui.card(this, 16)
                 card.addView(Ui.sectionLabel(this, "Safety number"))
-                card.addView(Ui.text(this, SafetyNumbers.grouped(safety), 19f, Ui.color(this, R.color.ss_text), bold = true))
+                card.addView(Ui.text(this, SafetyNumbers.grouped(safety), 18f, Ui.color(this, R.color.ss_text)).apply {
+                    typeface = android.graphics.Typeface.MONOSPACE
+                    textDirection = android.view.View.TEXT_DIRECTION_LTR
+                    gravity = android.view.Gravity.CENTER_HORIZONTAL
+                    setLineSpacing(dp(6).toFloat(), 1f)
+                    setPadding(0, dp(10), 0, dp(10))
+                    breakStrategy = android.graphics.text.LineBreaker.BREAK_STRATEGY_SIMPLE
+                })
                 if (contact.secureTextPaired) {
                     card.addView(Ui.muted(this, "Encrypted messaging · OpenMLS safety number", 12f).apply {
                         setPadding(0, dp(4), 0, 0)

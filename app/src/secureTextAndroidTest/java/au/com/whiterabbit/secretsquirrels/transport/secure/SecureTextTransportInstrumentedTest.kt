@@ -48,7 +48,11 @@ private class FakeRelay : RelayApi {
     val offline = HashSet<String>()
     var published = 0
 
+    /** How many times each phone has gone to the relay. */
+    val visits = HashMap<String, Int>()
+
     private fun needSignal(handle: String) {
+        visits.merge(handle.lowercase(), 1, Int::plus)
         if (handle.lowercase() in offline) throw java.io.IOException("no signal")
     }
 
@@ -1763,5 +1767,98 @@ class SecureTextTransportInstrumentedTest {
         assertTrue(cSync.message, cSync.ok)
         assertTrue(cSync.groupEvents.any { it.groupId == fx.gid && it.kind == "removed" })
         assertTrue(transportC.groups(contextC, handleC).none { it.groupId == fx.gid })
+    }
+
+    private fun visitsBy(handle: String, action: () -> Unit): Int {
+        val before = relay.visits[handle] ?: 0
+        action()
+        return (relay.visits[handle] ?: 0) - before
+    }
+
+    @Test
+    fun aQuickLookBringsTheMessageInOneVisitAndTheFullSyncConfirmsItOnce() {
+        val fpA = transportA.localFingerprint(contextA, handleA)!!
+        val fpB = transportB.localFingerprint(contextB, handleB)!!
+        val toA = listOf(SecureTextPeer(handleA, fpA))
+        val toB = listOf(SecureTextPeer(handleB, fpB))
+        assertTrue(transportA.publishPairing(contextA, handleA).ok)
+        assertTrue(transportB.queueText(contextB, handleB, handleA, fpA, "hello").ok)
+        assertTrue(transportB.sync(contextB, handleB, true, toA).ok)
+        assertTrue(transportA.sync(contextA, handleA, true, toB).ok)
+        assertTrue(transportB.sync(contextB, handleB, true, toA).ok)
+        assertEquals(0, relay.waitingFor(handleA))
+        val nothing = visitsBy(handleA) {
+            assertFalse(transportA.sync(contextA, handleA, true, toB, quick = true).unconfirmed)
+        }
+        assertEquals(1, nothing)
+
+        // The caller sends with nothing else in the way.
+        assertTrue(transportB.queueText(contextB, handleB, handleA, fpA, "ring").ok)
+        assertEquals(1, visitsBy(handleB) { assertTrue(transportB.sendWaiting(contextB, handleB)) })
+
+        var looked = transportA.sync(contextA, handleA, true, toB, quick = true)
+        assertTrue(looked.message, looked.ok)
+        assertEquals(1, looked.inbound.count { it.text == "ring" })
+        assertTrue(looked.unconfirmed)
+        assertEquals(1, relay.waitingFor(handleA))
+
+        // Looking again before it is confirmed asks for nothing more and loses nothing.
+        looked = transportA.sync(contextA, handleA, true, toB, quick = true)
+        assertTrue(looked.message, looked.ok)
+        assertFalse(looked.unconfirmed)
+        assertEquals(0, looked.rejectedCount)
+
+        val full = transportA.sync(contextA, handleA, true, toB)
+        assertTrue(full.message, full.ok)
+        assertEquals(0, full.rejectedCount)
+        assertEquals(0, relay.waitingFor(handleA))
+        val ids = (looked.inbound + full.inbound).filter { it.text == "ring" }.map { it.envelopeId }.toSet()
+        assertEquals(1, ids.size)
+
+        // The tick still gets back to the caller, through a quick look on that side too.
+        val tick = transportB.sync(contextB, handleB, true, toA, quick = true)
+        assertEquals(0, tick.rejectedCount)
+        assertEquals(0, relay.waitingFor(handleB))
+        assertTrue(transportB.statuses(contextB, handleB).all { it.state == "delivered" || it.state == "read" })
+        assertTrue(transportB.queueText(contextB, handleB, handleA, fpA, "after").ok)
+        assertTrue(transportB.sync(contextB, handleB, true, toA).ok)
+        assertTrue(transportA.sync(contextA, handleA, true, toB).inbound.any { it.text == "after" })
+    }
+
+    @Test
+    fun aNewChatThatArrivesInAQuickLookWorks() {
+        val fpA = transportA.localFingerprint(contextA, handleA)!!
+        val fpB = transportB.localFingerprint(contextB, handleB)!!
+        val toB = listOf(SecureTextPeer(handleB, fpB))
+        assertTrue(transportA.publishPairing(contextA, handleA).ok)
+        assertTrue(transportB.queueText(contextB, handleB, handleA, fpA, "first").ok)
+        assertTrue(transportB.sendWaiting(contextB, handleB))
+        val looked = transportA.sync(contextA, handleA, true, toB, quick = true)
+        assertTrue(looked.message, looked.ok)
+        assertTrue(looked.inbound.any { it.text == "first" })
+        val full = transportA.sync(contextA, handleA, true, toB)
+        assertTrue(full.message, full.ok)
+        assertEquals(0, full.rejectedCount)
+        assertEquals(0, relay.waitingFor(handleA))
+        assertTrue(transportA.queueText(contextA, handleA, handleB, fpB, "reply").ok)
+        assertTrue(transportA.sendWaiting(contextA, handleA))
+        val back = transportB.sync(contextB, handleB, true, listOf(SecureTextPeer(handleA, fpA)), quick = true)
+        assertTrue(back.inbound.any { it.text == "reply" })
+    }
+
+    @Test
+    fun sendingWithNoSignalKeepsTheMessage() {
+        val fpA = transportA.localFingerprint(contextA, handleA)!!
+        val fpB = transportB.localFingerprint(contextB, handleB)!!
+        assertTrue(transportA.publishPairing(contextA, handleA).ok)
+        assertTrue(transportB.queueText(contextB, handleB, handleA, fpA, "one").ok)
+        assertTrue(transportB.sendWaiting(contextB, handleB))
+        relay.offline += handleB
+        assertTrue(transportB.queueText(contextB, handleB, handleA, fpA, "two").ok)
+        assertFalse(transportB.sendWaiting(contextB, handleB))
+        relay.offline -= handleB
+        assertTrue(transportB.sendWaiting(contextB, handleB))
+        val got = transportA.sync(contextA, handleA, true, listOf(SecureTextPeer(handleB, fpB)))
+        assertEquals(listOf("one", "two"), got.inbound.map { it.text })
     }
 }

@@ -22,21 +22,21 @@ internal enum class Appearance(val label: String) {
         private fun prefs(c: Context) = c.getSharedPreferences("squirrel_appearance", Context.MODE_PRIVATE)
         fun current(c: Context) = parse(prefs(c).getString("style", null))
         fun choose(activity: MainActivity) {
-            val options = entries
-            val dialog = AlertDialog.Builder(activity)
-                .setTitle("Appearance")
-                .setSingleChoiceItems(arrayOf(
-                    "Classic · Minimal scenery",
-                    "Highlands · Landscape banners",
-                    "Full Squirrel · Characters, colours and motion"
-                ), current(activity).ordinal) { window, index ->
-                    prefs(activity).edit { putString("style", options[index].name) }
-                    window.dismiss()
-                    activity.render()
+            val active = current(activity)
+            val choices = entries.map { style ->
+                val (caption, icon) = when (style) {
+                    CLASSIC -> "Minimal scenery" to R.drawable.ss_chats
+                    HIGHLANDS -> "Landscape banners" to R.drawable.ss_highlands
+                    FULL -> "Characters, colour and motion" to R.drawable.ss_chatter
                 }
-                .setNegativeButton("Cancel", null)
-                .create()
-            Ui.secureDialog(activity, dialog)
+                AuroraChoice(style.label, caption, icon, selected = style == active, preview = style != CLASSIC) {
+                    if (style != active) {
+                        prefs(activity).edit { putString("style", style.name) }
+                        activity.render()
+                    }
+                }
+            }
+            activity.showAuroraChoices("Appearance", choices)
         }
     }
 }
