@@ -6,7 +6,7 @@ Private, end-to-end encrypted messaging and calls for Android. One-to-one and gr
 
 > **Please read this first.** Secret Squirrel is a young app with few users and no independent audit of the current version. It does not hide your IP address unless you turn on Top Secret. If your safety depends on your messages staying private, use an audited app such as Signal.
 
-<img src="docs/screenshots/01-identity.png" alt="Choosing a name and handle in Secret Squirrel" width="260">
+<img src="docs/screenshots/01-profile.png" alt="Editing your profile in Secret Squirrel" width="260">
 
 ## What works today
 
