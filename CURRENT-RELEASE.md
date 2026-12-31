@@ -24,6 +24,14 @@ There is no production 0.4.8 release. Old branches and tags keep the README from
 
 `0.5.8-candidate (49)` is a side-by-side `.candidate` package built with `-PssCarry=true`. It adds nearby-first phone-to-phone carrying over Bluetooth LE with relay failsafe and LoRa fallback. **Physical two-phone testing is planned and has not yet been run.** Existing Talk and Carry lab studies remain valid for the earlier builds they tested.
 
+## Evidence status
+
+- **Nearby-first P2P field test (`0.5.8-candidate`): planned — not yet run.** Two-phone physical testing is planned; raw results will be published on the lab and field tests page before any shipping-claim change.
+- **Lab studies:** earlier Talk R1/R2 and Carry R3/R4 studies remain valid for the builds they tested. Extension to the 0.5.8 paths — 512-byte padding block boundaries, rotating-queue legacy-relay/unregistered-contact fallback, and delivery receipts — is planned and not yet run.
+- **Independent review:** the Mad Hatter Project's independent static reports cover 0.3.2 (15) and 0.5.0 (32); a 0.5.8 follow-up review covering files, calls, padding, rotating queues and the final shipped binary is prepared and not yet published.
+- **Automated verification for 0.5.8 (49):** JVM 218/218, instrumentation 70 tests / 68 passed / 2 optional skips / 0 failed, lint 0 errors locally, signed APK/AAB verified, provenance `git_dirty=0`.
+- **Full lab and field evidence status:** <https://secret.comsend.com.au/testing/>
+
 ## Security reports
 
 The Mad Hatter Project (external to White Rabbit Project) has published **independent static security reports** for Secret Squirrel 0.3.2 (15) and 0.5.0 (32): a static Android assessment and a static cryptographic and encryption review. They are independent static reviews, not runtime audits or penetration tests, and do not cover 0.5.8 or the carry-enabled testing candidate.
@@ -31,6 +39,7 @@ The Mad Hatter Project (external to White Rabbit Project) has published **indepe
 ## Links
 
 - Repository: <https://github.com/smillie79/secret-squirrel-android>
+- Lab and field tests — evidence status: <https://secret.comsend.com.au/testing/>
 - Tagged release page: <https://github.com/smillie79/secret-squirrel-android/releases/tag/v0.5.8>
 - Changelog: [CHANGELOG.md](CHANGELOG.md)
 - Website: <https://secret.comsend.com.au/>
