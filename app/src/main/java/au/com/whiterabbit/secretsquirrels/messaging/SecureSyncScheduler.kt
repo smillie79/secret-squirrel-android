@@ -52,6 +52,7 @@ class SecureSyncJobService : JobService() {
 
 object SecureSyncScheduler {
     const val JOB_ID = 4103
+    const val NEARBY_FALLBACK_JOB_ID = 4104
 
     /** Scheduled by versions before 0.5.0, which would not run on a satellite connection. */
     private const val OLD_JOB_ID = 4101
@@ -80,9 +81,31 @@ object SecureSyncScheduler {
             .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
     ).build()
 
+    /**
+     * One short wake after the nearby-first grace period, so a message that was not
+     * delivered phone-to-phone falls back to the internet relay without waiting for
+     * the 15-minute periodic sync.
+     */
+    fun scheduleNearbyFallback(context: Context, delayMs: Long) {
+        val manager = context.getSystemService(JobScheduler::class.java) ?: return
+        val appContext = context.applicationContext
+        val delay = delayMs.coerceIn(1_000L, 60_000L)
+        runCatching { manager.cancel(NEARBY_FALLBACK_JOB_ID) }
+        val job = JobInfo.Builder(
+            NEARBY_FALLBACK_JOB_ID,
+            ComponentName(appContext, SecureSyncJobService::class.java)
+        )
+            .setRequiredNetwork(anyNetwork())
+            .setMinimumLatency(delay)
+            .setOverrideDeadline(delay + 30_000L)
+            .build()
+        runCatching { manager.schedule(job) }
+    }
+
     fun cancel(context: Context) {
         runCatching { context.getSystemService(JobScheduler::class.java)?.cancel(OLD_JOB_ID) }
         runCatching { context.getSystemService(JobScheduler::class.java)?.cancel(JOB_ID) }
+        runCatching { context.getSystemService(JobScheduler::class.java)?.cancel(NEARBY_FALLBACK_JOB_ID) }
     }
 }
 

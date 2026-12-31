@@ -28,6 +28,13 @@ internal data class RelayEnvelopeRow(
     val senderFingerprint: String = ""
 )
 
+internal data class RelayQueueInboxRow(
+    val id: String,
+    val queue: String,
+    val kind: String,
+    val ciphertextB64: String
+)
+
 /** What the relay did with one parcel handed in for somebody else. */
 internal enum class HandIn {
     /** The relay has it, or it was already delivered. No need to hand it in again. */
@@ -68,6 +75,14 @@ internal interface RelayApi {
     fun getPart(handle: String, id: String, part: Int): ByteArray = throw IOException("Not available")
     fun dropFile(handle: String, id: String, dropKey: String) = Unit
     fun callServers(handle: String): CallServers = CallServers()
+
+    // Anonymous rotating queue operations. Defaults keep old fake relays (and an
+    // older deployed relay) on the legacy handle-addressed path.
+    fun queueRegister(queues: List<RelayQueueCredential>, pushToken: String?): Boolean = false
+    fun queueSend(queue: String, kind: String, ciphertextB64: String): String? = null
+    fun queueInbox(queues: List<Pair<String, String>>): List<RelayQueueInboxRow> = emptyList()
+    fun queueAck(queue: String, readToken: String, id: String): Boolean = false
+    fun queueDelete(queue: String, readToken: String): Boolean = false
 
     fun cancel()
 
@@ -112,7 +127,7 @@ internal class InternetRelayClient(
             MlsEnvelope.KIND_COMMIT,
             MlsEnvelope.KIND_PROPOSAL
         )
-        private const val USER_AGENT = "SecretSquirrel/0.5.7 (Android)"
+        private const val USER_AGENT = "SecretSquirrel/0.5.8-testing (Android)"
     }
 
     private val random = SecureRandom()
@@ -392,6 +407,133 @@ internal class InternetRelayClient(
             setRequestProperty("X-SS-Timestamp", timestamp)
             setRequestProperty("X-SS-Nonce", nonce)
             setRequestProperty("X-SS-Signature", signature)
+            setFixedLengthStreamingMode(body.size)
+            sslSocketFactory = pinnedFactory(url.host)
+        }
+        return try {
+            conn.outputStream.use { it.write(body) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+            if (code !in 200..299) throw RelayHttpException(code, parseError(text))
+            try {
+                JSONObject(text)
+            } catch (_: Exception) {
+                throw IOException("Relay returned invalid JSON")
+            }
+        } catch (error: RelayHttpException) {
+            throw error
+        } catch (error: IOException) {
+            throw error
+        } catch (_: Exception) {
+            throw IOException("Could not reach the secure-text relay")
+        } finally {
+            InternetRoute.finished(conn)
+        }
+    }
+
+    // ---- anonymous rotating queues (no handle in the request or stored row) ----
+
+    override fun queueRegister(queues: List<RelayQueueCredential>, pushToken: String?): Boolean {
+        if (queues.isEmpty()) return true
+        val arr = JSONArray()
+        for (q in queues) {
+            arr.put(
+                JSONObject()
+                    .put("id", q.id)
+                    .put("read_token", q.readToken)
+                    .put("expires_at", q.expiresAt)
+            )
+        }
+        val payload = JSONObject().put("queues", arr)
+        if (!pushToken.isNullOrBlank()) payload.put("push_token", pushToken)
+        val response = queueCall("register", payload)
+        return response.optBoolean("ok", false)
+    }
+
+    override fun queueSend(queue: String, kind: String, ciphertextB64: String): String? {
+        val response = queueCall(
+            "send",
+            JSONObject()
+                .put("queue", queue)
+                .put("kind", kind)
+                .put("ciphertext_b64", ciphertextB64)
+        )
+        val id = response.optString("id", "")
+        if (!RELAY_ID.matches(id)) throw IOException("Relay returned an invalid envelope id")
+        return id
+    }
+
+    override fun queueInbox(queues: List<Pair<String, String>>): List<RelayQueueInboxRow> {
+        if (queues.isEmpty()) return emptyList()
+        val arr = JSONArray()
+        for ((id, token) in queues) {
+            arr.put(JSONObject().put("id", id).put("read_token", token))
+        }
+        val response = queueCall("inbox", JSONObject().put("queues", arr))
+        val rows = response.optJSONArray("envelopes") ?: return emptyList()
+        val result = ArrayList<RelayQueueInboxRow>(rows.length())
+        for (i in 0 until rows.length()) {
+            val row = rows.optJSONObject(i) ?: continue
+            val id = row.optString("id", "")
+            val queue = row.optString("queue", "")
+            val kind = row.optString("kind", "")
+            val ciphertext = row.optString("ciphertext_b64", "")
+            if (!RELAY_ID.matches(id) || !RELAY_ID.matches(queue) ||
+                kind !in ALLOWED_KINDS || ciphertext.isBlank()
+            ) {
+                throw IOException("Relay returned an invalid queue row")
+            }
+            result.add(RelayQueueInboxRow(id, queue, kind, ciphertext))
+        }
+        return result
+    }
+
+    override fun queueAck(queue: String, readToken: String, id: String): Boolean {
+        val response = queueCall(
+            "ack",
+            JSONObject().put("queue", queue).put("read_token", readToken).put("id", id)
+        )
+        return response.optBoolean("acked", false)
+    }
+
+    override fun queueDelete(queue: String, readToken: String): Boolean {
+        val response = queueCall(
+            "delete",
+            JSONObject().put("queue", queue).put("read_token", readToken)
+        )
+        return response.optBoolean("deleted", false)
+    }
+
+    private fun queueCall(op: String, payload: JSONObject): JSONObject {
+        val rawBody = payload.toString()
+        var lastFailure: Exception? = null
+        for (baseUrl in baseUrls) {
+            try {
+                return queueCallOnce(baseUrl, op, rawBody)
+            } catch (error: RelayHttpException) {
+                if (error.status in 400..499 && error.status != 429) throw error
+                lastFailure = error
+            } catch (error: IOException) {
+                lastFailure = error
+            }
+        }
+        throw lastFailure ?: IOException("Could not reach the secure-text relay")
+    }
+
+    private fun queueCallOnce(baseUrl: String, op: String, rawBody: String): JSONObject {
+        val url = URL("$baseUrl/queue/$op")
+        val body = rawBody.toByteArray(Charsets.UTF_8)
+        val conn = (InternetRoute.open(url) as HttpsURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = InternetRoute.timeout(connectTimeoutMs)
+            readTimeout = InternetRoute.timeout(readTimeoutMs)
+            instanceFollowRedirects = false
+            useCaches = false
+            doOutput = true
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            setRequestProperty("User-Agent", USER_AGENT)
             setFixedLengthStreamingMode(body.size)
             sslSocketFactory = pinnedFactory(url.host)
         }

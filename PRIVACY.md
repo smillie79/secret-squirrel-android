@@ -1,6 +1,6 @@
 # Secret Squirrel — Privacy policy
 
-**Last updated:** 28 December 2026 (version 0.5.0 (32))
+**Last updated:** 31 December 2026 (covers 0.5.7 (47); 0.5.8 (49) testing features noted)
 **Canonical public version:** https://secret.comsend.com.au/privacy/
 
 Secret Squirrel is a separate, local-first private messaging app from White Rabbit
@@ -27,6 +27,16 @@ and nearby discovery receive.
   Top Secret (off by default) sends relay and directory traffic through the built-in Tor
   client, so those servers do not see the phone's IP address. They still see the handle, who
   a message is for, its size and the time. Google push wakes do not go through Tor.
+- **0.5.8 testing build.** Ordinary direct-chat messages try nearby phone-to-phone
+  carrying over Bluetooth LE first and fall back to the relay after a short grace window
+  (LoRa when connected and the relay is unreachable). Private messages are padded into
+  512-byte blocks, and direct-chat application envelopes and delivery receipts can use
+  rotating anonymous relay queues derived from the MLS exporter. Queue rows store an
+  opaque queue id, a keyed hash of the read token, an optional push token, ciphertext and
+  timestamps — no handle — and registrations last at most 8 days (envelopes 7 days). An
+  older relay or unregistered contact falls back to the handle-addressed mailbox. This
+  reduces handle exposure on the relay but does not make you anonymous: timing, push-wake
+  metadata, network metadata and queue ids remain visible.
 - **Satellite.** On supported phones and plans, relay traffic can travel over the carrier's phone-to-satellite service. It is encrypted and pinned the same way; the carrier and satellite operator can see that the phone is using it.
 - **Keys are swapped when a contact is added.** Adding a contact with a handle sends them an
   encrypted chat invitation straight away, so the relay learns of the contact at that point
@@ -61,9 +71,11 @@ and nearby discovery receive.
 - It does not record calls and the app provides no call recording feature.
 - It does not upload readable messages, media or contacts to the Secret Squirrel relay.
   Photos, voice notes and files you send are locked on your phone first (section 4c).
-  The relay stores only opaque MLS ciphertext and routing metadata (handles, ciphertext
-  sizes and timing) for pending envelopes, deleted on acknowledgement, identity deletion
-  or after 7 days; it keeps no chat archive. MLS group state and ratchets are stored on the
+  The relay stores only opaque MLS ciphertext and routing metadata (handles, or an opaque
+  rotating queue id in the 0.5.8 testing build, ciphertext sizes and timing) for pending
+  envelopes, deleted on acknowledgement, identity deletion or after 7 days; queue
+  registrations last at most 8 days and hold only an opaque id, a keyed hash of the read
+  token, an optional push token and timestamps. It keeps no chat archive. MLS group state and ratchets are stored on the
   phone in a SQLCipher database whose key is wrapped by Android Keystore. Directory search
   queries and request bodies are not logged or stored by the directory service or recorded
   by its edge proxy; the proxy logs only a redacted placeholder, status and byte count
@@ -76,6 +88,17 @@ and nearby discovery receive.
   only, it notes which account asked about which labels so it can wake the right phone.
   Deleting your identity cannot find carried messages still waiting; they expire within
   about 9 days.
+- **Nearby-first carrying, padding and rotating queues (0.5.8 testing build).** In the
+  0.5.8 candidate, ordinary one-to-one texts try phone-to-phone delivery over Bluetooth LE
+  first (ciphertext up to 1,024 bytes, carried by the app), then the relay failsafe after a
+  short grace window, then LoRa when connected. Nearby scanners can tell that a phone runs
+  Secret Squirrel and can observe a handoff's timing and size, but not the message.
+  Private messages are padded into 512-byte blocks. Direct-chat application envelopes and
+  delivery receipts may use rotating queue ids derived from the MLS exporter; the relay
+  sees the opaque queue id, ciphertext size, timing and push token but no handle on those
+  rows, and still processes your IP address in memory for rate limiting (Top Secret hides
+  it). Calls, file tickets, group changes and Top Secret traffic do not use nearby
+  carrying.
 - Where the LoRa radio route is selected, transmissions are local broadcasts: nearby
   listeners can observe timing, size, node identifiers and the MLS envelope header (handles,
   message id, kind and identity epoch) in clear, while the message payload stays MLS
@@ -224,10 +247,14 @@ transmission, server-side reports and IP recording/restriction are not connected
   completes, the profile still expires at the end of its 90-day period and cannot be
   refreshed without the destroyed key.
 - An optional setting can erase everything after 10 incorrect PINs in a row.
+- Messages carried by other phones that are still waiting at the relay cannot be located
+  after identity deletion; they expire within about 9 days. Rotating queue rows in the
+  0.5.8 testing build expire automatically (envelopes after 7 days, registrations after
+  at most 8 days) and are not tied to a handle.
 
 ## 9. Contact and complaints
 
-- Privacy questions or complaints: <https://comsend.com.au/complaints> · 1300 010 396 ·
+- Privacy questions or complaints: <https://secret.comsend.com.au/complaints/> · 1300 010 396 ·
   enquiries@comsend.com.au.
-- Full policies: <https://comsend.com.au/secret-squirrel/>.
+- Full policies: <https://secret.comsend.com.au/>.
 - Security reports: **ian@white-rabbit.com.au** (see [SECURITY.md](SECURITY.md)).

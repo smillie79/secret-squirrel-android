@@ -3,6 +3,7 @@ package au.com.whiterabbit.secretsquirrels.carry
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.*
 import android.os.*
@@ -185,7 +186,7 @@ class TalkActivity:Activity(){
         close("Starting $route…")
         if(!allowed()){state.text="Internet only • local links disabled";return}
         val radio=route.startsWith("Node")
-        if(!radio && checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES)!=0){
+        if(!radio && checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES)!=PackageManager.PERMISSION_GRANTED){
             requestPermissions(arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES),3)
             state.text="Grant Nearby devices, then retry";return
         }
@@ -254,7 +255,7 @@ class TalkActivity:Activity(){
         btn.setOnTouchListener {v,e->
             when(e.actionMasked){
                 MotionEvent.ACTION_DOWN->{
-                    if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=0){
+                    if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
                         requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),4)
                     }else active?.let {call->
                         v.parent.requestDisallowInterceptTouchEvent(true)

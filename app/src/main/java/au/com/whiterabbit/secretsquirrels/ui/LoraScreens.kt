@@ -4,6 +4,7 @@ import android.widget.LinearLayout
 import au.com.whiterabbit.secretsquirrels.MainActivity
 import au.com.whiterabbit.secretsquirrels.MainActivity.Dest
 import au.com.whiterabbit.secretsquirrels.lora.LoraRadio
+import au.com.whiterabbit.secretsquirrels.lora.LoraRoutingGuide
 import au.com.whiterabbit.secretsquirrels.lora.LoraRadio.Phase
 import au.com.whiterabbit.secretsquirrels.lora.SecureRouteStore
 import au.com.whiterabbit.secretsquirrels.R
@@ -25,7 +26,7 @@ internal fun MainActivity.renderLora(): LinearLayout {
         col.addView(Ui.body(
             this,
             "Connect a LoRa radio over Bluetooth — Meshtastic or MeshCore firmware (hybrid) — the Heltec V4 portable kit ($150) or the D5L solar node ($250). " +
-                "Short encrypted texts to a paired contact can now use the connected LoRa radio as their bearer; the lab test messages below check the radio link itself.",
+                "Short encrypted texts to a paired contact can use the connected radio as a backup when there is no internet. The lab test messages below check the radio link itself.",
             14f
         ))
         col.addView(Ui.muted(
@@ -81,6 +82,14 @@ internal fun MainActivity.renderLora(): LinearLayout {
             }
             col.addView(status)
 
+            val guide = LoraRoutingGuide.forKind(
+                if (LoraRadio.phase == Phase.CONNECTED) LoraRadio.connectedKind else ""
+            )
+            val routingGuide = Ui.card(this, 12)
+            routingGuide.addView(Ui.heading(this, guide.title, 15f))
+            routingGuide.addView(Ui.muted(this, guide.body, 12f).apply { setPadding(0, dp(4), 0, 0) })
+            col.addView(routingGuide)
+
             val controls = Ui.card(this, 12)
             if (LoraRadio.phase == Phase.SCANNING) {
                 controls.addView(Ui.secondaryButton(this, "Stop scanning") { LoraRadio.stopScan() })
@@ -130,6 +139,7 @@ internal fun MainActivity.renderLora(): LinearLayout {
         col.addView(Ui.muted(
             this,
             "LoRa hardware is required for the LoRa route. 915 MHz is the default frequency and can be changed; all firmware is customisable and not locked. " +
+                "Routing is done by the radio firmware (MeshCore companion/repeater roles or the Meshtastic mesh), not by this app. " +
                 "HF hopping is a beta design and needs an HF radio stack before it can transmit.",
             12f
         ).apply { setPadding(0, dp(14), 0, 0) })

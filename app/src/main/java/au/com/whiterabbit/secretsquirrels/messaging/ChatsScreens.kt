@@ -109,13 +109,17 @@ internal fun MainActivity.renderChats(): LinearLayout {
                 setPadding(dp(16), dp(8), dp(16), dp(20))
             }
             val modeText = if (SecureTextBridge.available) {
-                SecurePushRegistrar.wakeSummary(this, data.identity.handle)
+                if (au.com.whiterabbit.secretsquirrels.transport.PhoneCarry.included(this)) {
+                    "Private chats. Nearby phones can pass messages along when there is no signal."
+                } else {
+                    "Private chats. Only you and the person you are writing to can read them."
+                }
             } else {
                 "Relay disconnected. Chats stay encrypted on this phone."
             }
             val mode = Ui.column(this).apply {
                 setPadding(dp(18), dp(15), dp(26), dp(15))
-                val label = if (SecureTextBridge.available) "Encrypted messaging" else "Local mode"
+                val label = if (SecureTextBridge.available) "Your private chats" else "Local mode"
                 addView(Ui.text(self, label, 16f, android.graphics.Color.WHITE, bold = true))
                 addView(Ui.spacer(self, 4))
                 addView(Ui.text(self, modeText, 13f, android.graphics.Color.WHITE))
@@ -152,15 +156,19 @@ internal fun MainActivity.emptyChatsView(): View {
             layoutParams = LinearLayout.LayoutParams(dp(140), dp(140)).apply { gravity = Gravity.CENTER_HORIZONTAL }
         }
         col.addView(Ui.landscape(this, image, 172))
-        col.addView(Ui.heading(this, "Quiet in here.", 22f).apply { gravity = Gravity.CENTER_HORIZONTAL })
-        col.addView(Ui.body(this, "Find someone by #handle, name, phone or email, or share your code. Phone, email and contacts are optional; Secret Squirrel never uploads your contact list.", 14f).apply {
+        col.addView(Ui.heading(this, "It's quiet in here!", 22f).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        col.addView(Ui.body(this, "Find someone to chat with, or share your code. Phone, email and contacts are optional — Secret Squirrel never uploads your contact list.", 14f).apply {
             gravity = Gravity.CENTER_HORIZONTAL
         })
         col.addView(Ui.primaryButton(this, "Find someone") { navigate(Dest.Search) })
         col.addView(Ui.secondaryButton(this, "Share my code") { navigate(Dest.Invite) })
         col.addView(Ui.textButton(this, "Scan a code") { startCodeScan() })
         val emptyMode = if (SecureTextBridge.available) {
-            "Encrypted messaging works over the internet through the Secret Squirrel relay; you can look people up by # name."
+            if (au.com.whiterabbit.secretsquirrels.transport.PhoneCarry.included(this)) {
+                "Messages are private. Your phone can share them nearby over Bluetooth, and the relay carries them when you are apart."
+            } else {
+                "Messages are private. You can look people up by # name and chat whenever you are online."
+            }
         } else {
             "Local mode: messages are stored encrypted on this phone. The Secret Squirrel directory is connected for people search; the message relay and calls are not connected in this build."
         }
@@ -444,7 +452,7 @@ internal fun MainActivity.renderChat(chatId: String): LinearLayout {
         } else {
             info.addView(Ui.text(this, contactTrustLabel(contact), 11f, contactTrustColor(contact), bold = contact.verified || contact.keyChanged))
             val subtitle = when {
-                SecureTextBridge.available && !contact.isComsend() && contact.handle.isNotBlank() -> "Encrypted messaging"
+                SecureTextBridge.available && !contact.isComsend() && contact.handle.isNotBlank() -> "Private chat"
                 else -> "Local preview · relay not connected"
             }
             info.addView(Ui.muted(this, subtitle, 11f))
@@ -464,9 +472,9 @@ internal fun MainActivity.renderChat(chatId: String): LinearLayout {
             setPadding(dp(14), dp(10), dp(14), dp(10))
         }
         if (SecureTextBridge.available && !contact.isComsend() && contact.handle.isNotBlank()) {
-            mode.addView(Ui.muted(this, "End-to-end encrypted · Check each message below for its send status.", 11f))
+            mode.addView(Ui.muted(this, "Only you and ${contact.label()} can read these messages.", 11f))
             if (contact.secureTextPaired) {
-                mode.addView(Ui.compactButton(this, "Verify safety number") {
+                mode.addView(Ui.compactButton(this, "Check their code") {
                     navigate(Dest.Verify(contact.id))
                 }.apply {
                     layoutParams = LinearLayout.LayoutParams(
@@ -496,7 +504,7 @@ internal fun MainActivity.renderChat(chatId: String): LinearLayout {
             setPadding(dp(12), dp(8), dp(12), dp(12))
         }
         if (chat.messages.isEmpty()) {
-            messages.addView(Ui.muted(this, "No messages yet. Say hello — messages stay encrypted on this phone.", 13f).apply {
+            messages.addView(Ui.muted(this, "No messages yet. Say hello — only you and ${contact.label()} can read it.", 13f).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
                 setPadding(0, dp(20), 0, 0)
             })
@@ -554,7 +562,7 @@ internal fun MainActivity.renderChat(chatId: String): LinearLayout {
             }
             composer.addView(Ui.iconButton(this, R.drawable.ss_attach, "Attach") { showAttachMenu(chat.id) })
             composer.addView(Ui.iconButton(this, R.drawable.ss_mic, "Record voice note") { startVoiceFlow(chat.id) })
-            val input = Ui.editText(this, "Message")
+            val input = Ui.editText(this, "Type a message…")
             input.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 setMargins(dp(2), 0, dp(8), 0)
             }

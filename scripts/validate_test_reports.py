@@ -79,6 +79,8 @@ MANDATORY_CASES = {
 PRODUCTION_MANDATORY_CASES = {
     "unit": {
         f"{PKG}.transport.secure.hopping.HopEngineTest#queuedPreferLoRaRouteRechecksCurrentPolicyBeforeRadioUse",
+        f"{PKG}.transport.secure.RelayQueueKeysTest#windowsAreWholeDaysAndQueueIdsRotateEachDay",
+        f"{PKG}.lora.LoraRoutingGuideTest#meshCoreIsDescribedAsACompanionThatDoesNotRelay",
         f"{PKG}.ContactPolicyTest#verifiedBeforeFirstMessageLosesShieldWhenNewMlsKeyArrives",
         f"{PKG}.ContactPolicyTest#verifiedMlsKeyChangeDropsShieldAndSameKeyKeepsIt",
         f"{PKG}.ModelsTest#disappearingPurgeRemovesExpiredMessagesAcrossChatsAndReturnsMedia",
@@ -93,9 +95,10 @@ PRODUCTION_MANDATORY_CASES = {
         f"{PKG}.transport.secure.MlsStateMigrationInstrumentedTest#legacy040SealedBlobMigratesToSqlCipherAndSurvivesReopen",
         f"{PKG}.transport.secure.MlsStateMigrationInstrumentedTest#freshIdentityUsesSqlCipherAndFailsClosedIfDatabaseDisappears",
         f"{PKG}.transport.secure.SecureTextLoRaBridgeInstrumentedTest#bridgeQueuesMlsEnvelopeAndPassesThroughPlainLoRaText",
-        f"{PKG}.transport.secure.SecureTextLoRaBridgeInstrumentedTest#routePolicyDefaultsToAutoAndPersists",
+        f"{PKG}.transport.secure.SecureTextLoRaBridgeInstrumentedTest#routePolicyDefaultsToNearbyFirstAndPersists",
         f"{PKG}.transport.secure.SecureTextLoRaBridgeInstrumentedTest#loraRawSendFailsClosedWithoutRadio",
         f"{PKG}.transport.secure.SecureTextTransportInstrumentedTest#automaticPairingSendReceiveReceiptsReadStateBackgroundImportRestartAndWipe",
+        f"{PKG}.transport.secure.SecureTextTransportInstrumentedTest#anonymousRotatingQueuesCarryApplicationTextAndReceiptsWithoutHandles",
         f"{PKG}.transport.secure.SecureTextTransportInstrumentedTest#queuedPreferLoRaMessageUsesRelayAfterSwitchingToInternetOnly",
         f"{PKG}.transport.secure.SecureTextTransportInstrumentedTest#multiplePrivateChatsWorkAndIncomingDirectMessagesStayPrivateAndTimed",
         f"{PKG}.transport.secure.SecureTextTransportInstrumentedTest#groupRemovalDeliversCommitRotatesEpochAndPurgesRemovedMemberCopies",

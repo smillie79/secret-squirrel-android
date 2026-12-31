@@ -256,6 +256,15 @@ object SecurePushRegistrar {
     private val executor = Executors.newSingleThreadExecutor()
     private val lock = Any()
 
+    /** Current cached FCM token for anonymous queue wake-ups; none under Top Secret. */
+    internal fun currentToken(context: Context): String? {
+        if (TopSecretBridge.isEnabled(context)) return null
+        val token = context.applicationContext
+            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_TOKEN, "").orEmpty()
+        return token.takeIf { TOKEN_RE.matches(it) }
+    }
+
     fun onNewToken(context: Context, token: String) {
         if (!TOKEN_RE.matches(token)) return
         val appContext = context.applicationContext

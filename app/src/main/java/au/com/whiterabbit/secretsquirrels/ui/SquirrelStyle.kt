@@ -18,16 +18,17 @@ internal enum class Appearance(val label: String) {
     CLASSIC("Classic"), HIGHLANDS("Highlands"), FULL("Full Squirrel");
 
     companion object {
-        fun parse(key: String?) = entries.firstOrNull { it.name == key } ?: HIGHLANDS
+        // The friendly, colourful look is the default for new installs; an existing choice is kept.
+        fun parse(key: String?) = entries.firstOrNull { it.name == key } ?: FULL
         private fun prefs(c: Context) = c.getSharedPreferences("squirrel_appearance", Context.MODE_PRIVATE)
         fun current(c: Context) = parse(prefs(c).getString("style", null))
         fun choose(activity: MainActivity) {
             val active = current(activity)
             val choices = entries.map { style ->
                 val (caption, icon) = when (style) {
-                    CLASSIC -> "Minimal scenery" to R.drawable.ss_chats
-                    HIGHLANDS -> "Landscape banners" to R.drawable.ss_highlands
-                    FULL -> "Characters, colour and motion" to R.drawable.ss_chatter
+                    CLASSIC -> "Calm and simple" to R.drawable.ss_chats
+                    HIGHLANDS -> "Woodland scenes" to R.drawable.ss_highlands
+                    FULL -> "Squirrel friends, colour and motion" to R.drawable.ss_chatter
                 }
                 AuroraChoice(style.label, caption, icon, selected = style == active, preview = style != CLASSIC) {
                     if (style != active) {

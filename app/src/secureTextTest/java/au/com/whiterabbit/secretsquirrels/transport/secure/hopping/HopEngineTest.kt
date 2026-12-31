@@ -175,6 +175,63 @@ class HopEngineTest {
         assertEquals(Bearer.INTERNET, BearerRouter.routeForText(SecureRoutePolicy.PREFER_LORA, true, 3000))
         assertEquals(Bearer.INTERNET, BearerRouter.routeForText(SecureRoutePolicy.INTERNET_ONLY, true, 50))
         assertNotEquals(Bearer.HF, BearerRouter.routeForText(SecureRoutePolicy.AUTO, true, 50))
+
+        // Nearby (P2P) is the default-first bearer when available; relay is the failsafe.
+        assertTrue(BearerRouter.p2pEligible(BearerRouter.KIND_APPLICATION, false, 510))
+        assertFalse(BearerRouter.p2pEligible(BearerRouter.KIND_APPLICATION, false, 1025))
+        assertFalse(BearerRouter.p2pEligible(BearerRouter.KIND_APPLICATION, true, 510))
+        assertFalse(BearerRouter.p2pEligible("welcome", false, 510))
+        assertEquals(
+            Bearer.P2P,
+            BearerRouter.routeForText(
+                SecureRoutePolicy.P2P_FIRST, false, 50,
+                p2pAvailable = true, p2pEligible = true
+            )
+        )
+        assertEquals(
+            Bearer.INTERNET,
+            BearerRouter.routeForText(SecureRoutePolicy.P2P_FIRST, false, 50)
+        )
+        assertEquals(
+            OutboxDispatch.P2P_THEN_RELAY,
+            BearerRouter.outboxDispatch(
+                SecureRoutePolicy.P2P_FIRST, false, false, false, false,
+                p2pAvailable = true, p2pEligible = true
+            )
+        )
+        assertEquals(
+            OutboxDispatch.RELAY_ONLY,
+            BearerRouter.outboxDispatch(
+                SecureRoutePolicy.P2P_FIRST, true, true, false, false,
+                p2pAvailable = true, p2pEligible = true, torOnly = true
+            )
+        )
+        assertEquals(
+            listOf(Bearer.P2P, Bearer.INTERNET, Bearer.LORA),
+            BearerRouter.orderedChoices(
+                policy = SecureRoutePolicy.P2P_FIRST,
+                loraConnected = true,
+                loraEligible = true,
+                p2pAvailable = true,
+                p2pEligible = true
+            ).map { it.bearer }
+        )
+        assertEquals(
+            listOf(Bearer.INTERNET),
+            BearerRouter.orderedChoices(
+                policy = SecureRoutePolicy.P2P_FIRST,
+                loraConnected = true,
+                loraEligible = true,
+                p2pAvailable = true,
+                p2pEligible = true,
+                torOnly = true
+            ).map { it.bearer }
+        )
+        assertFalse(
+            BearerRouter.canFallbackToLoRa(
+                SecureRoutePolicy.P2P_FIRST, true, true, torOnly = true
+            )
+        )
         assertFalse(BearerRouter.canFallbackToLoRa(SecureRoutePolicy.INTERNET_ONLY, true, true))
         assertTrue(BearerRouter.canFallbackToLoRa(SecureRoutePolicy.AUTO, true, true))
         assertFalse(BearerRouter.canFallbackToLoRa(SecureRoutePolicy.AUTO, false, true))
@@ -340,13 +397,15 @@ class HopEngineTest {
 
     @Test
     fun routePolicyCyclesAndParsesPrefs() {
-        assertEquals(SecureRoutePolicy.AUTO, SecureRoutePolicy.fromPref(null))
-        assertEquals(SecureRoutePolicy.AUTO, SecureRoutePolicy.fromPref("bogus"))
-        assertEquals(SecureRoutePolicy.PREFER_LORA, SecureRoutePolicy.AUTO.next())
+        assertEquals(SecureRoutePolicy.P2P_FIRST, SecureRoutePolicy.fromPref(null))
+        assertEquals(SecureRoutePolicy.P2P_FIRST, SecureRoutePolicy.fromPref("bogus"))
+        assertEquals(SecureRoutePolicy.PREFER_LORA, SecureRoutePolicy.P2P_FIRST.next())
         assertEquals(SecureRoutePolicy.INTERNET_ONLY, SecureRoutePolicy.PREFER_LORA.next())
         assertEquals(SecureRoutePolicy.AUTO, SecureRoutePolicy.INTERNET_ONLY.next())
+        assertEquals(SecureRoutePolicy.P2P_FIRST, SecureRoutePolicy.AUTO.next())
         for (policy in SecureRoutePolicy.values()) {
             assertEquals(policy, SecureRoutePolicy.fromPref(policy.prefValue))
         }
+        assertEquals("Nearby first", SecureRoutePolicy.P2P_FIRST.label)
     }
 }

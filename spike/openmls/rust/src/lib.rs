@@ -47,7 +47,10 @@ const MAX_MEMBERS: usize = 16;
 const MAX_INPUT_BYTES: usize = 256 * 1024;
 const MAX_PLAINTEXT_BYTES: usize = 64 * 1024;
 const MAX_STATE_BYTES: usize = 8 * 1024 * 1024;
-const MLS_PADDING_BYTES: usize = 64;
+// Payload sizes are hidden in 512-byte blocks (one-word replies and ordinary
+// paragraphs share the same ciphertext size). OpenMLS padding is wire-transparent:
+// older receivers strip any all-zero padding regardless of their own setting.
+const MLS_PADDING_BYTES: usize = 512;
 const SAFETY_VERSION: u8 = 1;
 const SAFETY_ITERATIONS: usize = 5200;
 const DB_KEY_BYTES: usize = 32;
@@ -1639,23 +1642,24 @@ impl MlsClient {
             .groups
             .get(&gid)
             .ok_or_else(|| SpikeError::State("unknown group".into()))?;
-        let purpose = match purpose.trim() {
-            "channel" => "channel",
-            "offset" => "offset",
+        if !(16..=64).contains(&length) {
+            return Err(SpikeError::Input(
+                "hop key length must be 16..=64 bytes".into(),
+            ));
+        }
+        let (label, context) = match purpose.trim() {
+            "channel" => ("ss-hop-v1", "ss-hop-v1:channel".to_string()),
+            "offset" => ("ss-hop-v1", "ss-hop-v1:offset".to_string()),
+            // Distinct exporter label for rotating relay queue identifiers.
+            "queue" => ("ss-queue-v1", "ss-queue-v1:queue".to_string()),
             other => {
                 return Err(SpikeError::Input(format!(
                     "unsupported hop key purpose {other:?}"
                 )))
             }
         };
-        if !(16..=64).contains(&length) {
-            return Err(SpikeError::Input(
-                "hop key length must be 16..=64 bytes".into(),
-            ));
-        }
-        let context = format!("ss-hop-v1:{purpose}");
         group
-            .export_secret(&self.crypto, "ss-hop-v1", context.as_bytes(), length)
+            .export_secret(&self.crypto, label, context.as_bytes(), length)
             .map_err(mls_err)
     }
 
@@ -2754,5 +2758,30 @@ mod storage_rollback_tests {
             bob.process_incoming(&ct).unwrap().plaintext,
             b"after retried commit"
         );
+    }
+
+    #[test]
+    fn payload_padding_hides_small_size_differences_but_not_large_ones() {
+        let (mut alice, mut bob, _gid) = two_party_group();
+        let short = alice.encrypt(b"hi").unwrap();
+        let longer = alice.encrypt(&vec![b'x'; 200]).unwrap();
+        assert_eq!(short.len(), longer.len());
+        assert_eq!(bob.decrypt(&short).unwrap(), b"hi");
+        assert_eq!(bob.decrypt(&longer).unwrap(), vec![b'x'; 200]);
+        let large = alice.encrypt(&vec![b'y'; 600]).unwrap();
+        assert!(large.len() > short.len());
+        assert_eq!(bob.decrypt(&large).unwrap(), vec![b'y'; 600]);
+    }
+
+    #[test]
+    fn queue_exporter_is_shared_and_separate_from_hop_channels() {
+        let (alice, bob, gid) = two_party_group();
+        let from_alice = alice.group_hop_key(&gid, "queue", 32).unwrap();
+        let from_bob = bob.group_hop_key(&gid, "queue", 32).unwrap();
+        assert_eq!(from_alice.len(), 32);
+        assert_eq!(from_alice, from_bob);
+        let channel = alice.group_hop_key(&gid, "channel", 32).unwrap();
+        assert_ne!(from_alice, channel);
+        assert!(alice.group_hop_key(&gid, "bogus", 32).is_err());
     }
 }

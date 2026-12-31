@@ -67,14 +67,16 @@ class SecureTextLoRaBridgeInstrumentedTest {
     }
 
     @Test
-    fun routePolicyDefaultsToAutoAndPersists() {
-        assertEquals(SecureRoutePolicy.AUTO, SecureRouteStore.get(context))
+    fun routePolicyDefaultsToNearbyFirstAndPersists() {
+        assertEquals(SecureRoutePolicy.P2P_FIRST, SecureRouteStore.get(context))
         SecureRouteStore.set(context, SecureRoutePolicy.PREFER_LORA)
         assertEquals(SecureRoutePolicy.PREFER_LORA, SecureRouteStore.get(context))
         SecureRouteStore.set(context, SecureRoutePolicy.INTERNET_ONLY)
         assertEquals(SecureRoutePolicy.INTERNET_ONLY, SecureRouteStore.get(context))
         SecureRouteStore.set(context, SecureRoutePolicy.AUTO)
         assertEquals(SecureRoutePolicy.AUTO, SecureRouteStore.get(context))
+        SecureRouteStore.set(context, SecureRoutePolicy.P2P_FIRST)
+        assertEquals(SecureRoutePolicy.P2P_FIRST, SecureRouteStore.get(context))
     }
 
     @Test

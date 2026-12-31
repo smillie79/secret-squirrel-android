@@ -153,6 +153,54 @@ private class FakeRelay : RelayApi {
         parcelIds.forEach { openDoor(handle).remove(it); doorDelivered += it }
     }
 
+    var queueApi = false
+    val queueCredentials = HashMap<String, String>()
+    val queueRows = HashMap<String, MutableList<RelayQueueInboxRow>>()
+    var queueSends = 0
+
+    override fun queueRegister(queues: List<RelayQueueCredential>, pushToken: String?): Boolean {
+        if (!queueApi) return false
+        for (q in queues) queueCredentials[q.id] = q.readToken
+        return true
+    }
+
+    override fun queueSend(queue: String, kind: String, ciphertextB64: String): String? {
+        if (!queueApi) return null
+        needSignal("queue-sender")
+        if (queue !in queueCredentials) throw RelayHttpException(404, "queue_unavailable")
+        sequence++
+        val id = MessageDigest.getInstance("SHA-256")
+            .digest("queue:$sequence:$queue:$kind:$ciphertextB64".toByteArray())
+            .joinToString("") { "%02x".format(it) }.take(32)
+        queueRows.getOrPut(queue) { ArrayList() }.add(RelayQueueInboxRow(id, queue, kind, ciphertextB64))
+        queueSends++
+        return id
+    }
+
+    override fun queueInbox(queues: List<Pair<String, String>>): List<RelayQueueInboxRow> {
+        if (!queueApi) return emptyList()
+        val out = ArrayList<RelayQueueInboxRow>()
+        for ((id, token) in queues) {
+            if (queueCredentials[id] != token) continue
+            queueRows[id]?.let { out.addAll(it) }
+        }
+        return out
+    }
+
+    override fun queueAck(queue: String, readToken: String, id: String): Boolean {
+        if (!queueApi) return false
+        if (queueCredentials[queue] != readToken) throw RelayHttpException(404, "queue_unavailable")
+        return queueRows[queue]?.removeAll { it.id == id } == true
+    }
+
+    override fun queueDelete(queue: String, readToken: String): Boolean {
+        if (!queueApi) return false
+        if (queueCredentials[queue] != readToken) return false
+        queueCredentials.remove(queue)
+        queueRows.remove(queue)
+        return true
+    }
+
     override fun cancel() = Unit
 }
 
@@ -259,7 +307,7 @@ class SecureTextTransportInstrumentedTest {
                 }
             )
         } finally {
-            SecureRouteStore.set(contextA, SecureRoutePolicy.AUTO)
+            SecureRouteStore.set(contextA, SecureRoutePolicy.P2P_FIRST)
             loraConnected = false
             loraSends = 0
         }
@@ -1479,11 +1527,16 @@ class SecureTextTransportInstrumentedTest {
     }
 
     /** A has no signal. D is a stranger who walks past A, then finds signal. C is at home. */
-    private inner class CarriedToSignal(val bagC: CarryBridge? = null) {
+    private inner class CarriedToSignal(
+        val bagC: CarryBridge? = null,
+        p2pGraceMs: Long = 12_000L
+    ) {
         val today = CarryParcel.dayOf(System.currentTimeMillis())
         val bagA = CarryBridge()
         val bagD = CarryBridge()
-        val phoneA = SecureTextTransportImpl(relay, keyAliasA, loraConnected = { false }, carry = { bagA })
+        val phoneA = SecureTextTransportImpl(
+            relay, keyAliasA, loraConnected = { false }, carry = { bagA }, p2pGraceMs = p2pGraceMs
+        )
         val phoneD = SecureTextTransportImpl(relay, keyAliasB, loraConnected = { false }, carry = { bagD })
         val phoneC = SecureTextTransportImpl(relay, keyAliasC, loraConnected = { false }, carry = { bagC })
         val peerA = SecureTextPeer(handleA, phoneA.localFingerprint(contextA, handleA)!!)
@@ -1600,7 +1653,9 @@ class SecureTextTransportInstrumentedTest {
     @Test
     fun anOlderRelayWithoutTheDoorChangesNothing() {
         relay.door = null
-        val town = CarriedToSignal()
+        // This test is about the older relay's missing carry door. Keep the
+        // nearby-first grace at zero so the relay failsafe is immediate here.
+        val town = CarriedToSignal(p2pGraceMs = 0L)
         town.write("later"); town.syncA()
         Mailbag.meet(town.bagA, town.bagD, town.today)
         repeat(5) { assertTrue(town.syncD().ok) }
@@ -1861,4 +1916,42 @@ class SecureTextTransportInstrumentedTest {
         val got = transportA.sync(contextA, handleA, true, listOf(SecureTextPeer(handleB, fpB)))
         assertEquals(listOf("one", "two"), got.inbound.map { it.text })
     }
+
+    @Test
+    fun anonymousRotatingQueuesCarryApplicationTextAndReceiptsWithoutHandles() {
+        relay.queueApi = true
+        val peerA = SecureTextPeer(handleA, transportA.localFingerprint(contextA, handleA)!!)
+        val peerB = SecureTextPeer(handleB, transportB.localFingerprint(contextB, handleB)!!)
+        assertTrue(transportB.sync(contextB, handleB, false, listOf(peerA)).ok)
+        val hello = transportA.queueText(contextA, handleA, handleB, peerB.fingerprint, "hello")
+        assertTrue(hello.message, hello.ok)
+        assertTrue(transportA.sync(contextA, handleA, false, listOf(peerB)).ok)
+        val first = transportB.sync(contextB, handleB, false, listOf(peerA))
+        assertTrue(first.inbound.any { it.text == "hello" })
+        assertTrue(transportB.scrubInbound(contextB, handleB, first.inbound.map { it.envelopeId }))
+        // Both sides have now registered rotating inbound queues for their direct chat.
+        assertTrue(relay.queueCredentials.isNotEmpty())
+        // The receipt for the initial legacy message may still be legacy; drain it.
+        assertTrue(transportA.sync(contextA, handleA, false, listOf(peerB)).ok)
+
+        val beforeQueueSends = relay.queueSends
+        val queued = transportA.queueText(contextA, handleA, handleB, peerB.fingerprint, "queue only words")
+        assertTrue(queued.message, queued.ok)
+        val sent = transportA.sync(contextA, handleA, false, listOf(peerB))
+        assertTrue(sent.message, sent.ok)
+        assertTrue("application envelope should use the anonymous queue", relay.queueSends > beforeQueueSends)
+        assertTrue("legacy inbox must not receive queue-routed application text",
+            relay.inbox(handleB).none { it.kind == MlsEnvelope.KIND_APPLICATION && it.sender == handleA.lowercase() && it.ciphertextB64.isNotBlank() && relay.queueRows.values.flatten().any { q -> q.ciphertextB64 == it.ciphertextB64 } })
+        val got = transportB.sync(contextB, handleB, false, listOf(peerA))
+        assertTrue(got.ok)
+        assertEquals(listOf("queue only words"), got.inbound.map { it.text })
+        // B acknowledged the decrypted message row; its delivery receipt is now
+        // waiting in A's reverse rotating queue for A's next sync.
+        val delivered = transportA.sync(contextA, handleA, false, listOf(peerB))
+        assertTrue(delivered.ok)
+        assertEquals("delivered", delivered.statuses.first { it.envelopeId == queued.envelopeId }.state)
+        // Every queue row is acknowledged after durable decrypt, in both directions.
+        assertTrue(relay.queueRows.values.all { it.isEmpty() })
+    }
+
 }

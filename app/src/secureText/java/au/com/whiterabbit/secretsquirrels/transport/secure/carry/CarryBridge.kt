@@ -39,14 +39,15 @@ class CarryBridge(val bag: Mailbag = Mailbag(), private val store: BagStore? = n
         recipientFingerprint: String,
         ciphertext: ByteArray,
         nowMs: Long
-    ) {
-        if (!allowed()) return
+    ): Boolean {
+        if (!allowed()) return false
         val today = CarryParcel.dayOf(nowMs)
-        if (bag.holdsOwn(ciphertext, today)) return
+        if (bag.holdsOwn(ciphertext, today)) return true
         val parcel = CarryParcel.create(senderFingerprint, recipientFingerprint, ciphertext, today)
-            ?: return
+            ?: return false
         bag.addOwn(parcel)
         save()
+        return true
     }
 
     /** Returns how many of these parcels were new to this phone. */

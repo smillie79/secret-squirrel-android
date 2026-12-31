@@ -2,7 +2,9 @@
 
 Private, end-to-end encrypted messaging and calls for Android. One-to-one and group chats, with no phone number or email address needed.
 
-**Current release:** 0.5.7 (47) on Google Play, Android 10 or newer.
+**Current release:** latest tagged source release **0.5.7 (47)**; Google Play production **0.5.5 (43)**. Android 10 or newer.
+
+**Testing branch:** **0.5.8 (49) candidate** — nearby-first phone-to-phone delivery with relay failsafe, 512-byte payload padding, rotating anonymous relay queues, a friendlier look and clearer LoRa routing guidance. It is not on Google Play.
 
 > **Please read this first.** Secret Squirrel is a young app with few users and no independent audit of the current version. It does not hide your IP address unless you turn on Top Secret. If your safety depends on your messages staying private, use an audited app such as Signal.
 
@@ -21,6 +23,13 @@ Private, end-to-end encrypted messaging and calls for Android. One-to-one and gr
 - **Collecting carried messages.** If somebody with no signal gives their message to another phone, it reaches you once that phone finds internet. Carrying is in test builds only; collecting carried messages is in normal builds.
 - **Short one-to-one texts over a LoRa radio**, if both people have a Meshtastic or MeshCore radio of the same kind and have already started a chat.
 
+### In testing — 0.5.8 (49) candidate
+
+- **Nearby first, relay as failsafe.** Ordinary one-to-one texts try phone-to-phone delivery over Bluetooth LE first (ciphertext up to 1,024 bytes, carried by the app in the testing build). If no nearby handoff is confirmed within a short grace window, the encrypted relay takes over, then LoRa when connected and the relay cannot be reached. Calls, file tickets, group changes and Top Secret traffic stay on their existing paths; Internet only disables nearby carrying and LoRa.
+- **512-byte padding blocks.** OpenMLS private messages are padded into 512-byte blocks so short replies and longer paragraphs look the same size; older receivers still decrypt them.
+- **Rotating anonymous queues.** Direct-chat application messages and delivery receipts can use rotating relay queue ids and read tokens derived from the MLS exporter. Queue rows hold no sender or recipient handle; an older relay or unregistered contact falls back to the handle-addressed mailbox automatically.
+- **Friendlier look and routing guidance.** Warm cream and forest palette, friendlier labels and chat wording, and a plain-language guide to MeshCore companion radios versus Meshtastic relay/mesh routing.
+
 ## What doesn't work yet
 
 | Feature | Where it's at |
@@ -28,6 +37,8 @@ Private, end-to-end encrypted messaging and calls for Android. One-to-one and gr
 | Group calls | Calls are between two people for now. |
 | Reporting abuse | Reports stay on your phone and aren't sent to anyone. Blocking does work. |
 | HF radio | Not in the app. See [HF transport](docs/HF-TRANSPORT.md). |
+| Crowdsourced BLE relay, tracking tokens, community nodes | Not in the app. Nearby-first carrying is direct phone-to-phone only, in the 0.5.8 testing build. |
+| SOS, fall detection, satellite emergency | Not in the app. No emergency delivery is promised. Satellite support is limited to Android 16 carrier-data readiness. |
 
 ## What's private, and what isn't
 
@@ -40,7 +51,8 @@ Private, end-to-end encrypted messaging and calls for Android. One-to-one and gr
 
 **Not hidden**
 
-- While a message is waiting, the server can see which handle sent it, which handle it's for, its size and the time. It can work out who is in a group the same way.
+- In the handle-addressed path, while a message is waiting, the server can see which handle sent it, which handle it's for, its size and the time. It can work out who is in a group the same way.
+- In the **0.5.8 testing build**, ordinary one-to-one messages may use rotating anonymous queues: queue rows hold no sender or recipient handle, but the relay still sees an opaque queue id, a keyed hash of the read token, an optional push token, ciphertext size and timing. Nearby carrying over Bluetooth LE is visible to a nearby scanner (app id, timing and size), and 512-byte padding only hides small size differences. Neither makes you anonymous.
 - The server sees your IP address when you connect, unless Top Secret is on. It uses it to limit abuse and does not store it.
 - With Top Secret on, your network can tell you're using Tor, and the server still sees your handle, who your messages are for, their size and the time. Google's wake-ups and links you open in your browser don't go through Tor.
 - Carried messages are kept on the server under a label that changes daily, derived from the two public fingerprints and the day (no names), for up to about 9 days. The relay can see the day and the ciphertext length; the label is not a secret.
@@ -55,7 +67,7 @@ More: [security details](docs/SECURITY-DETAILS.md), [threat model](docs/THREAT_M
 
 ## Security assessment
 
-Secret Squirrel 0.5.7 has **not** had an independent audit.
+Secret Squirrel 0.5.7 and the 0.5.8 testing build have **not** had an independent audit.
 
 The 0.5.0 review is a **static cryptographic and encryption review only**. It did not test runtime behaviour, the live relay, directory or call relay, and it does not cover the two 0.5.0 functional fixes (starting a chat when you already have one, and messages arriving out of order); those rest on our own regression tests and CI, not on an external review. Do not read it as a full audit or as verification of the whole app.
 
@@ -71,9 +83,12 @@ Found a problem? See [SECURITY.md](SECURITY.md).
 ## What's next
 
 - A completed external review of the 0.5.0 feature additions (files, calls) and the shipped build, then an independent audit of the encryption, Tor and calls.
-- Phones carrying messages for other people, in the normal app.
+- Phones carrying messages for other people, in the normal app (currently in the 0.5.8 testing build).
+- Promote the 0.5.8 testing features (nearby-first delivery, 512-byte padding, rotating queues and the friendlier look) to production after testing.
 - Group calls.
 - Sending abuse reports.
+
+Public pages: [beta testing](https://secret.comsend.com.au/beta/), [lab and field tests](https://secret.comsend.com.au/testing/), [complaints & abuse](https://secret.comsend.com.au/complaints/) and [delete account & data](https://secret.comsend.com.au/delete-account/).
 
 The longer plan is in the [roadmap](docs/ROADMAP-TO-SIGNAL.md). Past versions are in the [changelog](CHANGELOG.md).
 
@@ -100,6 +115,10 @@ The default Gradle build is the **local-only 0.2.8 preview** and excludes OpenML
 python3 tools/ss-devtools/check.py --runs 2 --production
 ./gradlew -PssTorCandidate=true -PssTorPlayInternal=true :app:connectedDebugAndroidTest
 python3 tools/torrelay/verify_apk.py --mode play-internal --apk app/build/outputs/apk/debug/app-debug.apk
+
+# 0.5.8 testing candidate (side-by-side .candidate package, with nearby carrying)
+./gradlew -PssTorCandidate=true -PssCarry=true :app:assembleDebug
+python3 tools/torrelay/verify_apk.py --mode candidate --apk app/build/outputs/apk/debug/app-debug.apk
 # Minified release APK and build-time Top Secret dex check
 ./gradlew -PssTorCandidate=true -PssTorPlayInternal=true :app:assembleRelease
 python3 tools/torrelay/verify_apk.py --mode play-internal --apk app/build/outputs/apk/release/app-release-unsigned.apk

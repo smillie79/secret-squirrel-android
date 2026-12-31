@@ -1,6 +1,6 @@
 # Secret Squirrel — Terms & conditions
 
-**Last updated:** 28 December 2026 (version 0.5.0 (32))
+**Last updated:** 31 December 2026 (covers 0.5.7 (47); 0.5.8 (49) testing features noted)
 **Canonical public version:** https://secret.comsend.com.au/terms/
 
 By installing or using Secret Squirrel you agree to these terms.
@@ -9,16 +9,26 @@ By installing or using Secret Squirrel you agree to these terms.
 
 - The Secret Squirrel Android client source is published under the Business Source License 1.1 licence in
   [LICENSE](LICENSE).
-- These terms cover Secret Squirrel **0.5.0 (32)** on Google Play. The Secret Squirrel
-  directory is live, and the Secret Squirrel relay at `secret.comsend.com.au` carries
-  end-to-end encrypted one-to-one and multi-person group text messages using OpenMLS
-  (RFC 9420), with automatic key exchange, content-free push wakes and a 15-minute
-  background-check fallback. An identity can hold up to 32 encrypted chats, with up to 16
-  members in a group chat.
+- These terms cover Secret Squirrel **0.5.7 (47)** (latest tagged source release;
+  **0.5.5 (43)** is the Google Play production build) and note the **0.5.8 (49) testing
+  build** where it differs. The Secret Squirrel directory is live, and the Secret Squirrel
+  relay at `secret.comsend.com.au` carries end-to-end encrypted one-to-one and multi-person
+  group text messages using OpenMLS (RFC 9420), with automatic key exchange, content-free
+  push wakes and a 15-minute background-check fallback. An identity can hold up to 32
+  encrypted chats, with up to 16 members in a group chat.
 - Testing and experimental features in the same build: the embedded Tor client
   sends relay and directory traffic through Tor when turned on (off by default); LoRa radio text delivery is a testing slice; the HF
   experimental transport is **withheld from release** because encrypted payload delivery
   has not demonstrated sufficient reliability under test conditions.
+- In the **0.5.8 (49) testing build** (not on Google Play): ordinary one-to-one texts try
+  nearby phone-to-phone carrying over Bluetooth LE first, then the encrypted relay as a
+  failsafe after a short grace window, then LoRa when connected; OpenMLS private messages
+  are padded into 512-byte blocks; and direct-chat application messages and delivery
+  receipts may use rotating anonymous relay queues. Calls, file tickets, group changes and
+  Top Secret traffic stay on their existing paths.
+- Version 0.5.6 added a ringback tone once the other phone reports ringing, and turned
+  Hide my address in calls on for new profiles. Version 0.5.7 sped up message history and
+  opens long chats at the newest 100 messages.
 - Photos, voice notes and files up to 20 MB each, and one-to-one voice and video calls with
   screen sharing, between Secret Squirrel users. Calls need a normal internet connection and
   are off while Top Secret is on.
@@ -107,9 +117,9 @@ By installing or using Secret Squirrel you agree to these terms.
   share location and does not request background location. Android 12 and later use the
   Bluetooth scan permission with `neverForLocation`. See the Privacy policy for the full
   permission list.
-- See the [Privacy policy](https://comsend.com.au/secret-squirrel/privacy/),
-  [Security policy](https://comsend.com.au/secret-squirrel/security/) and
-  [Threat model](https://comsend.com.au/secret-squirrel/threat-model/).
+- See the [Privacy policy](https://secret.comsend.com.au/privacy/),
+  [Security policy](https://secret.comsend.com.au/security/) and
+  [Threat model](https://secret.comsend.com.au/threat-model/).
   Source copies are in [SECURITY.md](SECURITY.md), [docs/SPEC.md](docs/SPEC.md) and
   [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
 
@@ -124,7 +134,7 @@ By installing or using Secret Squirrel you agree to these terms.
 ## 8. Changes and contact
 
 - These terms may be updated as Secret Squirrel develops. The current version is
-  published at <https://comsend.com.au/secret-squirrel/terms/> and kept in the source
+  published at <https://secret.comsend.com.au/terms/> and kept in the source
   repository with the app.
-- Questions or complaints: <https://comsend.com.au/complaints> · 1300 010 396 ·
+- Questions or complaints: <https://secret.comsend.com.au/complaints/> · 1300 010 396 ·
   enquiries@comsend.com.au.

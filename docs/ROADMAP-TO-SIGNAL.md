@@ -352,3 +352,16 @@ python3 scripts/loop_gate.py --all --json-out /tmp/ss-loops.json
 # physical F05 checklist (two physical phones, different manufacturers)
 python3 tools/ss-devtools/phones.py
 ```
+
+## 11. 0.5.8 testing — unified transport, padding and metadata reduction
+
+The 0.5.8 (49) testing branch builds on 0.5.7 (47) and adds, without changing the 0.5.7/0.6.7 tags or Google Play production 0.5.5 (43):
+
+- **Nearby-first transport (Mura/Briar-style bearer order, in-app).** Ordinary one-to-one texts try phone-to-phone carrying over Bluetooth LE first (ciphertext up to 1,024 bytes), the encrypted relay as failsafe after a short grace window, then LoRa when connected. Calls, file tickets, group changes, welcomes and commits remain immediate; Top Secret stays Tor-only and never uses nearby or LoRa; Internet only disables nearby and LoRa.
+- **512-byte payload padding.** OpenMLS private messages are padded into 512-byte blocks (wire-transparent to older receivers).
+- **Rotating anonymous relay queues (SimpleX-style identifier rotation).** Direct-chat application envelopes and delivery receipts use daily-rotated queue ids and read tokens derived from the MLS exporter; the relay stores no handle on those rows and falls back to the handle-addressed mailbox when the relay or contact is older.
+- **Friendly UI and LoRa routing clarity.** Warm palette, friendlier labels and copy, default Full Squirrel look for new installs, and a MeshCore versus Meshtastic routing guide.
+
+Status: implementation and emulator tests are complete on `testing/0.5.8-friendly-p2p`; physical two-phone BLE carry and locked-screen testing remain required before promotion. The queue API is additive on the three-node relay (`server.py`; SHA-256 `e251ed0145f8d40c7a8b3eae9022fd4121c35f5daa1fd9e2f788a335543229d0`).
+
+Verification: `tools/ss-devtools/check.py --runs 2 --production`, connected instrumentation on API 34, `tools/torrelay/verify_apk.py --mode candidate`, `scripts/check_architecture.py --strict`, `scripts/check_e2ee_policy.py`.

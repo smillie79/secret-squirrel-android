@@ -13,7 +13,9 @@ data class MlsEnvelope(
     val ciphertext: ByteArray,
     val identityEpoch: Long,
     val senderFingerprint: String = "",
-    val route: String = ROUTE_INTERNET
+    val route: String = ROUTE_INTERNET,
+    /** Calls and file tickets bypass the nearby-first delay and use the relay immediately. */
+    val immediate: Boolean = false
 ) {
     init { require(route in ROUTES) { "unsupported secure-text route: $route" } }
 
@@ -26,6 +28,7 @@ data class MlsEnvelope(
         put("ciphertext_b64", Base64.encodeToString(ciphertext, Base64.NO_WRAP))
         put("identity_epoch", identityEpoch)
         put("sender_fingerprint", senderFingerprint)
+        if (immediate) put("immediate", true)
     }
 
     companion object {
@@ -72,7 +75,8 @@ data class MlsEnvelope(
                 ciphertext = ciphertext,
                 identityEpoch = obj.getLong("identity_epoch"),
                 senderFingerprint = obj.optString("sender_fingerprint", ""),
-                route = if (obj.has("route")) obj.getString("route") else "INTERNET"
+                route = if (obj.has("route")) obj.getString("route") else "INTERNET",
+                immediate = obj.optBoolean("immediate", false)
             )
             val expected = stableId(
                 envelope.from,

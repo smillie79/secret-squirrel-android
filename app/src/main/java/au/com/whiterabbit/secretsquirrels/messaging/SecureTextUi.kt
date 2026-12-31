@@ -22,11 +22,13 @@ private val SECURE_FINGERPRINT = Regex("[0-9a-f]{64}")
 
 internal fun MainActivity.secureTextStateLabel(state: String): String = when (state) {
     "local" -> "Saved on this phone"
-    "queued" -> "Queued"
+    "queued" -> if (au.com.whiterabbit.secretsquirrels.lora.SecureRouteStore.get(this) ==
+        au.com.whiterabbit.secretsquirrels.lora.SecureRoutePolicy.P2P_FIRST
+    ) "Trying nearby first" else "Waiting to send"
     FileState.WAITING -> "Waiting for a connection"
     FileState.SENDING -> "Sending"
     FileState.REFUSED -> "Not sent. Over today's limit, or too big"
-    "lora_sent" -> "Sent via LoRa"
+    "lora_sent" -> "Handed to LoRa radio"
     "relay_accepted" -> "Sent"
     "delivered" -> "Delivered"
     "read" -> "Read"

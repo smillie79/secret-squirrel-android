@@ -8,9 +8,9 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SquirrelStyleTest {
-    @Test fun unsetOrUnknownIsHighlands() {
-        assertEquals(Appearance.HIGHLANDS, Appearance.parse(null))
-        assertEquals(Appearance.HIGHLANDS, Appearance.parse("unknown"))
+    @Test fun unsetOrUnknownIsFriendlyFullSquirrel() {
+        assertEquals(Appearance.FULL, Appearance.parse(null))
+        assertEquals(Appearance.FULL, Appearance.parse("unknown"))
         Appearance.entries.forEach { assertEquals(it, Appearance.parse(it.name)) }
     }
 

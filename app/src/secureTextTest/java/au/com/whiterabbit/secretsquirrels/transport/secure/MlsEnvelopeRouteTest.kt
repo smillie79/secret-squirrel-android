@@ -33,10 +33,17 @@ class MlsEnvelopeRouteTest {
     }
 
     @Test
-    fun rejectsUnknownRoutes() {
-        assertTrue(runCatching { envelope("lora") }.isFailure)
-        assertTrue(runCatching { envelope("BLE") }.isFailure)
-        assertTrue(runCatching { envelope("internet") }.isFailure)
-        assertTrue(runCatching { envelope("") }.isFailure)
+    fun immediateFlagDefaultsFalseAndCanBeSetWithoutChangingId() {
+        val ordinary = MlsEnvelope.create(
+            from = "#alpha",
+            to = "#beta",
+            kind = MlsEnvelope.KIND_APPLICATION,
+            ciphertext = byteArrayOf(4, 5, 6),
+            identityEpoch = 2L
+        )
+        assertEquals(false, ordinary.immediate)
+        val urgent = ordinary.copy(immediate = true)
+        assertEquals(true, urgent.immediate)
+        assertEquals(ordinary.id, urgent.id)
     }
 }

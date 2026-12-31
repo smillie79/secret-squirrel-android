@@ -5,6 +5,10 @@ import android.util.Base64
 import au.com.whiterabbit.secretsquirrels.lora.LoraProtocol
 import au.com.whiterabbit.secretsquirrels.lora.LoraRadio
 import au.com.whiterabbit.secretsquirrels.lora.SecureRoutePolicy
+import au.com.whiterabbit.secretsquirrels.messaging.MessageBody
+import au.com.whiterabbit.secretsquirrels.messaging.SecurePushRegistrar
+import au.com.whiterabbit.secretsquirrels.messaging.SecureSyncConfigStore
+import au.com.whiterabbit.secretsquirrels.messaging.SecureSyncScheduler
 import au.com.whiterabbit.secretsquirrels.lora.SecureRouteStore
 import au.com.whiterabbit.secretsquirrels.transport.CallServers
 import au.com.whiterabbit.secretsquirrels.transport.FetchedFile
@@ -21,6 +25,7 @@ import au.com.whiterabbit.secretsquirrels.transport.SecureTextQueueResult
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextStatus
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextSyncResult
 import au.com.whiterabbit.secretsquirrels.transport.SecureTextTransport
+import au.com.whiterabbit.secretsquirrels.transport.TopSecretBridge
 import au.com.whiterabbit.secretsquirrels.transport.secure.hopping.Bearer
 import au.com.whiterabbit.secretsquirrels.transport.secure.hopping.BearerRouter
 import au.com.whiterabbit.secretsquirrels.transport.secure.hopping.OutboxDispatch
@@ -48,7 +53,8 @@ internal class SecureTextTransportImpl(
     private val autoCommitProposals: Boolean = true,
     /** Phone-to-phone carrying. Null in builds without it. */
     private val carry: (Context) -> CarryBridge? = { null },
-    private val clock: () -> Long = { System.currentTimeMillis() }
+    private val clock: () -> Long = { System.currentTimeMillis() },
+    private val p2pGraceMs: Long = 12_000L
 ) : SecureTextTransport {
     companion object {
         const val IDENTITY_EPOCH = 2L
@@ -78,8 +84,15 @@ internal class SecureTextTransportImpl(
 
     private val lock = Any()
 
+    /** When an envelope was placed in the nearby carry bag, for the relay grace window. */
+    private val p2pOfferedAt = HashMap<String, Long>()
+
     /** Set when the relay is too old to know about carried parcels. */
     private var carryDoorRetryAt = 0L
+
+    /** Set when the deployed relay does not yet support the anonymous queue API. */
+    @Volatile
+    private var queueUnsupportedUntil = 0L
 
     /** Serialise local onboarding with all other MLS operations. Never wait for I/O on a peer here. */
     internal fun <T> localSession(context: Context, handle: String, operation: (MlsMessaging) -> T): T =
@@ -100,6 +113,7 @@ internal class SecureTextTransportImpl(
 
     private fun routeForText(context: Context, plain: ByteArray): String {
         val policy = SecureRouteStore.get(context)
+        if (policy == SecureRoutePolicy.P2P_FIRST) return MlsEnvelope.ROUTE_INTERNET
         val bearer = BearerRouter.routeForText(
             policy = policy,
             loraConnected = loraConnected(),
@@ -377,17 +391,33 @@ internal class SecureTextTransportImpl(
         }
     }
 
-    /** Hands a message that could not go out to the mailbag. It also stays queued here. */
-    private fun offerToCarriers(context: Context, session: MlsMessaging, envelope: MlsEnvelope) {
-        val bridge = carry(context) ?: return
-        if (SecureRouteStore.get(context) == SecureRoutePolicy.INTERNET_ONLY) return
-        if (envelope.kind != MlsEnvelope.KIND_APPLICATION) return
+    /** True when an envelope fits one nearby carry parcel and is for one direct contact. */
+    private fun p2pEligible(session: MlsMessaging, envelope: MlsEnvelope): Boolean {
+        if (envelope.immediate) return false
+        if (envelope.kind != MlsEnvelope.KIND_APPLICATION) return false
+        if (envelope.ciphertext.size !in 1..CarryParcel.MAX_CIPHERTEXT) return false
         val isReceipt = session.messageState(envelope.id) == null
-        if (!isReceipt && !session.canDeliverOverLoRa(envelope.id)) return
-        val groupId = session.directGroupIdFor(envelope.to) ?: return
+        if (!isReceipt && !session.canDeliverOverLoRa(envelope.id, MAX_TEXT_BYTES)) return false
+        val groupId = session.directGroupIdFor(envelope.to) ?: return false
+        return !session.isGroupChatGroup(groupId)
+    }
+
+    /** Hands a message to the nearby mailbag. It also stays queued here until a receipt arrives. */
+    private fun offerToCarriers(context: Context, session: MlsMessaging, envelope: MlsEnvelope): Boolean {
+        if (TopSecretBridge.isEnabled(context)) return false
+        if (SecureRouteStore.get(context) == SecureRoutePolicy.INTERNET_ONLY) return false
+        if (!p2pEligible(session, envelope)) return false
+        val bridge = carry(context) ?: return false
+        if (!bridge.allowed()) return false
+        val groupId = session.directGroupIdFor(envelope.to) ?: return false
         val peer = session.snapshotGroup(groupId).members
-            .firstOrNull { it.handle.equals(envelope.to, ignoreCase = true) } ?: return
-        bridge.send(session.identity().fingerprint, peer.fingerprint, envelope.ciphertext, clock())
+            .firstOrNull { it.handle.equals(envelope.to, ignoreCase = true) } ?: return false
+        if (peer.fingerprint.isBlank()) return false
+        val offered = bridge.send(
+            session.identity().fingerprint, peer.fingerprint, envelope.ciphertext, clock()
+        )
+        if (offered) p2pOfferedAt.putIfAbsent(envelope.id, clock())
+        return offered
     }
 
     override fun putFile(handle: String, id: String, dropKey: String, locked: ByteArray): FileMove =
@@ -422,6 +452,9 @@ internal class SecureTextTransportImpl(
             plain.fill(0)
             return SecureTextQueueResult(false, message = "Text must be 1–$MAX_TEXT_BYTES bytes.")
         }
+        // Calls and file tickets go straight to the relay; ordinary words try nearby first.
+        val body = runCatching { MessageBody.parse(text) }.getOrNull()
+        val immediate = body != null && body !is MessageBody.Words
         synchronized(lock) {
             val session = try {
                 open(context, normalized)
@@ -449,8 +482,15 @@ internal class SecureTextTransportImpl(
                     normalizedPeer,
                     plain,
                     routeForText(context, plain),
-                    group.groupId
+                    group.groupId,
+                    immediate
                 )
+                if (!immediate &&
+                    SecureRouteStore.get(context) == SecureRoutePolicy.P2P_FIRST &&
+                    !TopSecretBridge.isEnabled(context)
+                ) {
+                    runCatching { offerToCarriers(context, session, envelope) }
+                }
                 return SecureTextQueueResult(
                     ok = true,
                     envelopeId = envelope.id,
@@ -503,6 +543,189 @@ internal class SecureTextTransportImpl(
         }
     }
 
+    private class QueuePass(
+        val rows: List<RelayEnvelopeRow>,
+        val credentials: Map<String, StoredRelayQueue>
+    )
+
+    /**
+     * Registers rotating inbound queues for direct chats and collects queued
+     * application envelopes. The relay never sees a handle in these rows.
+     */
+    private fun queuePass(
+        context: Context,
+        session: MlsMessaging,
+        handle: String,
+        directPeers: Map<String, String>,
+        full: Boolean,
+        registerOnly: Boolean = false
+    ): QueuePass {
+        val now = clock()
+        if (now < queueUnsupportedUntil) return QueuePass(emptyList(), emptyMap())
+        if (directPeers.isEmpty()) return QueuePass(emptyList(), emptyMap())
+        val blocked = runCatching {
+            SecureSyncConfigStore.load(context)?.blocked.orEmpty()
+        }.getOrDefault(emptyList()).map { it.trim().lowercase() }.toSet()
+        val store = RelayQueueStore(context, handle, keyAlias)
+        val active = LinkedHashMap<String, StoredRelayQueue>()
+        for (entry in store.load()) {
+            if (entry.expiresAt > now) active[entry.id] = entry
+        }
+        val current = RelayQueueKeys.windowOf(now)
+        val minWindow = current - RelayQueueKeys.PAST_WINDOWS
+        val myFp = session.identity().fingerprint
+        val derived = ArrayList<StoredRelayQueue>()
+        for ((peerRaw, fpRaw) in directPeers) {
+            val peer = peerRaw.trim().lowercase()
+            if (peer in blocked) continue
+            val fp = fpRaw.trim().lowercase()
+            if (!FINGERPRINT.matches(fp)) continue
+            val groupId = session.directGroupIdFor(peer, fp) ?: continue
+            if (session.isGroupChatGroup(groupId)) continue
+            val epochKey = runCatching { session.queueKey(groupId) }.getOrNull() ?: continue
+            val dir = RelayQueueKeys.directionSecret(epochKey, fp, myFp, groupId)
+            for (w in minWindow..(current + RelayQueueKeys.FUTURE_WINDOWS)) {
+                val id = RelayQueueKeys.queueId(dir, w)
+                val token = RelayQueueKeys.readToken(dir, w)
+                val existing = active[id]
+                val entry = StoredRelayQueue(
+                    id = id,
+                    readToken = token,
+                    peerHandle = peer,
+                    peerFingerprint = fp,
+                    groupId = groupId,
+                    window = w,
+                    expiresAt = maxOf(now + RelayQueueKeys.QUEUE_TTL_MS, existing?.expiresAt ?: 0L),
+                    registered = existing?.registered ?: false
+                )
+                active[id] = entry
+                if (w >= current) derived.add(entry)
+            }
+        }
+        val kept = active.values
+            .filter { it.expiresAt > now && it.window >= minWindow }
+            .sortedByDescending { it.expiresAt }
+            .take(1024)
+        active.clear()
+        for (entry in kept) active[entry.id] = entry
+
+        val toRegister = if (full) derived.mapNotNull { active[it.id] } else emptyList()
+        val pushToken = SecurePushRegistrar.currentToken(context)
+        for (batch in toRegister.chunked(RelayQueueKeys.MAX_QUEUES_PER_REQUEST)) {
+            try {
+                val ok = relay.queueRegister(
+                    batch.map { RelayQueueCredential(it.id, it.readToken, it.expiresAt) },
+                    pushToken
+                )
+                if (ok) {
+                    for (entry in batch) {
+                        active[entry.id]?.let { active[entry.id] = it.copy(registered = true) }
+                    }
+                }
+            } catch (error: RelayHttpException) {
+                if (error.status in setOf(400, 404, 405, 501)) {
+                    // Older relay without the queue API: stay on the handle-addressed path.
+                    queueUnsupportedUntil = now + 60 * 60_000L
+                    runCatching { store.save(active.values.toList()) }
+                    return QueuePass(emptyList(), emptyMap())
+                }
+            } catch (_: Exception) {
+                break
+            }
+        }
+
+        if (registerOnly) {
+            runCatching { store.save(active.values.toList()) }
+            return QueuePass(emptyList(), emptyMap())
+        }
+
+        val poll = active.values.filter {
+            it.expiresAt > now && it.window in minWindow..current && it.peerHandle !in blocked
+        }.sortedBy { it.window }
+        val rows = ArrayList<RelayEnvelopeRow>()
+        val credentials = HashMap<String, StoredRelayQueue>()
+        for (batch in poll.chunked(RelayQueueKeys.MAX_QUEUES_PER_REQUEST)) {
+            try {
+                val received = relay.queueInbox(batch.map { it.id to it.readToken })
+                for (row in received) {
+                    val entry = active[row.queue] ?: continue
+                    if (entry.peerHandle in blocked) continue
+                    if (row.kind != MlsEnvelope.KIND_APPLICATION) continue
+                    rows.add(
+                        RelayEnvelopeRow(
+                            id = row.id,
+                            sender = entry.peerHandle,
+                            kind = row.kind,
+                            ciphertextB64 = row.ciphertextB64,
+                            senderFingerprint = entry.peerFingerprint
+                        )
+                    )
+                    credentials[row.id] = entry
+                }
+            } catch (error: RelayHttpException) {
+                if (error.status in setOf(400, 404, 405, 501)) {
+                    queueUnsupportedUntil = now + 60 * 60_000L
+                    runCatching { store.save(active.values.toList()) }
+                    return QueuePass(emptyList(), emptyMap())
+                }
+            } catch (_: Exception) {
+                // Offline: sync continues on the legacy path.
+            }
+        }
+        runCatching { store.save(active.values.toList()) }
+        return QueuePass(rows, credentials)
+    }
+
+    /**
+     * Direct-chat peers and their current MLS leaves. Group-chat members are
+     * added to [allowed] so their messages can be opened.
+     */
+    private fun currentDirectPeerFingerprints(
+        session: MlsMessaging,
+        normalized: String,
+        allowed: MutableMap<String, String>
+    ): LinkedHashMap<String, String> {
+        val direct = LinkedHashMap<String, String>()
+        val registryChatGroups = runCatching { session.groupRegistry() }
+            .getOrElse { emptyList() }
+            .filter { it.isChat }
+            .map { it.groupId }
+            .toSet()
+        runCatching {
+            for (group in session.listGroups()) {
+                val others = group.members.filter {
+                    !it.handle.equals(normalized, ignoreCase = true) && it.handle.isNotBlank()
+                }
+                val isDirect = group.members.size == 2 && others.size == 1 &&
+                    group.groupId !in registryChatGroups &&
+                    !session.isGroupChatGroup(group.groupId)
+                if (isDirect) {
+                    val member = others.single()
+                    val key = member.handle.lowercase()
+                    // With two chats for one person, the one we send on decides.
+                    if (group.groupId != session.directGroupIdFor(key)) continue
+                    val fingerprint = member.fingerprint.lowercase()
+                    if (key in allowed && FINGERPRINT.matches(fingerprint)) {
+                        direct[key] = fingerprint
+                        allowed[key] = fingerprint
+                    }
+                } else {
+                    // Group chat members are allowed senders for their group messages.
+                    for (member in group.members) {
+                        val key = member.handle.lowercase()
+                        val fingerprint = member.fingerprint.lowercase()
+                        if (key != normalized && key.isNotBlank() &&
+                            FINGERPRINT.matches(fingerprint)
+                        ) {
+                            allowed.putIfAbsent(key, fingerprint)
+                        }
+                    }
+                }
+            }
+        }
+        return direct
+    }
+
     /** Envelopes a quick look has already reported, so one that never clears is reported once. */
     private val lookedAt = LinkedHashSet<String>()
 
@@ -548,44 +771,8 @@ internal class SecureTextTransportImpl(
                 // Re-reading them on every sync means a Welcome consumed by a background
                 // wakeup still reaches the UI as a key change (and clears Verified) even
                 // when no new message arrives and the user has not replied.
-                val directPeerFingerprints = LinkedHashMap<String, String>()
-                val registryChatGroups = runCatching { session.groupRegistry() }
-                    .getOrElse { emptyList() }
-                    .filter { it.isChat }
-                    .map { it.groupId }
-                    .toSet()
-                runCatching {
-                    for (group in session.listGroups()) {
-                        val others = group.members.filter {
-                            !it.handle.equals(normalized, ignoreCase = true) && it.handle.isNotBlank()
-                        }
-                        val isDirect = group.members.size == 2 && others.size == 1 &&
-                            group.groupId !in registryChatGroups &&
-                            !session.isGroupChatGroup(group.groupId)
-                        if (isDirect) {
-                            val member = others.single()
-                            val key = member.handle.lowercase()
-                            // With two chats for one person, the one we send on decides.
-                            if (group.groupId != session.directGroupIdFor(key)) continue
-                            val fingerprint = member.fingerprint.lowercase()
-                            if (key in allowed && FINGERPRINT.matches(fingerprint)) {
-                                directPeerFingerprints[key] = fingerprint
-                                allowed[key] = fingerprint
-                            }
-                        } else {
-                            // Group chat members are allowed senders for their group messages.
-                            for (member in group.members) {
-                                val key = member.handle.lowercase()
-                                val fingerprint = member.fingerprint.lowercase()
-                                if (key != normalized && key.isNotBlank() &&
-                                    FINGERPRINT.matches(fingerprint)
-                                ) {
-                                    allowed.putIfAbsent(key, fingerprint)
-                                }
-                            }
-                        }
-                    }
-                }
+                val directPeerFingerprints =
+                    currentDirectPeerFingerprints(session, normalized, allowed)
                 for ((peerHandle, fingerprint) in directPeerFingerprints) {
                     paired.add(SecureTextPeer(peerHandle, fingerprint))
                 }
@@ -605,14 +792,24 @@ internal class SecureTextTransportImpl(
                 }
                 if (!quick) topUpKeyPackages(context, session, normalized)
                 val online = syncError == null
+                val queuePass = if (online) {
+                    try {
+                        queuePass(context, session, normalized, directPeerFingerprints, !quick)
+                    } catch (_: Exception) {
+                        QueuePass(emptyList(), emptyMap())
+                    }
+                } else {
+                    QueuePass(emptyList(), emptyMap())
+                }
                 val collected = if (online && !quick) {
                     collectFromRelay(normalized, directPeerFingerprints)
                 } else {
                     emptyList()
                 }
+                val allRows = relayRows + queuePass.rows
                 val incoming = ArrayList<Pair<RelayEnvelopeRow, MlsEnvelope>>()
                 val fingerprintForWelcome = HashMap<String, String>()
-                for (row in relayRows) {
+                for (row in allRows) {
                     val sender = row.sender.lowercase()
                     if (sender !in allowed) {
                         rejected++
@@ -765,7 +962,12 @@ internal class SecureTextTransportImpl(
                             // rings first. Everything else is confirmed now, as always.
                             if (quick && envelope.id in newMessageIds) continue
                             if (envelope.id in acceptedIds) {
-                                relay.ack(normalized, row.id)
+                                val cred = queuePass.credentials[row.id]
+                                if (cred != null) {
+                                    relay.queueAck(cred.id, cred.readToken, row.id)
+                                } else {
+                                    relay.ack(normalized, row.id)
+                                }
                             }
                         }
                     } catch (_: Exception) {
@@ -779,6 +981,22 @@ internal class SecureTextTransportImpl(
                     // No connection. The next sync carries on.
                 }
                 runCatching { session.pruneReplacedDirectChats() }
+                // A Welcome or Commit handled above can create a direct chat or
+                // rotate its MLS exporter. Register its new inbound queues now so
+                // the other phone can already use them on its next send, without
+                // waiting for this phone's following sync.
+                if (online && !quick && acceptedIds.isNotEmpty()) {
+                    val refreshed = currentDirectPeerFingerprints(session, normalized, allowed)
+                    directPeerFingerprints.putAll(refreshed)
+                    if (directPeerFingerprints.isNotEmpty()) {
+                        runCatching {
+                            queuePass(
+                                context, session, normalized, directPeerFingerprints,
+                                full = true, registerOnly = true
+                            )
+                        }
+                    }
+                }
                 // The owner confirms pending departures/other proposals on every sync,
                 // including background wakeups and recovery from an earlier lost event.
                 if (autoCommitProposals && !quick) {
@@ -847,7 +1065,7 @@ internal class SecureTextTransportImpl(
                     outboundSent = outboundSent,
                     message = message,
                     groupEvents = groupEvents,
-                    unconfirmed = quick && firstLook(relayRows)
+                    unconfirmed = quick && firstLook(allRows)
                 )
             } finally {
                 session.close()
@@ -947,6 +1165,8 @@ internal class SecureTextTransportImpl(
             fingerprintCache.clear()
             publishedHandles.clear()
             SecureTextLoRaBridge.clear()
+            queueUnsupportedUntil = 0L
+            p2pOfferedAt.clear()
             carry(appContext)?.clear()
             KeyPackageShelf.clear(appContext)
             appContext.filesDir.listFiles()?.forEach { file ->
@@ -1766,66 +1986,185 @@ internal class SecureTextTransportImpl(
         else -> "Could not reach the secure messaging service. Check your internet connection."
     }
 
+    /**
+     * Build one bearer adapter for a single flush decision. The MLS message layer never
+     * sees these adapters; they carry only opaque envelopes and update the local outbox
+     * through the same paths the transport already used.
+     */
+    private fun transportFor(
+        bearer: Bearer,
+        env: EnvelopeContext,
+        loraEligible: Boolean,
+        torOnly: Boolean
+    ): EnvelopeTransport? = when (bearer) {
+        Bearer.P2P -> LambdaEnvelopeTransport(
+            TransportCapabilities(
+                bearer = Bearer.P2P,
+                label = "Nearby phone carrying",
+                maxCiphertextBytes = CarryParcel.MAX_CIPHERTEXT,
+                supportsGroups = false,
+                supportsControl = true,
+                supportsStoreAndForward = true,
+                usesInternet = false,
+                available = !torOnly && carry(env.context)?.allowed() == true
+            )
+        ) { current ->
+            if (offerToCarriers(current.context, current.session, current.envelope)) {
+                TransportOutcome.HANDED_OFF
+            } else {
+                TransportOutcome.UNAVAILABLE
+            }
+        }
+        Bearer.INTERNET -> LambdaEnvelopeTransport(
+            TransportCapabilities(
+                bearer = Bearer.INTERNET,
+                label = if (torOnly) "Internet relay via Tor" else "Internet relay",
+                maxCiphertextBytes = 12 * 1024,
+                supportsGroups = true,
+                supportsControl = true,
+                supportsStoreAndForward = true,
+                usesInternet = true,
+                available = true
+            )
+        ) { current ->
+            sendViaRelay(current.session, current.handle, current.envelope)
+            TransportOutcome.ACCEPTED
+        }
+        Bearer.LORA -> LambdaEnvelopeTransport(
+            TransportCapabilities(
+                bearer = Bearer.LORA,
+                label = "LoRa radio",
+                maxCiphertextBytes = LoraProtocol.MAX_PAYLOAD,
+                supportsGroups = false,
+                supportsControl = false,
+                supportsStoreAndForward = false,
+                usesInternet = false,
+                available = !torOnly && loraConnected() && loraEligible
+            )
+        ) { current ->
+            if (!torOnly && sendViaLoRa(current.session, current.envelope, current.context)) {
+                TransportOutcome.ACCEPTED
+            } else {
+                TransportOutcome.UNAVAILABLE
+            }
+        }
+        Bearer.HF -> null
+    }
+
     private fun flushOutbox(session: MlsMessaging, handle: String, context: Context): Int {
         var sent = 0
         var firstError: Exception? = null
         // Migrate older ledger rows that still carried outbound plaintext.
         runCatching { session.scrubOutboundPlaintext() }
+        val torOnly = TopSecretBridge.isEnabled(context)
         for (envelope in session.outboxEnvelopes()) {
             try {
                 // Re-read the preference for every envelope: a queued route is only a
-                // hint and must not keep using the radio after the user changes policy.
+                // hint and must not keep using the radio or nearby bag after a policy change.
                 val policy = SecureRouteStore.get(context)
                 val state = session.messageState(envelope.id)
                 if (state == MlsDeliveryState.DELIVERED || state == MlsDeliveryState.READ) {
                     // A delivery receipt already confirmed this message; release the outbox entry.
                     session.discardOutbox(envelope.id)
+                    p2pOfferedAt.remove(envelope.id)
                     continue
                 }
                 val isControlReceipt = state == null
                 val loraEligible = !isControlReceipt &&
                     envelope.kind == MlsEnvelope.KIND_APPLICATION &&
                     session.canDeliverOverLoRa(envelope.id)
+                val carryEligible = !torOnly && p2pEligible(session, envelope)
+                val nearbyAvailable = carryEligible && carry(context)?.allowed() == true
                 val dispatch = BearerRouter.outboxDispatch(
                     policy = policy,
                     loraConnected = loraConnected(),
                     loraEligible = loraEligible,
                     isControlReceipt = isControlReceipt,
-                    queuedOnLoRa = envelope.route == MlsEnvelope.ROUTE_LORA
+                    queuedOnLoRa = envelope.route == MlsEnvelope.ROUTE_LORA,
+                    p2pAvailable = nearbyAvailable,
+                    p2pEligible = carryEligible,
+                    torOnly = torOnly
                 )
+                val envContext = EnvelopeContext(
+                    context = context,
+                    session = session,
+                    handle = handle,
+                    envelope = envelope,
+                    isControlReceipt = isControlReceipt,
+                    policy = policy,
+                    nowMs = clock()
+                )
+                val relayTransport = transportFor(Bearer.INTERNET, envContext, loraEligible, torOnly)!!
+                val loraTransport = transportFor(Bearer.LORA, envContext, loraEligible, torOnly)
                 when (dispatch) {
+                    OutboxDispatch.P2P_THEN_RELAY -> {
+                        val offered = transportFor(Bearer.P2P, envContext, loraEligible, torOnly)
+                            ?.send(envContext) == TransportOutcome.HANDED_OFF
+                        if (offered) {
+                            val offeredAt = p2pOfferedAt.getOrPut(envelope.id) { clock() }
+                            val elapsed = (clock() - offeredAt).coerceAtLeast(0L)
+                            if (elapsed < p2pGraceMs) {
+                                SecureSyncScheduler.scheduleNearbyFallback(
+                                    context, p2pGraceMs - elapsed + 500L
+                                )
+                                continue
+                            }
+                        }
+                        // Nearby grace ended (or the parcel did not fit): relay is the failsafe,
+                        // then LoRa if the relay cannot be reached.
+                        try {
+                            relayTransport.send(envContext)
+                            sent++
+                            p2pOfferedAt.remove(envelope.id)
+                        } catch (error: Exception) {
+                            if (!torOnly && loraConnected() && loraEligible &&
+                                !loraBackoffActive(session, envelope) &&
+                                loraTransport?.send(envContext) == TransportOutcome.ACCEPTED
+                            ) {
+                                sent++
+                                p2pOfferedAt.remove(envelope.id)
+                            } else {
+                                throw error
+                            }
+                        }
+                    }
                     OutboxDispatch.LORA_THEN_RELAY -> {
                         // Back off retransmission of an application text already handed to the
                         // radio; a control receipt has no ledger state and is not retried here.
                         if (state == MlsDeliveryState.LORA_SENT && loraBackoffActive(session, envelope)) {
                             continue
                         }
-                        if (sendViaLoRa(session, envelope, context)) {
+                        if (loraTransport?.send(envContext) == TransportOutcome.ACCEPTED) {
                             sent++
+                            p2pOfferedAt.remove(envelope.id)
                             continue
                         }
-                        sendViaRelay(session, handle, envelope)
+                        relayTransport.send(envContext)
                         sent++
+                        p2pOfferedAt.remove(envelope.id)
                     }
                     OutboxDispatch.RELAY_THEN_LORA -> {
                         try {
-                            sendViaRelay(session, handle, envelope)
+                            relayTransport.send(envContext)
                             sent++
+                            p2pOfferedAt.remove(envelope.id)
                         } catch (error: Exception) {
-                            if (policy == SecureRoutePolicy.AUTO &&
+                            if (policy == SecureRoutePolicy.AUTO && !torOnly &&
                                 loraConnected() &&
                                 !loraBackoffActive(session, envelope) &&
-                                sendViaLoRa(session, envelope, context)
+                                loraTransport?.send(envContext) == TransportOutcome.ACCEPTED
                             ) {
                                 sent++
+                                p2pOfferedAt.remove(envelope.id)
                             } else {
                                 throw error
                             }
                         }
                     }
                     OutboxDispatch.RELAY_ONLY -> {
-                        sendViaRelay(session, handle, envelope)
+                        relayTransport.send(envContext)
                         sent++
+                        p2pOfferedAt.remove(envelope.id)
                     }
                 }
             } catch (error: Exception) {
@@ -1833,6 +2172,10 @@ internal class SecureTextTransportImpl(
                 runCatching { offerToCarriers(context, session, envelope) }
                 if (firstError == null) firstError = error
             }
+        }
+        if (p2pOfferedAt.size > 64) {
+            val live = session.outboxEnvelopes().map { it.id }.toSet()
+            p2pOfferedAt.keys.retainAll(live)
         }
         if (firstError != null) throw firstError
         return sent
@@ -1844,13 +2187,44 @@ internal class SecureTextTransportImpl(
             System.currentTimeMillis() - lastAttempt < LORA_RETRY_MS
     }
 
-    private fun sendViaRelay(session: MlsMessaging, handle: String, envelope: MlsEnvelope) {
-        val relayId = relay.send(
-            handle,
-            envelope.to,
-            envelope.kind,
-            Base64.encodeToString(envelope.ciphertext, Base64.NO_WRAP)
+    /** Current-window outbound queue for a direct-chat application envelope. */
+    private fun outboundQueueId(session: MlsMessaging, envelope: MlsEnvelope): String? {
+        if (envelope.kind != MlsEnvelope.KIND_APPLICATION || envelope.immediate) return null
+        val groupId = session.directGroupIdFor(envelope.to) ?: return null
+        if (session.isGroupChatGroup(groupId)) return null
+        val peer = session.snapshotGroup(groupId).members
+            .firstOrNull { it.handle.equals(envelope.to, ignoreCase = true) } ?: return null
+        if (!FINGERPRINT.matches(peer.fingerprint.lowercase())) return null
+        val epochKey = runCatching { session.queueKey(groupId) }.getOrNull() ?: return null
+        val dir = RelayQueueKeys.directionSecret(
+            epochKey, session.identity().fingerprint, peer.fingerprint, groupId
         )
+        return RelayQueueKeys.queueId(dir, RelayQueueKeys.windowOf(clock()))
+    }
+
+    private fun sendViaRelay(session: MlsMessaging, handle: String, envelope: MlsEnvelope) {
+        val ciphertextB64 = Base64.encodeToString(envelope.ciphertext, Base64.NO_WRAP)
+        if (!envelope.immediate && clock() >= queueUnsupportedUntil) {
+            val queueId = outboundQueueId(session, envelope)
+            if (queueId != null) {
+                try {
+                    val queuedId = relay.queueSend(queueId, envelope.kind, ciphertextB64)
+                    if (queuedId != null) {
+                        check(session.ackOutbox(envelope.id, queuedId)) {
+                            "Could not confirm queued envelope locally"
+                        }
+                        return
+                    }
+                } catch (error: RelayHttpException) {
+                    if (error.error == "not_found") {
+                        queueUnsupportedUntil = clock() + 60 * 60_000L
+                    } else if (error.status !in setOf(400, 404, 405, 409, 501)) {
+                        throw error
+                    }
+                }
+            }
+        }
+        val relayId = relay.send(handle, envelope.to, envelope.kind, ciphertextB64)
         check(session.ackOutbox(envelope.id, relayId)) {
             "Could not confirm queued envelope locally"
         }

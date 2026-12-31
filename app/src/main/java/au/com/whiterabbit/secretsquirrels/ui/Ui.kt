@@ -106,9 +106,9 @@ object Ui {
             if (height == 0) {
                 addView(View(context).apply {
                     background = if (Appearance.current(context) == Appearance.CLASSIC)
-                        round(context, 0xFF123B39.toInt(), 22)
+                        round(context, 0xFF234437.toInt(), 22)
                     else GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                        intArrayOf(0xFA063333.toInt(), 0xD0063333.toInt(), 0x98063333.toInt()))
+                        intArrayOf(0xFA062E27.toInt(), 0xD0062E27.toInt(), 0x98062E27.toInt()))
                 }, MATCH_PARENT, MATCH_PARENT)
                 addView(child, MATCH_PARENT, WRAP_CONTENT)
             } else {

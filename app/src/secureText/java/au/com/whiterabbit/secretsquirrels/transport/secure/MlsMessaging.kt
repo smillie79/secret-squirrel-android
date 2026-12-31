@@ -84,6 +84,7 @@ class MlsMessaging(
             stateStore.deleteFiles()
             messages.deleteFiles()
             SecureGroupStore(context, handle, keyAlias).deleteFiles()
+            File(appContext.filesDir, RelayQueueStore.FILE_NAME).delete()
             if (!keystore.deleteKey() || keystore.hasKey()) {
                 throw IllegalStateException("Keystore key deletion failed")
             }
@@ -92,7 +93,8 @@ class MlsMessaging(
                 addAll(stateStore.remainingFiles())
                 addAll(messages.remainingFiles())
                 listOf(
-                    outboxFileName, inboxFileName, journalFileName, SecureGroupStore.DEFAULT_FILE_NAME
+                    outboxFileName, inboxFileName, journalFileName, SecureGroupStore.DEFAULT_FILE_NAME,
+                    RelayQueueStore.FILE_NAME
                 ).flatMap { name ->
                     listOf(
                         File(appContext.filesDir, name),
@@ -322,6 +324,13 @@ class MlsMessaging(
     fun hopKey(groupId: String, purpose: String): ByteArray =
         client.groupHopKey(groupId, purpose, 32u)
 
+    /**
+     * Per-conversation queue secret derived from the current MLS epoch exporter.
+     * The relay sees only rotating queue ids derived from this, never this secret.
+     */
+    @Synchronized
+    fun queueKey(groupId: String): ByteArray = client.groupHopKey(groupId, "queue", 32u)
+
     @Synchronized
     fun createKeyPackage(): ByteArray {
         val keyPackage = client.createKeyPackage()
@@ -509,7 +518,8 @@ class MlsMessaging(
         toHandle: String,
         plaintext: ByteArray,
         route: String = MlsEnvelope.ROUTE_INTERNET,
-        groupId: String = ""
+        groupId: String = "",
+        immediate: Boolean = false
     ): MlsEnvelope {
         require(route in MlsEnvelope.ROUTES) { "unsupported secure-text route: $route" }
         require(plaintext.isNotEmpty() && plaintext.size <= 4096) { "invalid secure text size" }
@@ -531,7 +541,7 @@ class MlsMessaging(
             ciphertext = ciphertext,
             identityEpoch = identityEpoch,
             senderFingerprint = fingerprint
-        ).copy(route = route)
+        ).copy(route = route, immediate = immediate)
         val queued = outbox.load(identityEpoch).toMutableList()
         val existing = queued.firstOrNull { it.id == envelope.id }
         if (existing != null) {

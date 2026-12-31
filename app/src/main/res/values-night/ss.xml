@@ -1,18 +1,18 @@
 <resources>
-<color name="ss_honey">#FFDA95</color>
-<color name="ss_action">#FFBA66</color>
-<color name="ss_background">#0B191C</color>
-<color name="ss_text">#F0FAF7</color>
-<color name="ss_secondary">#A6BEC0</color>
-<color name="ss_incoming">#21373D</color>
-<color name="ss_outgoing">#83E3CB</color>
-<color name="ss_on_outgoing">#063B33</color>
-<color name="ss_warning">#FFB786</color>
+<color name="ss_honey">#F2C66D</color>
+<color name="ss_action">#E8B86D</color>
+<color name="ss_background">#0E1713</color>
+<color name="ss_text">#F3F0E6</color>
+<color name="ss_secondary">#A8B8AE</color>
+<color name="ss_incoming">#22332A</color>
+<color name="ss_outgoing">#8FD3A8</color>
+<color name="ss_on_outgoing">#0E1713</color>
+<color name="ss_warning">#F0C36A</color>
 <dimen name="ss_message">18sp</dimen>
 <dimen name="ss_time">13sp</dimen>
-<color name="ss_surface">#14272C</color>
-<color name="ss_line">#294046</color>
-<color name="ss_mint">#1B443E</color>
-<color name="ss_apricot">#4C3727</color>
+<color name="ss_surface">#16241D</color>
+<color name="ss_line">#2A3E33</color>
+<color name="ss_mint">#244C3A</color>
+<color name="ss_apricot">#4A3828</color>
 <color name="ss_alert">#40291F</color>
 </resources>

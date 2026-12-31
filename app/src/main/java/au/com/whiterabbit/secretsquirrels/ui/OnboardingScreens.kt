@@ -91,14 +91,14 @@ internal fun MainActivity.renderWelcome(): LinearLayout {
                 gravity = Gravity.CENTER_HORIZONTAL
             })
             col.addView(Ui.spacer(this, 8))
-            col.addView(Ui.text(this, "Private chats, calls and voice notes.", 19f, Ui.color(this, R.color.ss_text), bold = true).apply {
+            col.addView(Ui.text(this, "Private chats, calls and voice notes — simple and safe.", 19f, Ui.color(this, R.color.ss_text), bold = true).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
             })
             col.addView(Ui.spacer(this, 16))
             val proof = Ui.card(this)
-            proof.addView(proofRow(R.drawable.ss_lock, "No phone or email needed. No contact upload."))
-            proof.addView(proofRow(R.drawable.ss_person, "Just a unique #handle like #pinkelephant."))
-            proof.addView(proofRow(R.drawable.ss_shield, "Encrypted on this phone. No server copy or account."))
+            proof.addView(proofRow(R.drawable.ss_lock, "No phone number or email needed."))
+            proof.addView(proofRow(R.drawable.ss_person, "Pick a friendly name like #pinkelephant."))
+            proof.addView(proofRow(R.drawable.ss_shield, "Your chats are locked on your phone."))
             col.addView(proof)
             col.addView(Ui.primaryButton(this, "Get started") {
                 draftHandle = Handles.generate()
