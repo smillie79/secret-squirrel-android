@@ -2,6 +2,9 @@ Private messages and calls, without a phone number.
 
 Secret Squirrel is an Android messenger from White Rabbit Project in Cairns, Australia. No advertising, no analytics SDKs and no address book upload.
 
+NEW IN 0.5.8
+Version 0.5.8 adds 512-byte OpenMLS payload padding, rotating anonymous relay queues for direct-chat messages and delivery receipts, a friendlier cream and forest look and clearer LoRa routing guidance. Nearby-first phone-to-phone carrying is in a separate carry-enabled testing build; its physical two-phone testing is planned and it is not included in this Google Play build.
+
 START WITH A HANDLE
 Create your identity on your phone. Share a QR code or invite link, then compare safety numbers with your contact in person or over another trusted channel.
 

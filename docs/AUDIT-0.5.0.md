@@ -2,7 +2,7 @@
 
 28 December 2026. App commit `d1f0675`, and the relay as running that day (`server.py`, 36 tests).
 
-**This is an internal review, not an independent audit.** It was done by Claude (an AI), which also wrote some of the code reviewed. Please do not describe 0.5.0 as independently audited because of it. [AUDIT-SCOPE.md](AUDIT-SCOPE.md) is what we want an outside reviewer to look at.
+**This is White Rabbit Project's internal review, separate from the Mad Hatter Project's independent reports.** It was done by Claude (an AI), which also wrote some of the code reviewed. Do not treat this internal review as the independent report; the Mad Hatter Project's independent 0.3.2 and 0.5.0 reports are published at <https://secret.comsend.com.au/security-assessment/>. [AUDIT-SCOPE.md](AUDIT-SCOPE.md) lists the later scope we still want independently reviewed.
 
 ## Result
 

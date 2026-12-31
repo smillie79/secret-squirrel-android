@@ -1,6 +1,6 @@
 # Secret Squirrel — product specification
 
-**Status:** draft, version 0.2.8 local-first preview (directory search and opt-in nearby discovery are connected; relay and calls not connected yet)
+**Status:** implemented through **0.5.8 (49)** on Google Play and tagged `v0.5.8`; this document is the product specification with earlier design history retained below. Nearby-first phone-to-phone carrying is in a separate carry-enabled testing candidate, and its physical two-phone testing is planned and has not yet been run. Current behaviour and limits are documented in README.md, SECURITY.md, docs/THREAT_MODEL.md and the website policies.
 **App name:** Secret Squirrel
 **Package:** `au.com.whiterabbit.secretsquirrels`
 

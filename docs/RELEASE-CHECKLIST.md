@@ -21,7 +21,7 @@ Use this for every Google Play or public release. `docs/RELEASE-VERIFICATION.md`
 ## Security review and open items
 
 - [ ] If a review is cited, pin the exact reviewed artifact hash and the exact shipped artifact hash. They must match, or the difference must be stated publicly (reviewed build vs shipped build).
-- [ ] State the scope precisely: static cryptographic review only; not a full or independent audit; does not cover runtime behaviour or the two functional fixes.
+- [ ] State the scope precisely: independent static cryptographic and encryption review by the Mad Hatter Project; not a runtime audit or penetration test; does not cover runtime behaviour or the two functional fixes.
 - [ ] Open residuals from the 0.5.0 review are still recorded as open/accepted in `SECURITY.md` and `CHANGELOG.md`:
   - replay-suppression ordering in native MLS;
   - carrier-layer authentication of the carried-parcel label.

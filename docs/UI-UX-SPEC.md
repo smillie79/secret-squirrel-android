@@ -4,7 +4,13 @@
 **App name:** Secret Squirrel
 **Package:** `au.com.whiterabbit.secretsquirrels`
 
-> **0.2.8 implementation caveat.** This is the target design brief. In 0.2.8 the
+> **Implementation status (0.5.8, 49).** Messaging, calls, Top Secret, the LoRa testing
+> slice, the cream-and-forest palette and the default Full Squirrel look are implemented.
+> Nearby-first phone-to-phone carrying is in a carry-enabled testing candidate; its
+> physical two-phone testing is planned and has not yet been run. The 0.2.8 caveat below
+> is historical.
+>
+> **0.2.8 implementation caveat (historical).** This is the target design brief. In 0.2.8 the
 > message relay, E2EE transport and calls are not connected; any copy below claiming
 > operational end-to-end encryption or peer-to-peer calls is target copy for 0.3.0 and
 > must not be shown as current capability. Implemented 0.2.8 trust labels are:

@@ -34,9 +34,10 @@ and nearby discovery receive.
   most 8 days (envelopes 7 days). An older relay or unregistered contact falls back to the
   handle-addressed mailbox. This reduces handle exposure on the relay but does not make
   you anonymous: timing, push-wake metadata, network metadata and queue ids remain visible.
-  In the carry-enabled testing build only (`-PssCarry=true`), ordinary direct-chat messages
-  also try nearby phone-to-phone carrying over Bluetooth LE first and fall back to the
-  relay after a short grace window (LoRa when connected and the relay is unreachable).
+  In the carry-enabled testing build only (`-PssCarry=true`; physical two-phone testing
+  planned, not yet run), ordinary direct-chat messages also try nearby phone-to-phone
+  carrying over Bluetooth LE first and fall back to the relay after a short grace window
+  (LoRa when connected and the relay is unreachable).
 - **Satellite.** On supported phones and plans, relay traffic can travel over the carrier's phone-to-satellite service. It is encrypted and pinned the same way; the carrier and satellite operator can see that the phone is using it.
 - **Keys are swapped when a contact is added.** Adding a contact with a handle sends them an
   encrypted chat invitation straight away, so the relay learns of the contact at that point
@@ -89,16 +90,16 @@ and nearby discovery receive.
   Deleting your identity cannot find carried messages still waiting; they expire within
   about 9 days.
 - **Padding and rotating queues (0.5.8) and nearby-first carrying (carry-enabled testing
-  build).** In 0.5.8, private messages are padded into 512-byte blocks. Direct-chat
+  build; physical testing planned).** In 0.5.8, private messages are padded into 512-byte blocks. Direct-chat
   application envelopes and delivery receipts may use rotating queue ids derived from the
   MLS exporter; the relay sees the opaque queue id, ciphertext size, timing and push token
   but no handle on those rows, and still processes your IP address in memory for rate
-  limiting (Top Secret hides it). In the carry-enabled testing build only (`-PssCarry=true`),
-  ordinary one-to-one texts try phone-to-phone delivery over Bluetooth LE first
+  limiting (Top Secret hides it). In the carry-enabled testing build only (`-PssCarry=true`; physical testing planned, not
+  yet run), ordinary one-to-one texts try phone-to-phone delivery over Bluetooth LE first
   (ciphertext up to 1,024 bytes, carried by the app), then the relay failsafe after a short
   grace window, then LoRa when connected. Nearby scanners can tell that a phone runs
-  Secret Squirrel and can observe a handoff's timing and size, but not the message. Calls,
-  file tickets, group changes and Top Secret traffic do not use nearby carrying.
+  Secret Squirrel and can observe a handoff's timing and size, but not the message. Physical two-phone testing of this nearby carrying is planned and has not yet been run.
+  Calls, file tickets, group changes and Top Secret traffic do not use nearby carrying.
 - Where the LoRa radio route is selected, transmissions are local broadcasts: nearby
   listeners can observe timing, size, node identifiers and the MLS envelope header (handles,
   message id, kind and identity epoch) in clear, while the message payload stays MLS
@@ -176,8 +177,8 @@ local-network search; `ACCESS_WIFI_STATE` and `CHANGE_WIFI_MULTICAST_STATE` for 
 discovery; `POST_NOTIFICATIONS` on Android 13+ for content-free new-message alerts;
 `RECEIVE_BOOT_COMPLETED` to reschedule periodic sync after a restart; `RECORD_AUDIO` only
 for voice notes and calls; the foreground service, full-screen notification, vibration, audio
-and wake permissions to ring for calls and keep them going; and Bluetooth permissions only when scanning or
-connecting a LoRa radio. **On Android 10 and 11 (API 29–30) only, `ACCESS_FINE_LOCATION`
+and wake permissions to ring for calls and keep them going; and Bluetooth permissions when scanning or connecting a LoRa radio and, in the carry-enabled
+testing build (physical testing planned), for nearby phone-to-phone carrying. **On Android 10 and 11 (API 29–30) only, `ACCESS_FINE_LOCATION`
 (maxSdkVersion 30) is declared and requested when you use the LoRa radio**, because those
 Android versions require location permission for Bluetooth device scanning. The app does
 not use that permission to derive, store or share your location, never requests background

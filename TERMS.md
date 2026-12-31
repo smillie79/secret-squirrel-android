@@ -27,6 +27,7 @@ By installing or using Secret Squirrel you agree to these terms.
   ordinary one-to-one texts try nearby phone-to-phone carrying over Bluetooth LE first,
   then the encrypted relay as a failsafe after a short grace window, then LoRa when
   connected; Google Play builds use Internet first and do not offer the Nearby first route.
+  Physical two-phone testing of this carry-enabled build is planned and has not yet been run.
 - Version 0.5.6 added a ringback tone once the other phone reports ringing, and turned
   Hide my address in calls on for new profiles. Version 0.5.7 sped up message history and
   opens long chats at the newest 100 messages.
@@ -92,7 +93,7 @@ By installing or using Secret Squirrel you agree to these terms.
   conversation, or a disappearing message expiring, removes the local copy on this phone
   only and does not delete the other person's copy. LoRa radio text delivery is a testing
   slice, 0.5.8 adds 512-byte padding and rotating anonymous queues, the carry-enabled testing
-  build adds nearby-first carrying (with Top Secret staying Tor-only), and the HF experimental
+  build adds nearby-first carrying (physical two-phone testing planned and not yet run; Top Secret stays Tor-only), and the HF experimental
   transport is withheld from release.
 - **Messages carried by other phones.** If a sender has no signal, another person's phone may
   carry their sealed message and hand it to the relay. The carrier cannot read it. Delivery

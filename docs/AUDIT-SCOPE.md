@@ -1,8 +1,8 @@
 # What we want audited in 0.5.0
 
-For an independent reviewer. The only published assessment covers 0.3.2 and predates almost everything below.
+For further independent review. The Mad Hatter Project's independent reports cover 0.3.2 (15) and 0.5.0 (32) and precede the later changes below.
 
-Our own review of 0.5.0 is in [AUDIT-0.5.0.md](AUDIT-0.5.0.md). It is not independent.
+Our own internal review of 0.5.0 is in [AUDIT-0.5.0.md](AUDIT-0.5.0.md); it is separate from the Mad Hatter Project's independent reports.
 
 ## Not ours, and not in scope on its own
 
