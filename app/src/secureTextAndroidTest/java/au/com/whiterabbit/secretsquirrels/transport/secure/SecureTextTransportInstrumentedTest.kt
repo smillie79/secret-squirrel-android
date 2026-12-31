@@ -244,6 +244,9 @@ class SecureTextTransportInstrumentedTest {
         dirC.mkdirs()
         contextA.getSharedPreferences(SecureRouteStore.PREFS_NAME, Context.MODE_PRIVATE)
             .edit().clear().commit()
+        // The tests inject a CarryBridge directly, so exercise the nearby-first policy even in
+        // the Play/CI production profile where the carry service is not compiled in.
+        SecureRouteStore.set(contextA, SecureRoutePolicy.P2P_FIRST)
         loraConnected = false
         loraSends = 0
     }

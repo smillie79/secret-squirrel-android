@@ -61,7 +61,7 @@ internal fun MainActivity.renderLora(): LinearLayout {
         val policy = SecureRouteStore.get(this)
         val routing = Ui.card(this, 8)
         routing.addView(settingRow("Encrypted text route", policy.label, null) {
-            SecureRouteStore.set(this, policy.next())
+            SecureRouteStore.set(this, SecureRouteStore.next(this))
             render()
         })
         col.addView(routing)

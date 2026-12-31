@@ -95,7 +95,7 @@ PRODUCTION_MANDATORY_CASES = {
         f"{PKG}.transport.secure.MlsStateMigrationInstrumentedTest#legacy040SealedBlobMigratesToSqlCipherAndSurvivesReopen",
         f"{PKG}.transport.secure.MlsStateMigrationInstrumentedTest#freshIdentityUsesSqlCipherAndFailsClosedIfDatabaseDisappears",
         f"{PKG}.transport.secure.SecureTextLoRaBridgeInstrumentedTest#bridgeQueuesMlsEnvelopeAndPassesThroughPlainLoRaText",
-        f"{PKG}.transport.secure.SecureTextLoRaBridgeInstrumentedTest#routePolicyDefaultsToNearbyFirstAndPersists",
+        f"{PKG}.transport.secure.SecureTextLoRaBridgeInstrumentedTest#routePolicyDefaultMatchesCarryProfileAndPersists",
         f"{PKG}.transport.secure.SecureTextLoRaBridgeInstrumentedTest#loraRawSendFailsClosedWithoutRadio",
         f"{PKG}.transport.secure.SecureTextTransportInstrumentedTest#automaticPairingSendReceiveReceiptsReadStateBackgroundImportRestartAndWipe",
         f"{PKG}.transport.secure.SecureTextTransportInstrumentedTest#anonymousRotatingQueuesCarryApplicationTextAndReceiptsWithoutHandles",

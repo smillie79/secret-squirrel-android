@@ -67,16 +67,26 @@ class SecureTextLoRaBridgeInstrumentedTest {
     }
 
     @Test
-    fun routePolicyDefaultsToNearbyFirstAndPersists() {
-        assertEquals(SecureRoutePolicy.P2P_FIRST, SecureRouteStore.get(context))
+    fun routePolicyDefaultMatchesCarryProfileAndPersists() {
+        val carry = au.com.whiterabbit.secretsquirrels.transport.PhoneCarry.included(context)
+        val expectedDefault = if (carry) SecureRoutePolicy.P2P_FIRST else SecureRoutePolicy.AUTO
+        assertEquals(expectedDefault, SecureRouteStore.get(context))
+        assertEquals(SecureRoutePolicy.PREFER_LORA, SecureRouteStore.next(context))
         SecureRouteStore.set(context, SecureRoutePolicy.PREFER_LORA)
         assertEquals(SecureRoutePolicy.PREFER_LORA, SecureRouteStore.get(context))
+        assertEquals(SecureRoutePolicy.INTERNET_ONLY, SecureRouteStore.next(context))
         SecureRouteStore.set(context, SecureRoutePolicy.INTERNET_ONLY)
         assertEquals(SecureRoutePolicy.INTERNET_ONLY, SecureRouteStore.get(context))
+        assertEquals(SecureRoutePolicy.AUTO, SecureRouteStore.next(context))
         SecureRouteStore.set(context, SecureRoutePolicy.AUTO)
         assertEquals(SecureRoutePolicy.AUTO, SecureRouteStore.get(context))
-        SecureRouteStore.set(context, SecureRoutePolicy.P2P_FIRST)
-        assertEquals(SecureRoutePolicy.P2P_FIRST, SecureRouteStore.get(context))
+        if (carry) {
+            assertEquals(SecureRoutePolicy.P2P_FIRST, SecureRouteStore.next(context))
+            SecureRouteStore.set(context, SecureRoutePolicy.P2P_FIRST)
+            assertEquals(SecureRoutePolicy.P2P_FIRST, SecureRouteStore.get(context))
+        } else {
+            assertEquals(SecureRoutePolicy.PREFER_LORA, SecureRouteStore.next(context))
+        }
     }
 
     @Test

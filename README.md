@@ -2,9 +2,9 @@
 
 Private, end-to-end encrypted messaging and calls for Android. One-to-one and group chats, with no phone number or email address needed.
 
-**Current release:** latest tagged source release **0.5.7 (47)**; Google Play production **0.5.5 (43)**. Android 10 or newer.
+**Current release:** **0.5.8 (49)** on Google Play (production and internal testing), Android 10 or newer.
 
-**Testing branch:** **0.5.8 (49) candidate** — nearby-first phone-to-phone delivery with relay failsafe, 512-byte payload padding, rotating anonymous relay queues, a friendlier look and clearer LoRa routing guidance. It is not on Google Play.
+**Testing candidate:** **0.5.8-candidate (49)** adds nearby-first phone-to-phone carrying over Bluetooth LE, with the relay as failsafe. Carrying is test-build only (`-PssCarry=true`); Google Play builds default to Internet first and do not offer the Nearby first route. Both builds include 512-byte payload padding, rotating anonymous relay queues, a friendlier look and clearer LoRa routing guidance.
 
 > **Please read this first.** Secret Squirrel is a young app with few users and no independent audit of the current version. It does not hide your IP address unless you turn on Top Secret. If your safety depends on your messages staying private, use an audited app such as Signal.
 
@@ -23,9 +23,9 @@ Private, end-to-end encrypted messaging and calls for Android. One-to-one and gr
 - **Collecting carried messages.** If somebody with no signal gives their message to another phone, it reaches you once that phone finds internet. Carrying is in test builds only; collecting carried messages is in normal builds.
 - **Short one-to-one texts over a LoRa radio**, if both people have a Meshtastic or MeshCore radio of the same kind and have already started a chat.
 
-### In testing — 0.5.8 (49) candidate
+### New in 0.5.8 (49)
 
-- **Nearby first, relay as failsafe.** Ordinary one-to-one texts try phone-to-phone delivery over Bluetooth LE first (ciphertext up to 1,024 bytes, carried by the app in the testing build). If no nearby handoff is confirmed within a short grace window, the encrypted relay takes over, then LoRa when connected and the relay cannot be reached. Calls, file tickets, group changes and Top Secret traffic stay on their existing paths; Internet only disables nearby carrying and LoRa.
+- **Nearby first, relay as failsafe (carry-enabled testing candidate only).** In the separate `-PssCarry=true` testing candidate, ordinary one-to-one texts try phone-to-phone delivery over Bluetooth LE first (ciphertext up to 1,024 bytes, carried by the app). If no nearby handoff is confirmed within a short grace window, the encrypted relay takes over, then LoRa when connected and the relay cannot be reached. Calls, file tickets, group changes and Top Secret traffic stay on their existing paths; Internet only disables nearby carrying and LoRa. Google Play builds do not include carrying; they use Internet first and hide the Nearby first option.
 - **512-byte padding blocks.** OpenMLS private messages are padded into 512-byte blocks so short replies and longer paragraphs look the same size; older receivers still decrypt them.
 - **Rotating anonymous queues.** Direct-chat application messages and delivery receipts can use rotating relay queue ids and read tokens derived from the MLS exporter. Queue rows hold no sender or recipient handle; an older relay or unregistered contact falls back to the handle-addressed mailbox automatically.
 - **Friendlier look and routing guidance.** Warm cream and forest palette, friendlier labels and chat wording, and a plain-language guide to MeshCore companion radios versus Meshtastic relay/mesh routing.
@@ -37,7 +37,7 @@ Private, end-to-end encrypted messaging and calls for Android. One-to-one and gr
 | Group calls | Calls are between two people for now. |
 | Reporting abuse | Reports stay on your phone and aren't sent to anyone. Blocking does work. |
 | HF radio | Not in the app. See [HF transport](docs/HF-TRANSPORT.md). |
-| Crowdsourced BLE relay, tracking tokens, community nodes | Not in the app. Nearby-first carrying is direct phone-to-phone only, in the 0.5.8 testing build. |
+| Crowdsourced BLE relay, tracking tokens, community nodes | Not in the app. Nearby-first carrying is direct phone-to-phone only, in the carry-enabled 0.5.8 testing candidate (not Google Play). |
 | SOS, fall detection, satellite emergency | Not in the app. No emergency delivery is promised. Satellite support is limited to Android 16 carrier-data readiness. |
 
 ## What's private, and what isn't
@@ -67,7 +67,7 @@ More: [security details](docs/SECURITY-DETAILS.md), [threat model](docs/THREAT_M
 
 ## Security assessment
 
-Secret Squirrel 0.5.7 and the 0.5.8 testing build have **not** had an independent audit.
+Secret Squirrel 0.5.8 (49) has **not** had an independent audit.
 
 The 0.5.0 review is a **static cryptographic and encryption review only**. It did not test runtime behaviour, the live relay, directory or call relay, and it does not cover the two 0.5.0 functional fixes (starting a chat when you already have one, and messages arriving out of order); those rest on our own regression tests and CI, not on an external review. Do not read it as a full audit or as verification of the whole app.
 
@@ -83,8 +83,7 @@ Found a problem? See [SECURITY.md](SECURITY.md).
 ## What's next
 
 - A completed external review of the 0.5.0 feature additions (files, calls) and the shipped build, then an independent audit of the encryption, Tor and calls.
-- Phones carrying messages for other people, in the normal app (currently in the 0.5.8 testing build).
-- Promote the 0.5.8 testing features (nearby-first delivery, 512-byte padding, rotating queues and the friendlier look) to production after testing.
+- Phones carrying messages for other people, in the normal app (currently in the carry-enabled 0.5.8 testing candidate; 512-byte padding, rotating queues and the friendlier look are now in 0.5.8 on Google Play).
 - Group calls.
 - Sending abuse reports.
 

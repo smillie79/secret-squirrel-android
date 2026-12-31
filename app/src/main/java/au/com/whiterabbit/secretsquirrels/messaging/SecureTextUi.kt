@@ -22,7 +22,8 @@ private val SECURE_FINGERPRINT = Regex("[0-9a-f]{64}")
 
 internal fun MainActivity.secureTextStateLabel(state: String): String = when (state) {
     "local" -> "Saved on this phone"
-    "queued" -> if (au.com.whiterabbit.secretsquirrels.lora.SecureRouteStore.get(this) ==
+    "queued" -> if (au.com.whiterabbit.secretsquirrels.transport.PhoneCarry.included(this) &&
+        au.com.whiterabbit.secretsquirrels.lora.SecureRouteStore.get(this) ==
         au.com.whiterabbit.secretsquirrels.lora.SecureRoutePolicy.P2P_FIRST
     ) "Trying nearby first" else "Waiting to send"
     FileState.WAITING -> "Waiting for a connection"

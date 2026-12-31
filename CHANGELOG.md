@@ -2,13 +2,13 @@
 
 What changed in each version, newest first. For what the app does today, see the [README](README.md).
 
-## 0.5.8 (testing)
+## 0.5.8
 
-- **Nearby first, relay as failsafe.** Ordinary one-to-one texts try phone-to-phone delivery over Bluetooth LE first, then the encrypted relay after a short grace window, then LoRa when a radio is connected and the relay cannot be reached. Calls, file tickets, group changes and Top Secret stay on their existing paths; Internet only disables nearby carrying and LoRa.
+- **Nearby first, relay as failsafe (testing candidate only).** In the separate `-PssCarry=true` testing candidate, ordinary one-to-one texts try phone-to-phone delivery over Bluetooth LE first, then the encrypted relay after a short grace window, then LoRa when a radio is connected and the relay cannot be reached. Calls, file tickets, group changes and Top Secret stay on their existing paths; Internet only disables nearby carrying and LoRa. Google Play builds do not include carrying and use Internet first.
 - **Payload sizes hidden in 512-byte blocks.** OpenMLS private messages are padded into 512-byte blocks, so a short reply and a longer paragraph look the same size; older receivers still decrypt them.
 - **Rotating anonymous relay queues.** Direct-chat application messages and delivery receipts can use rotating relay queue ids and read tokens derived from the MLS exporter. Queue rows carry no sender or recipient handle; an older relay or unregistered contact falls back to the handle-addressed mailbox automatically. The relay stores an opaque queue id, a keyed hash of the read token, an optional push token, ciphertext and timestamps; registrations last at most 8 days and envelopes 7 days.
 - **Friendlier look.** Warmer cream and forest palette, friendlier labels and chat wording, and clearer captions for Classic, Highlands and Full Squirrel (Full Squirrel is the default for new installs).
-- **Clearer LoRa routing guidance.** A plain-language guide explains what a Meshtastic relay/mesh expects versus a MeshCore companion radio; the route policy now defaults to Nearby first, with Internet first, LoRa first and Internet only still selectable.
+- **Clearer LoRa routing guidance.** A plain-language guide explains what a Meshtastic relay/mesh expects versus a MeshCore companion radio. The route policy defaults to Nearby first in the carry-enabled testing candidate and to Internet first on Google Play, with LoRa first and Internet only still selectable.
 
 ## 0.5.7
 

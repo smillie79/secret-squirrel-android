@@ -1,6 +1,6 @@
 # Secret Squirrel — Terms & conditions
 
-**Last updated:** 31 December 2026 (covers 0.5.7 (47); 0.5.8 (49) testing features noted)
+**Last updated:** 31 December 2026 (covers 0.5.8 (49))
 **Canonical public version:** https://secret.comsend.com.au/terms/
 
 By installing or using Secret Squirrel you agree to these terms.
@@ -9,9 +9,9 @@ By installing or using Secret Squirrel you agree to these terms.
 
 - The Secret Squirrel Android client source is published under the Business Source License 1.1 licence in
   [LICENSE](LICENSE).
-- These terms cover Secret Squirrel **0.5.7 (47)** (latest tagged source release;
-  **0.5.5 (43)** is the Google Play production build) and note the **0.5.8 (49) testing
-  build** where it differs. The Secret Squirrel directory is live, and the Secret Squirrel
+- These terms cover Secret Squirrel **0.5.8 (49)** on Google Play (production and internal
+  testing) and the **0.5.8-candidate (49)** testing build where it differs. The Secret
+  Squirrel directory is live, and the Secret Squirrel
   relay at `secret.comsend.com.au` carries end-to-end encrypted one-to-one and multi-person
   group text messages using OpenMLS (RFC 9420), with automatic key exchange, content-free
   push wakes and a 15-minute background-check fallback. An identity can hold up to 32
@@ -20,12 +20,13 @@ By installing or using Secret Squirrel you agree to these terms.
   sends relay and directory traffic through Tor when turned on (off by default); LoRa radio text delivery is a testing slice; the HF
   experimental transport is **withheld from release** because encrypted payload delivery
   has not demonstrated sufficient reliability under test conditions.
-- In the **0.5.8 (49) testing build** (not on Google Play): ordinary one-to-one texts try
-  nearby phone-to-phone carrying over Bluetooth LE first, then the encrypted relay as a
-  failsafe after a short grace window, then LoRa when connected; OpenMLS private messages
-  are padded into 512-byte blocks; and direct-chat application messages and delivery
-  receipts may use rotating anonymous relay queues. Calls, file tickets, group changes and
-  Top Secret traffic stay on their existing paths.
+- In **0.5.8 (49)**: OpenMLS private messages are padded into 512-byte blocks, and
+  direct-chat application messages and delivery receipts may use rotating anonymous relay
+  queues. Calls, file tickets, group changes and Top Secret traffic stay on their existing
+  paths. In the separate carry-enabled testing build (`-PssCarry=true`, not on Google Play),
+  ordinary one-to-one texts try nearby phone-to-phone carrying over Bluetooth LE first,
+  then the encrypted relay as a failsafe after a short grace window, then LoRa when
+  connected; Google Play builds use Internet first and do not offer the Nearby first route.
 - Version 0.5.6 added a ringback tone once the other phone reports ringing, and turned
   Hide my address in calls on for new profiles. Version 0.5.7 sped up message history and
   opens long chats at the newest 100 messages.
@@ -90,7 +91,9 @@ By installing or using Secret Squirrel you agree to these terms.
   epoch so the removed member cannot read later messages. Deleting a message or
   conversation, or a disappearing message expiring, removes the local copy on this phone
   only and does not delete the other person's copy. LoRa radio text delivery is a testing
-  slice and the HF experimental transport is withheld from release.
+  slice, 0.5.8 adds 512-byte padding and rotating anonymous queues, the carry-enabled testing
+  build adds nearby-first carrying (with Top Secret staying Tor-only), and the HF experimental
+  transport is withheld from release.
 - **Messages carried by other phones.** If a sender has no signal, another person's phone may
   carry their sealed message and hand it to the relay. The carrier cannot read it. Delivery
   is not guaranteed, and a carried message expires if it is not collected in time.

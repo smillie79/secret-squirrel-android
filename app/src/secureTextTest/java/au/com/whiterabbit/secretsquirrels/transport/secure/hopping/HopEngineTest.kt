@@ -407,5 +407,15 @@ class HopEngineTest {
             assertEquals(policy, SecureRoutePolicy.fromPref(policy.prefValue))
         }
         assertEquals("Nearby first", SecureRoutePolicy.P2P_FIRST.label)
+        // Builds without nearby carrying default to Internet first and skip Nearby first in the selector.
+        assertEquals(SecureRoutePolicy.AUTO, SecureRoutePolicy.defaultFor(false))
+        assertEquals(SecureRoutePolicy.P2P_FIRST, SecureRoutePolicy.defaultFor(true))
+        assertEquals(SecureRoutePolicy.AUTO, SecureRoutePolicy.fromPref(null, includeNearby = false))
+        assertEquals(SecureRoutePolicy.AUTO, SecureRoutePolicy.fromPref("bogus", includeNearby = false))
+        assertEquals(SecureRoutePolicy.P2P_FIRST, SecureRoutePolicy.fromPref("p2p_first", includeNearby = false))
+        assertEquals(SecureRoutePolicy.PREFER_LORA, SecureRoutePolicy.AUTO.next(includeNearby = false))
+        assertEquals(SecureRoutePolicy.INTERNET_ONLY, SecureRoutePolicy.PREFER_LORA.next(includeNearby = false))
+        assertEquals(SecureRoutePolicy.AUTO, SecureRoutePolicy.INTERNET_ONLY.next(includeNearby = false))
+        assertEquals(SecureRoutePolicy.PREFER_LORA, SecureRoutePolicy.P2P_FIRST.next(includeNearby = false))
     }
 }
