@@ -2,6 +2,19 @@
 
 Private, end-to-end encrypted messaging and calls for Android. One-to-one and group chats, with no phone number or email address needed.
 
+## Release status
+
+| Channel | Version | Where / what |
+|---|---|---|
+| **Google Play production, internal testing and beta** | **0.5.8 (49)** | Live on Google Play. No BLE carrying; Internet first; Nearby first hidden. |
+| **Current tagged source** | **v0.5.8 (49)** | Tag `v0.5.8` points at release source commit `d9032ef`; current docs are this README on `main`. |
+| **Carry-enabled testing candidate** | **0.5.8-candidate (49)** | Side-by-side `.candidate` build (`-PssCarry=true`), not on Google Play; nearby-first P2P physical testing is planned and not yet run. |
+| **Previous tagged source** | **v0.5.7 (47)** | Superseded by 0.5.8; not current Play production. |
+| **Town Box internal testing** | **0.6.7 (48)** | Different app (Town Box), internal testing only; not Secret Squirrel production. |
+| **Older history** | 0.4.x and earlier | Historical branches, tags and commits only (for example `development/0.4.8-fixes`, `release/0.5.7`); not current releases. |
+
+> **Which version is current?** `main` is the current branch and this README is for **0.5.8 (49)**. Older branches and tags keep the README from their own release, and cached pages may show older versions.
+
 **Current release:** **0.5.8 (49)** on Google Play (production, internal testing and beta) and tagged source `v0.5.8` (49), Android 10 or newer.
 
 **Testing candidate:** **0.5.8-candidate (49)** adds nearby-first phone-to-phone carrying over Bluetooth LE, with the relay as failsafe. Carrying is test-build only (`-PssCarry=true`); Google Play builds default to Internet first and do not offer the Nearby first route. Both builds include 512-byte payload padding, rotating anonymous relay queues, a friendlier look and clearer LoRa routing guidance. **The nearby-first candidate has not yet been tested on physical phones; two-phone field testing is planned.**
